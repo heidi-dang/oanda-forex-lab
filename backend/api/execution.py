@@ -29,6 +29,12 @@ class ArmInput(BaseModel):
     confirmation: Literal["ARM PRACTICE"]
 
 
+class ResetFaultInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    confirmation: Literal["RESET PRACTICE FAULT"]
+
+
 class EngineStatus(BaseModel):
     model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
 
@@ -185,6 +191,27 @@ def emergency_stop_practice(
     db: Annotated[Session, Depends(get_db_session)],
 ) -> EngineActionResult:
     control = _service(request).emergency_stop(db)
+    return EngineActionResult(
+        state=control.state,
+        generation=control.generation,
+        latch_reason=control.latch_reason,
+    )
+
+
+@router.post(
+    "/reset-fault",
+    response_model=EngineActionResult,
+    dependencies=[Depends(require_recent_owner_mutation)],
+)
+def reset_practice_fault(
+    payload: ResetFaultInput,
+    request: Request,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> EngineActionResult:
+    try:
+        control = _service(request).reset_fault(db, confirmation=payload.confirmation)
+    except Exception:
+        raise HTTPException(status_code=409, detail="Practice fault reset is unavailable") from None
     return EngineActionResult(
         state=control.state,
         generation=control.generation,
