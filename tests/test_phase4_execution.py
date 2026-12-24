@@ -1113,6 +1113,63 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
         engine.dispose()
 
 
+def test_blocked_risk_evaluation_persists_the_reservations_used_for_caps() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(response=object())
+    service = _service(
+        order_client=fake_order,
+        read_client=FakeReadClient([_empty_state()]),
+    )
+    armed_control = _seed_clean_and_arm(session, service)
+    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    reservation_id = "00000000-0000-4000-8000-000000000099"
+    session.add(
+        PracticeOrderIntent(
+            id=reservation_id,
+            dedupe_key="f" * 64,
+            execution_mode="practice",
+            account_hash=account_hash,
+            instrument="EUR_USD",
+            strategy_id="TEST",
+            strategy_version="1.0.0",
+            parameter_hash="a" * 64,
+            signal_time=NOW,
+            signed_units=Decimal("100"),
+            stop_loss_price=Decimal("1.09000"),
+            estimated_loss=Decimal("50"),
+            estimated_notional=Decimal("100"),
+            estimated_margin=Decimal("25"),
+            risk_policy_hash=service.risk_engine.policy.policy_hash,
+            state="reserved",
+            client_extension_id="synthetic-reservation",
+            request_json="{}",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+    )
+    session.commit()
+
+    signal = _signal().model_copy(update={"bar_end_utc": NOW + timedelta(minutes=5)})
+    try:
+        blocked = service.submit(
+            session,
+            signal=signal,
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed_control.generation),
+            instrument=_instrument(),
+        )
+
+        assert blocked.state == "blocked"
+        assert blocked.risk_evaluation_json is not None
+        evaluation = json.loads(blocked.risk_evaluation_json)
+        assert evaluation["reserved_intents"][0]["id"] == reservation_id
+        assert evaluation["evaluated_context"]["open_positions"] == 1
+        assert Decimal(evaluation["evaluated_context"]["open_and_reserved_stop_risk"]) == 50
+        assert fake_order.instructions == []
+    finally:
+        session.close()
+        engine.dispose()
+
+
 def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> None:
     engine, session = _db_session()
     fake_order = FakeOrderClient(

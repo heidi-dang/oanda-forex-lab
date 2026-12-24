@@ -321,6 +321,7 @@ class PracticeOrderIntent(Base):
         ForeignKey("practice_risk_snapshots.id", ondelete="RESTRICT"),
     )
     risk_decision_hash: Mapped[str | None] = mapped_column(String(64))
+    risk_evaluation_json: Mapped[str | None] = mapped_column(Text)
     request_json: Mapped[str] = mapped_column(Text, nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

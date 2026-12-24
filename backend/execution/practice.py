@@ -75,17 +75,56 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def _risk_decision_hash(decision: RiskDecision) -> str:
-    return hashlib.sha256(_canonical_json(decision.model_dump(mode="json")).encode()).hexdigest()
+def _risk_evaluation_json(
+    context: RiskContext,
+    reservations: tuple[PracticeOrderIntent, ...] = (),
+) -> str:
+    return _canonical_json(
+        {
+            "risk_snapshot_id": context.risk_snapshot_id,
+            "risk_snapshot_hash": context.risk_snapshot_hash,
+            "evaluated_context": context.model_dump(
+                mode="json",
+                exclude={"risk_snapshot_payload"},
+            ),
+            "reserved_intents": [
+                {
+                    "id": intent.id,
+                    "state": intent.state,
+                    "instrument": intent.instrument,
+                    "estimated_loss": format(intent.estimated_loss, "f"),
+                    "estimated_notional": format(intent.estimated_notional, "f"),
+                    "estimated_margin": format(intent.estimated_margin, "f"),
+                }
+                for intent in sorted(reservations, key=lambda row: row.id)
+            ],
+        }
+    )
 
 
-def _blocked_decision_hash(context: RiskContext, reason: str) -> str:
+def _risk_decision_hash(decision: RiskDecision, evaluation_json: str) -> str:
+    return hashlib.sha256(
+        _canonical_json(
+            {
+                "decision": decision.model_dump(mode="json"),
+                "evaluation": json.loads(evaluation_json),
+            }
+        ).encode()
+    ).hexdigest()
+
+
+def _blocked_decision_hash(
+    context: RiskContext,
+    reason: str,
+    evaluation_json: str,
+) -> str:
     return hashlib.sha256(
         _canonical_json(
             {
                 "approved": False,
                 "reason": _safe_error_code(reason),
                 "risk_snapshot_hash": context.risk_snapshot_hash,
+                "evaluation": json.loads(evaluation_json),
             }
         ).encode()
     ).hexdigest()
@@ -687,6 +726,7 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason=",".join(reason.value for reason in decision.reason_codes),
+                reserved_intents=tuple(reservation),
             )
 
         stop = _stop_price(practice_context, instrument, decision.signed_units)
@@ -705,6 +745,7 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason="INVALID_PRICE_BOUND",
+                reserved_intents=tuple(reservation),
             )
         worst_case_stop_distance = _stop_distance_from_price(
             practice_context.model_copy(update={"price": price_bound}),
@@ -720,6 +761,7 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason="INVALID_ROUNDED_STOP",
+                reserved_intents=tuple(reservation),
             )
         original_price = practice_context.price
         adjusted_signal = signal.model_copy(update={"stop_distance": worst_case_stop_distance})
@@ -734,6 +776,7 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason="INVALID_EXPOSURE_PRICE",
+                reserved_intents=tuple(reservation),
             )
         price_ratio = maximum_exposure_price / original_price
         practice_context = practice_context.model_copy(
@@ -762,10 +805,12 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason=",".join(reason.value for reason in decision.reason_codes),
+                reserved_intents=tuple(reservation),
             )
         stop = _stop_price(practice_context, instrument, decision.signed_units)
         client_id = hashlib.sha256(dedupe_key.encode()).hexdigest()[:32]
-        risk_decision_hash = _risk_decision_hash(decision)
+        evaluation_json = _risk_evaluation_json(practice_context, tuple(reservation))
+        risk_decision_hash = _risk_decision_hash(decision, evaluation_json)
         instruction = MarketOrderInstruction(
             instrument=signal.instrument,
             signed_units=decision.signed_units,
@@ -794,6 +839,7 @@ class PracticeExecutionService:
             risk_policy_hash=decision.policy_hash,
             risk_snapshot_id=context.risk_snapshot_id,
             risk_decision_hash=risk_decision_hash,
+            risk_evaluation_json=evaluation_json,
             state="created",
             client_extension_id=client_id,
             request_json=_canonical_json(
@@ -1471,12 +1517,14 @@ class PracticeExecutionService:
         dedupe_key: str,
         account_hash: str,
         reason: str,
+        reserved_intents: tuple[PracticeOrderIntent, ...] = (),
     ) -> PracticeOrderIntent:
         now = self.clock()
         snapshot_id = context.risk_snapshot_id
         if snapshot_id is not None and session.get(PracticeRiskSnapshotRecord, snapshot_id) is None:
             snapshot_id = None
-        decision_hash = _blocked_decision_hash(context, reason)
+        evaluation_json = _risk_evaluation_json(context, reserved_intents)
+        decision_hash = _blocked_decision_hash(context, reason, evaluation_json)
         intent = PracticeOrderIntent(
             id=str(uuid.uuid4()),
             dedupe_key=dedupe_key,
@@ -1495,6 +1543,7 @@ class PracticeExecutionService:
             risk_policy_hash=self.risk_engine.policy.policy_hash,
             risk_snapshot_id=snapshot_id,
             risk_decision_hash=decision_hash,
+            risk_evaluation_json=evaluation_json,
             state="created",
             client_extension_id=hashlib.sha256(dedupe_key.encode()).hexdigest()[:32],
             request_json=_canonical_json(

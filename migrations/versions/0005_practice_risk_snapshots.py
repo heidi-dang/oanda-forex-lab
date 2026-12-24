@@ -94,6 +94,7 @@ def upgrade() -> None:
     with op.batch_alter_table("practice_order_intents") as batch_op:
         batch_op.add_column(sa.Column("risk_snapshot_id", sa.String(length=64), nullable=True))
         batch_op.add_column(sa.Column("risk_decision_hash", sa.String(length=64), nullable=True))
+        batch_op.add_column(sa.Column("risk_evaluation_json", sa.Text(), nullable=True))
         batch_op.create_foreign_key(
             "fk_practice_intents_risk_snapshot",
             "practice_risk_snapshots",
@@ -109,6 +110,7 @@ def downgrade() -> None:
     _drop_snapshot_immutability_trigger()
     with op.batch_alter_table("practice_order_intents") as batch_op:
         batch_op.drop_constraint("fk_practice_intents_risk_snapshot", type_="foreignkey")
+        batch_op.drop_column("risk_evaluation_json")
         batch_op.drop_column("risk_decision_hash")
         batch_op.drop_column("risk_snapshot_id")
     op.drop_index(
