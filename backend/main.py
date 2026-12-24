@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -80,6 +82,18 @@ def create_app(
         openapi_url=(None if resolved_settings.app_env == "production" else "/api/openapi.json"),
         lifespan=lifespan,
     )
+    # Pydantic/FastAPI validation details can contain submitted SecretStr input.
+    # Never reflect request bodies, cookies, or user-supplied values on 422.
+    @application.exception_handler(RequestValidationError)
+    async def redact_request_validation(
+        _request: Request, _error: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Invalid request payload"},
+            headers={"Cache-Control": "no-store"},
+        )
+
     application.state.settings = resolved_settings
     application.state.database_engine = engine
     application.state.session_factory = create_session_factory(engine)
