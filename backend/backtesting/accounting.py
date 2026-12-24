@@ -8,6 +8,7 @@ that historical market observations or financing assumptions were accurate.
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
@@ -49,7 +50,7 @@ def reconcile_simulation_accounting(result: SimulationResult) -> AccountingRecon
         (fill.time, fill.signed_units, fill.price, fill.commission) for fill in result.fills
     )
 
-    def consume_fill(time: object, units: Decimal, price: Decimal, fee: Decimal) -> None:
+    def consume_fill(time: datetime, units: Decimal, price: Decimal, fee: Decimal) -> None:
         key = (time, units, price, fee)
         if unmatched_fills[key] <= 0:
             raise ValueError("Simulation ledger contains a missing or mismatched fill")
