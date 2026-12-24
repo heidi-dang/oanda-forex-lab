@@ -347,6 +347,7 @@ def test_lost_advisory_connection_retains_reservation_and_blocks_new_entry(
     events = results
     entered = context.Event()
     release = context.Event()
+    barrier = context.Barrier(1)
     first = _start_process(
         context,
         _submit_worker,
@@ -354,7 +355,7 @@ def test_lost_advisory_connection_retains_reservation_and_blocks_new_entry(
             postgres_harness.database_url,
             postgres_harness.schema,
             generation,
-            context.Barrier(1),
+            barrier,
             events,
             results,
             0,
@@ -376,6 +377,7 @@ def test_lost_advisory_connection_retains_reservation_and_blocks_new_entry(
             ).scalar_one()
         assert terminated is True
 
+        second_barrier = context.Barrier(1)
         second = _start_process(
             context,
             _submit_worker,
@@ -383,7 +385,7 @@ def test_lost_advisory_connection_retains_reservation_and_blocks_new_entry(
                 postgres_harness.database_url,
                 postgres_harness.schema,
                 generation,
-                context.Barrier(1),
+                second_barrier,
                 events,
                 results,
                 1,
