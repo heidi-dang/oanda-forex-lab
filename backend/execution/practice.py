@@ -715,7 +715,7 @@ class PracticeExecutionService:
         self._require_read_configuration()
         if self.read_client is None:
             raise PracticeOrderError("Practice read-only client is unavailable")
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         account_hash = self._account_hash()
         if control.last_transaction_id is None:
             initial_state = self.read_client.get_account_state()
@@ -1061,6 +1061,13 @@ class PracticeExecutionService:
                 seen_protective_orders.add(order.order_id)
                 if order.order_type != "STOP_LOSS":
                     issues.append("PROTECTIVE_ORDER_TYPE_MISMATCH")
+                owners = [
+                    trade
+                    for trade in state.trades
+                    if trade.state == "OPEN" and trade.stop_loss_order_id == order.order_id
+                ]
+                if len(owners) != 1 or order.trade_id != owners[0].trade_id:
+                    issues.append("PROTECTIVE_STOP_TRADE_MISMATCH")
                 continue
             remote_entry_orders.add(order.order_id)
             if order.client_extensions is None or order.client_extensions.id is None:
