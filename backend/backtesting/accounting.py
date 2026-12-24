@@ -4,6 +4,7 @@ This verifies arithmetic and consistency against the simulator's recorded raw
 fills, instrument conversion and terminal executable mark. It is not a proof
 that historical market observations or financing assumptions were accurate.
 """
+
 from __future__ import annotations
 
 from collections import Counter
@@ -45,8 +46,7 @@ def reconcile_simulation_accounting(result: SimulationResult) -> AccountingRecon
         raise ValueError("Invalid terminal quote-to-account conversion")
 
     unmatched_fills = Counter(
-        (fill.time, fill.signed_units, fill.price, fill.commission)
-        for fill in result.fills
+        (fill.time, fill.signed_units, fill.price, fill.commission) for fill in result.fills
     )
 
     def consume_fill(time: object, units: Decimal, price: Decimal, fee: Decimal) -> None:
@@ -65,15 +65,10 @@ def reconcile_simulation_accounting(result: SimulationResult) -> AccountingRecon
         consume_fill(
             trade.entry_time, trade.signed_units, trade.entry_price, trade.entry_commission
         )
-        consume_fill(
-            trade.exit_time, -trade.signed_units, trade.exit_price, trade.exit_commission
-        )
-        recomputed_gross = (
-            trade.signed_units * (trade.exit_price - trade.entry_price) * conversion
-        )
+        consume_fill(trade.exit_time, -trade.signed_units, trade.exit_price, trade.exit_commission)
+        recomputed_gross = trade.signed_units * (trade.exit_price - trade.entry_price) * conversion
         recomputed_net = (
-            recomputed_gross - trade.entry_commission - trade.exit_commission
-            - trade.financing
+            recomputed_gross - trade.entry_commission - trade.exit_commission - trade.financing
         )
         if trade.gross_pnl != recomputed_gross or trade.net_pnl != recomputed_net:
             raise ValueError("Simulation trade P&L does not match signed fill arithmetic")
@@ -105,8 +100,7 @@ def reconcile_simulation_accounting(result: SimulationResult) -> AccountingRecon
     expected_slippage = sum((fill.slippage_cost for fill in result.fills), ZERO)
     expected_gap_stress = sum((fill.gap_stress_cost for fill in result.fills), ZERO)
     expected_balance = (
-        result.starting_balance + expected_gross_pnl
-        - expected_commission - expected_financing
+        result.starting_balance + expected_gross_pnl - expected_commission - expected_financing
     )
     expected_nav = expected_balance + open_unrealized
 
