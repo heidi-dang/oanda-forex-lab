@@ -260,12 +260,25 @@ class PracticeExecutionService:
             return existing
         return control
 
+    def _lock_control(self, session: Session) -> PracticeRuntimeControl:
+        """Serialize durable owner-control transitions on the database row."""
+        self.ensure_control(session)
+        control = session.scalar(
+            select(PracticeRuntimeControl)
+            .where(PracticeRuntimeControl.id == "practice")
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if control is None:
+            raise PracticeOrderError("Practice runtime control is unavailable")
+        return control
+
     def read_control(self, session: Session) -> PracticeRuntimeControl | None:
         return session.get(PracticeRuntimeControl, "practice")
 
     def startup_pause(self, session: Session) -> int:
         """Every process start invalidates any previous arm and recovers before dispatch."""
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         # A process restart must never clear an emergency/unknown-order fault.
         if control.state != "fault":
             control.state = "paused"
@@ -278,7 +291,7 @@ class PracticeExecutionService:
         return self.recover_incomplete_intents(session)
 
     def pause(self, session: Session) -> PracticeRuntimeControl:
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         if control.state != "fault":
             control.state = "paused"
             control.latch_reason = "owner_paused"
@@ -290,7 +303,7 @@ class PracticeExecutionService:
         return control
 
     def emergency_stop(self, session: Session) -> PracticeRuntimeControl:
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         control.state = "fault"
         control.generation += 1
         control.latch_reason = "owner_emergency_stop"
@@ -304,7 +317,7 @@ class PracticeExecutionService:
         self._require_submission_configuration(session)
         if confirmation != "ARM PRACTICE":
             raise PracticeOrderError("Explicit Practice arm confirmation is required")
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         if control.state == "fault":
             raise PracticeOrderError("Fault latch requires explicit authenticated reset")
         now = self.clock()
@@ -339,7 +352,7 @@ class PracticeExecutionService:
         """Explicitly clear a fault only after independent clean reconciliation."""
         if confirmation != "RESET PRACTICE FAULT":
             raise PracticeOrderError("Explicit fault reset confirmation is required")
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         if control.state != "fault":
             raise PracticeOrderError("Only a faulted Practice engine may be reset")
         now = self.clock()
@@ -1351,6 +1364,14 @@ class PracticeExecutionService:
             raise PracticeOrderError("Practice read configuration is unavailable")
 
     def _require_submission_configuration(self, session: Session) -> None:
+        # Until authoritative risk snapshots and external-send concurrency
+        # acceptance tests exist, real Practice transport must fail closed.
+        if not (
+            self.allow_sqlite_for_tests
+            and session.get_bind().dialect.name == "sqlite"
+            and self.settings.app_env == "test"
+        ):
+            raise PracticeOrderError("Practice submission blocked pending safety acceptance")
         if self.settings.execution_mode != "practice":
             raise PracticeOrderError("Practice orders require Practice mode")
         if not self.settings.broker_order_submission_enabled:
