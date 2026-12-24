@@ -20,8 +20,8 @@ class BrokerTradeOpened(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
     trade_id: str = Field(validation_alias="tradeID", min_length=1, max_length=64)
-    units: Decimal
-    price: Decimal | None = None
+    units: Decimal = Field(allow_inf_nan=False)
+    price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     stop_loss_order_id: str | None = Field(
         default=None,
         validation_alias="stopLossOrderID",
@@ -33,14 +33,14 @@ class BrokerTradeClosed(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
     trade_id: str = Field(validation_alias="tradeID", min_length=1, max_length=64)
-    units: Decimal
+    units: Decimal = Field(allow_inf_nan=False)
 
 
 class BrokerTradeReduced(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
     trade_id: str = Field(validation_alias="tradeID", min_length=1, max_length=64)
-    units: Decimal
+    units: Decimal = Field(allow_inf_nan=False)
 
 
 class BrokerClientExtensions(BaseModel):
@@ -61,8 +61,27 @@ class BrokerTransaction(BaseModel):
     trade_id: str | None = Field(default=None, validation_alias="tradeID", max_length=64)
     time: AwareDatetime | None = None
     instrument: InstrumentName | None = None
-    units: Decimal | None = None
-    price: Decimal | None = None
+    units: Decimal | None = Field(default=None, allow_inf_nan=False)
+    price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    account_balance: Decimal | None = Field(
+        default=None,
+        validation_alias="accountBalance",
+        allow_inf_nan=False,
+    )
+    realized_pl: Decimal | None = Field(default=None, validation_alias="pl", allow_inf_nan=False)
+    financing: Decimal | None = Field(default=None, allow_inf_nan=False)
+    commission: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    guaranteed_execution_fee: Decimal | None = Field(
+        default=None,
+        validation_alias="guaranteedExecutionFee",
+        ge=0,
+        allow_inf_nan=False,
+    )
+    half_spread_cost: Decimal | None = Field(
+        default=None,
+        validation_alias="halfSpreadCost",
+        allow_inf_nan=False,
+    )
     reject_reason: str | None = Field(default=None, validation_alias="rejectReason", max_length=64)
     client_extensions: BrokerClientExtensions | None = Field(
         default=None,
@@ -82,6 +101,13 @@ class BrokerTransaction(BaseModel):
             raise ValueError("Unexpected broker identifier format")
         return value
 
+    @field_validator("transaction_id")
+    @classmethod
+    def require_numeric_transaction_id(cls, value: str) -> str:
+        if not re.fullmatch(r"\d{1,64}", value):
+            raise ValueError("OANDA transaction identifiers must be numeric")
+        return value
+
 
 class PracticeTransactionsPage(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
@@ -92,6 +118,6 @@ class PracticeTransactionsPage(BaseModel):
     @field_validator("last_transaction_id")
     @classmethod
     def validate_last_transaction_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
-            raise ValueError("Unexpected transaction identifier format")
+        if not re.fullmatch(r"\d{1,64}", value):
+            raise ValueError("OANDA transaction cursors must be numeric")
         return value

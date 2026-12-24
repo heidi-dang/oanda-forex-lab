@@ -47,8 +47,13 @@ class MarketOrderInstruction(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     instrument: InstrumentName
-    signed_units: Decimal = Field(max_digits=12, decimal_places=8)
-    stop_loss_price: Decimal = Field(gt=Decimal("0"), max_digits=18, decimal_places=10)
+    signed_units: Decimal = Field(max_digits=12, decimal_places=8, allow_inf_nan=False)
+    stop_loss_price: Decimal = Field(
+        gt=Decimal("0"),
+        max_digits=18,
+        decimal_places=10,
+        allow_inf_nan=False,
+    )
     client_extension_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
     client_tag: str = Field(default="forex-lab", pattern=r"^[A-Za-z0-9_-]{1,64}$")
     price_bound: Decimal | None = Field(
@@ -56,6 +61,7 @@ class MarketOrderInstruction(BaseModel):
         gt=Decimal("0"),
         max_digits=18,
         decimal_places=10,
+        allow_inf_nan=False,
     )
 
     @field_validator("signed_units")
@@ -71,7 +77,7 @@ class MarketOrderInstruction(BaseModel):
             "instrument": self.instrument,
             "units": format(self.signed_units, "f"),
             "timeInForce": "FOK",
-            "positionFill": "DEFAULT",
+            "positionFill": "OPEN_ONLY",
             "stopLossOnFill": {
                 "price": format(self.stop_loss_price, "f"),
                 "timeInForce": "GTC",
@@ -126,8 +132,8 @@ class PracticeOrderResponse(BaseModel):
     @field_validator("last_transaction_id")
     @classmethod
     def validate_last_transaction_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
-            raise ValueError("Unexpected transaction identifier format")
+        if not re.fullmatch(r"\d{1,64}", value):
+            raise ValueError("OANDA transaction cursors must be numeric")
         return value
 
 

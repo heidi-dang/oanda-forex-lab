@@ -14,11 +14,19 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from backend.brokers.oanda_schemas import PracticeTransactionsPage
 from backend.core.config import (
@@ -111,6 +119,16 @@ class ClientExtensionReference(BaseModel):
     id: str | None = Field(default=None, max_length=32)
 
 
+class PracticeStopLossOrder(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    order_id: str = Field(validation_alias="id", min_length=1, max_length=64)
+    state: Literal["PENDING", "TRIGGERED", "FILLED", "CANCELLED"]
+    order_type: Literal["STOP_LOSS"] = Field(validation_alias="type")
+    trade_id: str = Field(validation_alias="tradeID", min_length=1, max_length=64)
+    price: Decimal = Field(gt=0, allow_inf_nan=False)
+
+
 class PracticeOpenOrder(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
@@ -118,12 +136,21 @@ class PracticeOpenOrder(BaseModel):
     state: str = Field(min_length=1, max_length=24)
     order_type: str = Field(validation_alias="type", min_length=1, max_length=32)
     instrument: InstrumentName
-    units: Decimal
+    units: Decimal | None = Field(default=None, allow_inf_nan=False)
+    price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     client_extensions: ClientExtensionReference | None = Field(
         default=None,
         validation_alias="clientExtensions",
     )
     trade_id: str | None = Field(default=None, validation_alias="tradeID", max_length=64)
+
+    @model_validator(mode="after")
+    def validate_order_units(self) -> PracticeOpenOrder:
+        if self.order_type == "STOP_LOSS" and self.units is not None:
+            raise ValueError("Stop-loss orders are linked to a trade, not sized by units")
+        if self.order_type == "STOP_LOSS" and (self.trade_id is None or self.price is None):
+            raise ValueError("Stop-loss orders require a linked trade and price")
+        return self
 
 
 class PracticeOpenTrade(BaseModel):
@@ -132,19 +159,22 @@ class PracticeOpenTrade(BaseModel):
     trade_id: str = Field(validation_alias="id", min_length=1, max_length=64)
     state: str = Field(min_length=1, max_length=24)
     instrument: InstrumentName
-    current_units: Decimal = Field(validation_alias="currentUnits")
-    price: Decimal = Field(gt=0)
-    stop_loss_order_id: str | None = Field(
+    current_units: Decimal = Field(validation_alias="currentUnits", allow_inf_nan=False)
+    price: Decimal = Field(gt=0, allow_inf_nan=False)
+    stop_loss_order: PracticeStopLossOrder | None = Field(
         default=None,
-        validation_alias="stopLossOrderID",
-        max_length=64,
+        validation_alias="stopLossOrder",
     )
+
+    @property
+    def stop_loss_order_id(self) -> str | None:
+        return self.stop_loss_order.order_id if self.stop_loss_order is not None else None
 
 
 class PracticePositionSide(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    units: Decimal
+    units: Decimal = Field(allow_inf_nan=False)
 
 
 class PracticePosition(BaseModel):
@@ -154,24 +184,66 @@ class PracticePosition(BaseModel):
     long: PracticePositionSide
     short: PracticePositionSide
 
+    @model_validator(mode="after")
+    def validate_directional_units(self) -> PracticePosition:
+        if self.long.units < 0 or self.short.units > 0:
+            raise ValueError("Position units do not match their long/short sides")
+        return self
+
 
 class PracticeAccountState(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
     currency: str = Field(min_length=3, max_length=3)
-    balance: Decimal
-    nav: Decimal = Field(validation_alias="NAV")
-    margin_available: Decimal = Field(validation_alias="marginAvailable")
+    balance: Decimal = Field(allow_inf_nan=False)
+    nav: Decimal = Field(validation_alias="NAV", allow_inf_nan=False)
+    unrealized_pl: Decimal = Field(validation_alias="unrealizedPL", allow_inf_nan=False)
+    realized_pl: Decimal = Field(validation_alias="pl", allow_inf_nan=False)
+    financing: Decimal = Field(allow_inf_nan=False)
+    commission: Decimal = Field(ge=0, allow_inf_nan=False)
+    guaranteed_execution_fees: Decimal = Field(
+        validation_alias="guaranteedExecutionFees",
+        ge=0,
+        allow_inf_nan=False,
+    )
+    margin_used: Decimal = Field(validation_alias="marginUsed", allow_inf_nan=False)
+    margin_available: Decimal = Field(validation_alias="marginAvailable", allow_inf_nan=False)
+    open_trade_count: int = Field(validation_alias="openTradeCount", ge=0)
+    open_position_count: int = Field(validation_alias="openPositionCount", ge=0)
+    pending_order_count: int = Field(validation_alias="pendingOrderCount", ge=0)
     last_transaction_id: str = Field(validation_alias="lastTransactionID")
-    orders: tuple[PracticeOpenOrder, ...] = ()
-    trades: tuple[PracticeOpenTrade, ...] = ()
-    positions: tuple[PracticePosition, ...] = ()
+    orders: tuple[PracticeOpenOrder, ...]
+    trades: tuple[PracticeOpenTrade, ...]
+    positions: tuple[PracticePosition, ...]
+
+    @model_validator(mode="after")
+    def validate_snapshot_counts(self) -> PracticeAccountState:
+        open_trades = sum(trade.state == "OPEN" for trade in self.trades)
+        open_positions = sum(
+            position.long.units + position.short.units != 0 for position in self.positions
+        )
+        pending_orders = sum(order.state == "PENDING" for order in self.orders)
+        if (
+            open_trades != self.open_trade_count
+            or open_positions != self.open_position_count
+            or pending_orders != self.pending_order_count
+        ):
+            raise ValueError("Practice account summary counts do not match its required arrays")
+        tolerance = Decimal("0.00000001")
+        if abs(self.nav - (self.balance + self.unrealized_pl)) > tolerance:
+            raise ValueError("Practice NAV does not reconcile to balance and unrealized P/L")
+        if (
+            self.margin_used < 0
+            or abs(self.margin_available - (self.nav - self.margin_used)) > tolerance
+        ):
+            raise ValueError("Practice available margin does not reconcile to NAV and margin used")
+        return self
 
     @field_validator("last_transaction_id")
     @classmethod
     def validate_transaction_cursor(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
-            raise ValueError("Unexpected transaction identifier format")
+        if not re.fullmatch(r"\d{1,64}", value):
+            raise ValueError("OANDA transaction cursors must be numeric")
         return value
 
 
@@ -284,7 +356,7 @@ class PracticeReadOnlyClient:
             raise PracticeAPIError("Practice account state did not match expected schema") from None
 
     def get_transactions_since(self, transaction_id: str) -> PracticeTransactionsPage:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", transaction_id):
+        if not re.fullmatch(r"\d{1,64}", transaction_id):
             raise ValueError("Unexpected transaction cursor format")
         account_id = quote(self._account_id, safe="")
         payload = self._get_json(
@@ -297,6 +369,17 @@ class PracticeReadOnlyClient:
             raise PracticeAPIError(
                 "Practice transaction response did not match expected schema"
             ) from None
+        cursor_value = int(transaction_id)
+        transaction_values = [int(transaction.transaction_id) for transaction in page.transactions]
+        if (
+            page.last_transaction_id
+            and int(page.last_transaction_id) < cursor_value
+            or any(value <= cursor_value for value in transaction_values)
+            or transaction_values != sorted(set(transaction_values))
+            or (transaction_values and transaction_values[-1] > int(page.last_transaction_id))
+            or (not transaction_values and int(page.last_transaction_id) != cursor_value)
+        ):
+            raise PracticeAPIError("Practice transaction page is incomplete or out of order")
         if any(transaction.account_id != self._account_id for transaction in page.transactions):
             raise PracticeAPIError("Practice transaction account could not be verified")
         return page

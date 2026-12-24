@@ -61,6 +61,20 @@ ACTIVE_RESERVATION_STATES = (
     "part_filled",
 )
 CREATE_ORDER_TRANSACTION_TYPES = frozenset({"ORDER_CREATE", "MARKET_ORDER"})
+RECONCILABLE_TRANSACTION_TYPES = frozenset(
+    {
+        "ORDER_CREATE",
+        "MARKET_ORDER",
+        "LIMIT_ORDER",
+        "STOP_LOSS_ORDER",
+        "ORDER_FILL",
+        "ORDER_CANCEL",
+        "ORDER_CANCEL_REJECT",
+        "ORDER_REJECT",
+        "ORDER_REISSUE",
+        "ORDER_REISSUE_REJECT",
+    }
+)
 UTC_DAY_ATTEMPT_STATES = (*ACTIVE_RESERVATION_STATES, "filled", "cancelled", "rejected", "expired")
 RECONCILIATION_MAX_AGE = timedelta(seconds=15)
 STABLE_SNAPSHOT_ATTEMPTS = 3
@@ -992,8 +1006,17 @@ class PracticeExecutionService:
             session.commit()
             return intent
         _set_intent_state(intent, IntentState.SUBMITTING)
-        intent.updated_at = self.clock()
-        self._audit(session, "practice.order_submitting", {"intent_id": intent.id})
+        intent.dispatch_cutoff_at = self.clock()
+        intent.updated_at = intent.dispatch_cutoff_at
+        self._audit(
+            session,
+            "practice.order_admitted",
+            {
+                "intent_id": intent.id,
+                "dispatch_cutoff_at": intent.dispatch_cutoff_at.isoformat(),
+                "generation": control_generation,
+            },
+        )
         session.commit()
         try:
             coordinator.assert_held()
@@ -1027,16 +1050,90 @@ class PracticeExecutionService:
             coordinator.assert_held()
             self._mark_unknown(session, intent, current_control)
             return intent
-        self._apply_order_response(session, intent, current_control, response)
+        try:
+            self._apply_order_response(session, intent, current_control, response)
+        except Exception:
+            # A malformed ACK or illegal state transition after dispatch is not a
+            # rejection. Keep the durable reservation and force reconciliation.
+            session.rollback()
+            coordinator.assert_held()
+            recovered_intent = session.get(
+                PracticeOrderIntent,
+                intent.id,
+                populate_existing=True,
+            )
+            recovered_control = session.get(
+                PracticeRuntimeControl,
+                "practice",
+                populate_existing=True,
+            )
+            if recovered_intent is None or recovered_control is None:
+                raise PracticeOrderError("Practice outcome requires reconciliation") from None
+            if recovered_intent.state not in {
+                IntentState.FILLED.value,
+                IntentState.REJECTED.value,
+                IntentState.CANCELLED.value,
+                IntentState.EXPIRED.value,
+                IntentState.BLOCKED.value,
+            }:
+                self._mark_unknown(session, recovered_intent, recovered_control)
+            return recovered_intent
         return intent
 
     def reconcile(self, session: Session) -> PracticeReconciliationRecord:
         """Serialize read, replay, projection, and cursor advancement with admission."""
         with self._executor_lock(session, blocking=True) as lock:
             lock.assert_held()
-            result = self._reconcile_under_lock(session)
+            try:
+                result = self._reconcile_under_lock(session)
+            except Exception:
+                session.rollback()
+                lock.assert_held()
+                self._persist_reconciliation_failure(session)
+                raise PracticeOrderError(
+                    "Practice reconciliation failed; entries remain blocked"
+                ) from None
             lock.assert_held()
             return result
+
+    def _persist_reconciliation_failure(self, session: Session) -> None:
+        control = self._lock_control(session)
+        try:
+            now = self.clock()
+        except Exception:
+            now = datetime.now(UTC)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
+        try:
+            account_hash = self._account_hash()
+        except PracticeOrderError:
+            account_hash = hashlib.sha256(b"practice-account-unavailable").hexdigest()
+        cursor = control.last_transaction_id or "0"
+        control.state = "fault"
+        control.generation += 1
+        control.reconciliation_healthy = False
+        control.latch_reason = control.latch_reason or "reconciliation_failed"
+        control.updated_at = now
+        failure_hash = hashlib.sha256(
+            f"reconciliation-failed:{account_hash}:{cursor}:{now.isoformat()}".encode()
+        ).hexdigest()
+        record = PracticeReconciliationRecord(
+            id=str(uuid.uuid4()),
+            execution_mode="practice",
+            account_hash=account_hash,
+            status="failed",
+            last_transaction_id=cursor,
+            snapshot_hash=failure_hash,
+            discrepancy_codes_json='["RECONCILIATION_FAILED"]',
+            created_at=now,
+        )
+        session.add(record)
+        self._audit(
+            session,
+            "practice.reconciliation_failed",
+            {"generation": control.generation, "reason": "RECONCILIATION_FAILED"},
+        )
+        session.commit()
 
     def _reconcile_under_lock(self, session: Session) -> PracticeReconciliationRecord:
         """Replay transactions and compare a stable broker snapshot before cursor advance."""
@@ -1072,6 +1169,7 @@ class PracticeExecutionService:
         stable_state: PracticeAccountState | None = None
         for _ in range(STABLE_SNAPSHOT_ATTEMPTS):
             page = self.read_client.get_transactions_since(control.last_transaction_id)
+            _validate_transaction_page(page, control.last_transaction_id)
             stable_state = self.read_client.get_account_state()
             if page.last_transaction_id == stable_state.last_transaction_id:
                 break
@@ -1165,8 +1263,20 @@ class PracticeExecutionService:
         issues = list(discrepancies)
         if not discrepancies:
             for transaction in transactions:
-                self._record_transaction(session, account_hash, transaction)
+                intent = self._record_transaction(session, account_hash, transaction)
+                if transaction.transaction_type not in RECONCILABLE_TRANSACTION_TYPES:
+                    issues.append("UNRECONCILED_ACCOUNT_TRANSACTION")
+                elif intent is None:
+                    issues.append("UNATTRIBUTED_ACCOUNT_TRANSACTION")
             issues.extend(self._apply_snapshot(session, account_hash, state))
+            issues.extend(
+                self._account_financial_discrepancies(
+                    control,
+                    state,
+                    transactions,
+                    initialize_cursor=initialize_cursor,
+                )
+            )
         if issues:
             control.state = "fault"
             control.generation += 1
@@ -1179,6 +1289,16 @@ class PracticeExecutionService:
             if initialize_cursor or commit_cursor:
                 control.last_transaction_id = transaction_id
             control.last_reconciled_at = now
+            control.last_account_currency = state.currency
+            control.last_account_balance = state.balance
+            control.last_account_nav = state.nav
+            control.last_account_unrealized_pl = state.unrealized_pl
+            control.last_account_realized_pl = state.realized_pl
+            control.last_account_financing = state.financing
+            control.last_account_commission = state.commission
+            control.last_account_guaranteed_fees = state.guaranteed_execution_fees
+            control.last_account_margin_used = state.margin_used
+            control.last_account_margin_available = state.margin_available
         control.updated_at = now
         snapshot_hash = hashlib.sha256(
             _canonical_json(state.model_dump(mode="json")).encode()
@@ -1206,12 +1326,92 @@ class PracticeExecutionService:
         session.commit()
         return record
 
+    def _account_financial_discrepancies(
+        self,
+        control: PracticeRuntimeControl,
+        state: PracticeAccountState,
+        transactions: tuple[BrokerTransaction, ...],
+        *,
+        initialize_cursor: bool,
+    ) -> list[str]:
+        if initialize_cursor:
+            return []
+        baseline = (
+            control.last_account_currency,
+            control.last_account_balance,
+            control.last_account_realized_pl,
+            control.last_account_financing,
+            control.last_account_commission,
+            control.last_account_guaranteed_fees,
+        )
+        if any(value is None for value in baseline):
+            return ["ACCOUNT_FINANCIAL_BASELINE_MISSING"]
+        (
+            baseline_currency,
+            baseline_balance,
+            baseline_realized_pl,
+            baseline_financing,
+            baseline_commission,
+            baseline_guaranteed_fees,
+        ) = baseline
+        if baseline_currency != state.currency:
+            return ["ACCOUNT_CURRENCY_CHANGED"]
+
+        fills = [transaction for transaction in transactions if transaction.transaction_type == "ORDER_FILL"]
+        if any(
+            transaction.account_balance is None
+            or transaction.realized_pl is None
+            or transaction.financing is None
+            or transaction.commission is None
+            or transaction.guaranteed_execution_fee is None
+            or transaction.half_spread_cost is None
+            for transaction in fills
+        ):
+            return ["ORDER_FILL_FINANCIALS_INCOMPLETE"]
+
+        expected_realized_pl = baseline_realized_pl + sum(
+            (transaction.realized_pl for transaction in fills if transaction.realized_pl is not None),
+            Decimal("0"),
+        )
+        expected_financing = baseline_financing + sum(
+            (transaction.financing for transaction in fills if transaction.financing is not None),
+            Decimal("0"),
+        )
+        expected_commission = baseline_commission + sum(
+            (transaction.commission for transaction in fills if transaction.commission is not None),
+            Decimal("0"),
+        )
+        expected_guaranteed_fees = baseline_guaranteed_fees + sum(
+            (
+                transaction.guaranteed_execution_fee
+                for transaction in fills
+                if transaction.guaranteed_execution_fee is not None
+            ),
+            Decimal("0"),
+        )
+        expected_balance = (
+            fills[-1].account_balance if fills else baseline_balance
+        )
+        issues: list[str] = []
+        tolerance = Decimal("0.00000001")
+        if expected_balance is None or abs(state.balance - expected_balance) > tolerance:
+            issues.append("ACCOUNT_BALANCE_MISMATCH")
+        if abs(state.realized_pl - expected_realized_pl) > tolerance:
+            issues.append("ACCOUNT_REALIZED_PL_MISMATCH")
+        if abs(state.financing - expected_financing) > tolerance:
+            issues.append("ACCOUNT_FINANCING_MISMATCH")
+        if abs(state.commission - expected_commission) > tolerance:
+            issues.append("ACCOUNT_COMMISSION_MISMATCH")
+        if abs(state.guaranteed_execution_fees - expected_guaranteed_fees) > tolerance:
+            issues.append("ACCOUNT_GUARANTEED_FEES_MISMATCH")
+        return issues
+
     def _record_transaction(
         self,
         session: Session,
         account_hash: str,
         transaction: BrokerTransaction,
-    ) -> None:
+    ) -> PracticeOrderIntent | None:
         existing = session.scalar(
             select(PracticeBrokerTransaction).where(
                 PracticeBrokerTransaction.account_hash == account_hash,
@@ -1233,8 +1433,37 @@ class PracticeExecutionService:
                     PracticeOrderIntent.broker_order_id == transaction.order_id,
                 )
             )
-        if existing is not None and existing.intent_id is not None:
-            return
+        if intent is None and transaction.order_id is not None:
+            linked_trade = session.scalar(
+                select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.account_hash == account_hash,
+                    PracticeTradeProjection.stop_loss_order_id == transaction.order_id,
+                )
+            )
+            if linked_trade is not None and linked_trade.intent_id is not None:
+                intent = session.get(PracticeOrderIntent, linked_trade.intent_id)
+        if intent is None and transaction.trade_id is not None:
+            linked_trade = session.scalar(
+                select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.account_hash == account_hash,
+                    PracticeTradeProjection.broker_trade_id == transaction.trade_id,
+                )
+            )
+            if linked_trade is not None and linked_trade.intent_id is not None:
+                intent = session.get(PracticeOrderIntent, linked_trade.intent_id)
+        if existing is not None:
+            if (
+                existing.transaction_type != transaction.transaction_type
+                or existing.order_id != transaction.order_id
+                or existing.event_json != _json_transaction(transaction)
+            ):
+                raise PracticeOrderError(
+                    "Practice transaction identifier conflicts with stored event"
+                )
+            if existing.intent_id is not None:
+                if intent is not None and intent.id != existing.intent_id:
+                    raise PracticeOrderError("Practice transaction attribution changed")
+                return session.get(PracticeOrderIntent, existing.intent_id)
         if existing is not None and intent is not None:
             existing.intent_id = intent.id
         if existing is None:
@@ -1277,6 +1506,7 @@ class PracticeExecutionService:
             intent.last_transaction_id = transaction.transaction_id
             intent.updated_at = self.clock()
         self._apply_trade_events(session, account_hash, intent, transaction)
+        return intent
 
     def _apply_trade_events(
         self,
@@ -1396,8 +1626,40 @@ class PracticeExecutionService:
                 ]
                 if len(owners) != 1 or order.trade_id != owners[0].trade_id:
                     issues.append("PROTECTIVE_STOP_TRADE_MISMATCH")
+                if len(owners) == 1:
+                    owner = owners[0]
+                    nested_stop = owner.stop_loss_order
+                    if (
+                        order.instrument != owner.instrument
+                        or order.price is None
+                        or nested_stop is None
+                        or nested_stop.order_id != order.order_id
+                        or nested_stop.trade_id != owner.trade_id
+                        or nested_stop.state != "PENDING"
+                        or nested_stop.price != order.price
+                    ):
+                        issues.append("PROTECTIVE_STOP_CONTRACT_MISMATCH")
+                    tracked_projection = session.scalar(
+                        select(PracticeTradeProjection).where(
+                            PracticeTradeProjection.account_hash == account_hash,
+                            PracticeTradeProjection.broker_trade_id == owner.trade_id,
+                        )
+                    )
+                    if tracked_projection is not None and tracked_projection.intent_id is not None:
+                        source_intent = session.get(
+                            PracticeOrderIntent,
+                            tracked_projection.intent_id,
+                        )
+                        if source_intent is None or order.price != source_intent.stop_loss_price:
+                            issues.append("PROTECTIVE_STOP_PRICE_MISMATCH")
+                continue
+            if order.order_type == "STOP_LOSS":
+                issues.append("ORPHAN_PROTECTIVE_STOP")
                 continue
             remote_entry_orders.add(order.order_id)
+            if order.units is None:
+                issues.append("OPEN_ORDER_MISSING_UNITS")
+                continue
             if order.client_extensions is None or order.client_extensions.id is None:
                 issues.append("UNATTRIBUTED_BROKER_ORDER")
                 continue
@@ -1529,55 +1791,115 @@ class PracticeExecutionService:
         transactions = _response_transactions(response)
         related = set(response.related_transaction_ids)
         observed = {transaction.transaction_id for transaction in transactions}
-        if not transactions or related - observed:
+        if (
+            not transactions
+            or len(observed) != len(transactions)
+            or not related
+            or not observed.issubset(related)
+        ):
             self._mark_unknown(session, intent, control)
             return
         account_id = self._account_id()
         if any(transaction.account_id != account_id for transaction in transactions):
             self._mark_unknown(session, intent, control)
             return
+        create = response.order_create_transaction
+        fill = response.order_fill_transaction
+        rejected = response.order_reject_transaction or response.order_reissue_reject_transaction
+        cancel = response.order_cancel_transaction
+        if create is not None:
+            extensions = create.client_extensions
+            if (
+                create.transaction_type not in CREATE_ORDER_TRANSACTION_TYPES
+                or extensions is None
+                or extensions.id != intent.client_extension_id
+            ):
+                self._mark_unknown(session, intent, control)
+                return
+        if rejected is not None:
+            extensions = rejected.client_extensions
+            if (
+                fill is not None
+                or extensions is None
+                or extensions.id != intent.client_extension_id
+            ):
+                self._mark_unknown(session, intent, control)
+                return
+        if cancel is not None and (
+            create is None
+            or cancel.order_id != create.transaction_id
+            or cancel.transaction_type != "ORDER_CANCEL"
+        ):
+            self._mark_unknown(session, intent, control)
+            return
+        if fill is not None:
+            if (
+                create is None
+                or fill.transaction_type != "ORDER_FILL"
+                or fill.order_id != create.transaction_id
+                or fill.instrument != intent.instrument
+                or fill.units is None
+                or fill.units == 0
+                or fill.units * intent.signed_units <= 0
+                or abs(fill.units) > abs(intent.signed_units)
+                or fill.price is None
+            ):
+                self._mark_unknown(session, intent, control)
+                return
+            try:
+                request = json.loads(intent.request_json)
+                price_bound = Decimal(str(request["price_bound"]))
+                stop_price = Decimal(str(request["stop_loss_price"]))
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                self._mark_unknown(session, intent, control)
+                return
+            if (
+                (fill.units > 0 and fill.price > price_bound)
+                or (fill.units < 0 and fill.price < price_bound)
+                or (fill.units > 0 and stop_price >= fill.price)
+                or (fill.units < 0 and stop_price <= fill.price)
+                or fill.trade_opened is None
+                or fill.trade_opened.units != fill.units
+                or (fill.trade_opened.price is not None and fill.trade_opened.price != fill.price)
+                or fill.trade_opened.stop_loss_order_id is None
+                or fill.trades_closed
+                or fill.trade_reduced is not None
+            ):
+                self._mark_unknown(session, intent, control)
+                return
         for transaction in transactions:
             self._record_transaction(session, intent.account_hash, transaction)
         intent.last_transaction_id = response.last_transaction_id
-        if response.order_fill_transaction is not None:
-            fill = response.order_fill_transaction
-            if fill.units != intent.signed_units or fill.instrument != intent.instrument:
-                self._mark_unknown(session, intent, control)
-                return
-        if response.order_reject_transaction or response.order_reissue_reject_transaction:
+        if rejected is not None:
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = "BROKER_ORDER_REJECTED"
-        elif response.order_cancel_transaction and response.order_fill_transaction:
+        elif cancel is not None and fill is not None:
             _set_intent_state(intent, IntentState.PART_FILLED)
             intent.error_code = "UNEXPECTED_PARTIAL_FILL"
             control.state = "fault"
             control.latch_reason = "unexpected_partial_fill"
-        elif response.order_fill_transaction is not None:
-            fill = response.order_fill_transaction
-            if fill.units is None:
+        elif fill is not None:
+            fill_units = fill.units
+            opened_trade = fill.trade_opened
+            if fill_units is None or opened_trade is None:
                 self._mark_unknown(session, intent, control)
                 return
-            if abs(fill.units) != abs(intent.signed_units):
+            if abs(fill_units) != abs(intent.signed_units):
                 _set_intent_state(intent, IntentState.PART_FILLED)
                 intent.error_code = "UNEXPECTED_PARTIAL_FILL"
                 control.state = "fault"
                 control.latch_reason = "unexpected_partial_fill"
             else:
                 _set_intent_state(intent, IntentState.FILLED)
-                if fill.trade_opened is not None:
-                    intent.broker_trade_id = fill.trade_opened.trade_id
-        elif response.order_cancel_transaction is not None:
+                intent.broker_trade_id = opened_trade.trade_id
+        elif cancel is not None:
             _set_intent_state(intent, IntentState.CANCELLED)
-        elif response.order_create_transaction is not None:
-            _set_intent_state(intent, IntentState.WORKING)
-            intent.broker_order_id = (
-                response.order_create_transaction.order_id
-                or response.order_create_transaction.transaction_id
-            )
-            intent.broker_request_id = response.order_create_transaction.request_id
         else:
             self._mark_unknown(session, intent, control)
             return
+        if create is not None:
+            intent.broker_order_id = create.order_id or create.transaction_id
+            intent.broker_request_id = create.request_id
         intent.updated_at = self.clock()
         control.state = "paused" if control.state != "fault" else "fault"
         control.generation += 1
@@ -1805,6 +2127,22 @@ def _response_transactions(response: PracticeOrderResponse) -> tuple[BrokerTrans
         )
         if transaction is not None
     )
+
+
+def _validate_transaction_page(page: PracticeTransactionsPage, cursor: str) -> None:
+    try:
+        cursor_value = int(cursor)
+        page_cursor = int(page.last_transaction_id)
+        transaction_values = [int(transaction.transaction_id) for transaction in page.transactions]
+    except (TypeError, ValueError):
+        raise PracticeOrderError("Practice transaction cursor is invalid") from None
+    if (
+        page_cursor < cursor_value
+        or transaction_values != sorted(set(transaction_values))
+        or any(value <= cursor_value or value > page_cursor for value in transaction_values)
+        or (not transaction_values and page_cursor != cursor_value)
+    ):
+        raise PracticeOrderError("Practice transaction page is incomplete or out of order")
 
 
 def _has_open_account_state(state: PracticeAccountState) -> bool:

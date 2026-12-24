@@ -231,6 +231,16 @@ class PracticeRuntimeControl(Base):
     last_transaction_id: Mapped[str | None] = mapped_column(String(64))
     last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reconciliation_healthy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_account_currency: Mapped[str | None] = mapped_column(String(3))
+    last_account_balance: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_nav: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_unrealized_pl: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_realized_pl: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_financing: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_commission: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_guaranteed_fees: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_margin_used: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    last_account_margin_available: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
@@ -324,6 +334,7 @@ class PracticeOrderIntent(Base):
     risk_evaluation_json: Mapped[str | None] = mapped_column(Text)
     request_json: Mapped[str] = mapped_column(Text, nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64))
+    dispatch_cutoff_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

@@ -27,6 +27,7 @@ from backend.brokers.oanda_practice_orders import (
 from backend.brokers.oanda_read_only import (
     PracticeAccountState,
     PracticeAPIError,
+    PracticeOpenOrder,
     PracticeReadOnlyClient,
 )
 from backend.brokers.oanda_schemas import PracticeTransactionsPage
@@ -88,17 +89,63 @@ def _submission_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
 
 
-def _empty_state(cursor: str = "cursor-start") -> PracticeAccountState:
+def _empty_state(cursor: str = "100") -> PracticeAccountState:
     return PracticeAccountState(
         currency="AUD",
         balance=Decimal("10000"),
         NAV=Decimal("10000"),
+        unrealizedPL=Decimal("0"),
+        pl=Decimal("0"),
+        financing=Decimal("0"),
+        commission=Decimal("0"),
+        guaranteedExecutionFees=Decimal("0"),
+        marginUsed=Decimal("0"),
         marginAvailable=Decimal("10000"),
+        openTradeCount=0,
+        openPositionCount=0,
+        pendingOrderCount=0,
         lastTransactionID=cursor,
         orders=(),
         trades=(),
         positions=(),
     )
+
+
+@pytest.mark.parametrize("missing_array", ["orders", "trades", "positions"])
+def test_account_reconciliation_requires_every_snapshot_array(missing_array: str) -> None:
+    payload = _empty_state().model_dump(mode="json", by_alias=True)
+    payload.pop(missing_array)
+    with pytest.raises(ValidationError):
+        PracticeAccountState.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("NAV", "9999"), ("marginAvailable", "8999")],
+)
+def test_account_snapshot_rejects_inconsistent_financial_totals(field: str, value: str) -> None:
+    payload = _empty_state().model_dump(mode="json", by_alias=True)
+    payload[field] = value
+    with pytest.raises(ValidationError):
+        PracticeAccountState.model_validate(payload)
+
+
+def test_stop_loss_snapshot_requires_trade_link_and_no_unit_quantity() -> None:
+    valid = {
+        "id": "stop-1",
+        "state": "PENDING",
+        "type": "STOP_LOSS",
+        "instrument": "EUR_USD",
+        "tradeID": "trade-1",
+        "price": "1.0900",
+    }
+    assert PracticeOpenOrder.model_validate(valid).trade_id == "trade-1"
+    with pytest.raises(ValidationError):
+        PracticeOpenOrder.model_validate({**valid, "units": "-1000"})
+    with pytest.raises(ValidationError):
+        PracticeOpenOrder.model_validate(
+            {key: value for key, value in valid.items() if key != "tradeID"}
+        )
 
 
 class FakeReadClient:
@@ -157,19 +204,25 @@ def _market_instruction(client_id: str = "client-123") -> MarketOrderInstruction
 def _valid_order_response(client_id: str, units: str = "1000") -> dict[str, object]:
     return {
         "orderCreateTransaction": {
-            "id": "create-alpha-1",
+            "id": "101",
             "type": "MARKET_ORDER",
             "accountID": FAKE_ACCOUNT_ID,
             "clientExtensions": {"id": client_id},
         },
         "orderFillTransaction": {
-            "id": "fill-beta-2",
+            "id": "102",
             "type": "ORDER_FILL",
             "accountID": FAKE_ACCOUNT_ID,
-            "orderID": "create-alpha-1",
+            "orderID": "101",
             "units": units,
             "price": "1.1002",
             "instrument": "EUR_USD",
+            "accountBalance": "10000",
+            "pl": "0",
+            "financing": "0",
+            "commission": "0",
+            "guaranteedExecutionFee": "0",
+            "halfSpreadCost": "0",
             "tradeOpened": {
                 "tradeID": "trade-gamma-3",
                 "units": units,
@@ -177,8 +230,8 @@ def _valid_order_response(client_id: str, units: str = "1000") -> dict[str, obje
                 "stopLossOrderID": "stop-delta-4",
             },
         },
-        "relatedTransactionIDs": ["create-alpha-1", "fill-beta-2"],
-        "lastTransactionID": "fill-beta-2",
+        "relatedTransactionIDs": ["101", "102"],
+        "lastTransactionID": "102",
     }
 
 
@@ -359,12 +412,12 @@ def test_order_client_uses_fixed_practice_post_and_correlated_fok_stop() -> None
     order = body["order"]
     assert order["units"] == "1000"
     assert order["timeInForce"] == "FOK"
-    assert order["positionFill"] == "DEFAULT"
+    assert order["positionFill"] == "OPEN_ONLY"
     assert order["stopLossOnFill"] == {"price": "1.09000", "timeInForce": "GTC"}
     assert order["priceBound"] == "1.10040"
     assert order["clientExtensions"]["id"] == instruction.client_extension_id
     assert order["tradeClientExtensions"]["id"] == instruction.client_extension_id
-    assert result.last_transaction_id == "fill-beta-2"
+    assert result.last_transaction_id == "102"
     assert result.order_create_transaction is not None
 
 
@@ -390,6 +443,13 @@ def test_order_client_rechecks_every_gate_even_for_unvalidated_settings_copies()
             signed_units=Decimal("0"),
             stop_loss_price=Decimal("1.09000"),
             client_extension_id="not-zero",
+        )
+    with pytest.raises(ValidationError):
+        MarketOrderInstruction(
+            instrument="EUR_USD",
+            signed_units=Decimal("NaN"),
+            stop_loss_price=Decimal("1.09000"),
+            client_extension_id="not-finite",
         )
 
 
@@ -428,7 +488,7 @@ def test_mutation_timeout_and_malformed_or_mismatched_ack_are_uncertain() -> Non
             json={
                 **_valid_order_response(instruction.client_extension_id),
                 "orderCreateTransaction": {
-                    "id": "create-alpha-1",
+                    "id": "101",
                     "type": "MARKET_ORDER",
                     "accountID": "999-888-7777777-666",
                     "clientExtensions": {"id": instruction.client_extension_id},
@@ -440,7 +500,7 @@ def test_mutation_timeout_and_malformed_or_mismatched_ack_are_uncertain() -> Non
             json={
                 **_valid_order_response(instruction.client_extension_id),
                 "orderCreateTransaction": {
-                    "id": "create-alpha-1",
+                    "id": "101",
                     "type": "MARKET_ORDER",
                     "clientExtensions": {"id": instruction.client_extension_id},
                 },
@@ -451,7 +511,7 @@ def test_mutation_timeout_and_malformed_or_mismatched_ack_are_uncertain() -> Non
             json={
                 **_valid_order_response(instruction.client_extension_id),
                 "orderCreateTransaction": {
-                    "id": "create-alpha-1",
+                    "id": "101",
                     "type": "MARKET_ORDER",
                     "accountID": FAKE_ACCOUNT_ID,
                     "clientExtensions": {"id": "unexpected-client-id"},
@@ -479,6 +539,108 @@ def test_mutation_timeout_and_malformed_or_mismatched_ack_are_uncertain() -> Non
         ):
             client.submit_market_order(instruction)
         assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    "invalid_field",
+    [
+        "wrong_side",
+        "wrong_instrument",
+        "outside_price_bound",
+        "wrong_open_quantity",
+        "missing_stop_correlation",
+        "wrong_client_correlation",
+        "missing_related_fill",
+        "unexpected_reduce_event",
+        "unknown_transaction_type",
+    ],
+)
+def test_invalid_fill_attribution_is_persisted_unknown(invalid_field: str) -> None:
+    def make_response(instruction: MarketOrderInstruction) -> PracticeOrderResponse:
+        payload = _valid_order_response(
+            instruction.client_extension_id,
+            format(instruction.signed_units, "f"),
+        )
+        fill = payload["orderFillTransaction"]
+        assert isinstance(fill, dict)
+        trade_opened = fill["tradeOpened"]
+        assert isinstance(trade_opened, dict)
+        if invalid_field == "wrong_side":
+            fill["units"] = format(-instruction.signed_units, "f")
+            trade_opened["units"] = fill["units"]
+        elif invalid_field == "wrong_instrument":
+            fill["instrument"] = "GBP_USD"
+        elif invalid_field == "outside_price_bound":
+            fill["price"] = "1.1005"
+            trade_opened["price"] = fill["price"]
+        elif invalid_field == "wrong_open_quantity":
+            trade_opened["units"] = "1"
+        elif invalid_field == "missing_stop_correlation":
+            trade_opened.pop("stopLossOrderID")
+        elif invalid_field == "wrong_client_correlation":
+            create = payload["orderCreateTransaction"]
+            assert isinstance(create, dict)
+            create["clientExtensions"] = {"id": "different-client"}
+        elif invalid_field == "missing_related_fill":
+            payload["relatedTransactionIDs"] = ["101"]
+        elif invalid_field == "unexpected_reduce_event":
+            fill["tradesClosed"] = [{"tradeID": "trade-foreign", "units": "10"}]
+        elif invalid_field == "unknown_transaction_type":
+            fill["type"] = "FUTURE_UNHANDLED_EVENT"
+        return PracticeOrderResponse.model_validate(payload)
+
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(response=make_response)
+    service = _service(order_client=fake_order, read_client=FakeReadClient([_empty_state()]))
+    try:
+        control = _seed_clean_and_arm(session, service)
+        signal = _signal()
+        intent = service.submit(
+            session,
+            signal=signal,
+            risk_snapshot=_risk_snapshot(signal, control_generation=control.generation),
+            instrument=_instrument(),
+        )
+        assert intent.state == "unknown"
+        assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
+        assert intent.error_code == "PRACTICE_SUBMISSION_UNCERTAIN"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_valid_partial_fill_is_preserved_and_faults_new_entries() -> None:
+    engine, session = _db_session()
+
+    def partial_response(instruction: MarketOrderInstruction) -> PracticeOrderResponse:
+        payload = _valid_order_response(
+            instruction.client_extension_id,
+            format(instruction.signed_units / 2, "f"),
+        )
+        fill = payload["orderFillTransaction"]
+        assert isinstance(fill, dict)
+        trade_opened = fill["tradeOpened"]
+        assert isinstance(trade_opened, dict)
+        trade_opened["units"] = fill["units"]
+        return PracticeOrderResponse.model_validate(payload)
+
+    fake_order = FakeOrderClient(response=partial_response)
+    service = _service(order_client=fake_order, read_client=FakeReadClient([_empty_state()]))
+    try:
+        control = _seed_clean_and_arm(session, service)
+        signal = _signal()
+        intent = service.submit(
+            session,
+            signal=signal,
+            risk_snapshot=_risk_snapshot(signal, control_generation=control.generation),
+            instrument=_instrument(),
+        )
+        assert intent.state == "part_filled"
+        assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
+        assert intent.error_code == "UNEXPECTED_PARTIAL_FILL"
+    finally:
+        session.close()
+        engine.dispose()
 
 
 def test_definite_client_error_is_rejected_and_error_body_is_redacted() -> None:
@@ -512,12 +674,21 @@ def test_read_only_state_and_transaction_cursor_use_documented_get_paths() -> No
             "currency": "AUD",
             "balance": "10000",
             "NAV": "10000",
+            "unrealizedPL": "0",
+            "pl": "0",
+            "financing": "0",
+            "commission": "0",
+            "guaranteedExecutionFees": "0",
+            "marginUsed": "1000",
             "marginAvailable": "9000",
+            "openTradeCount": 0,
+            "openPositionCount": 0,
+            "pendingOrderCount": 0,
             "orders": [],
             "trades": [],
             "positions": [],
         },
-        "lastTransactionID": "cursor-end-xyz",
+        "lastTransactionID": "102",
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -532,12 +703,12 @@ def test_read_only_state_and_transaction_cursor_use_documented_get_paths() -> No
                 json={
                     "transactions": [
                         {
-                            "id": "non-numeric-event-abc",
+                            "id": "101",
                             "type": "DAILY_FINANCING",
                             "accountID": FAKE_ACCOUNT_ID,
                         }
                     ],
-                    "lastTransactionID": "cursor-end-xyz",
+                    "lastTransactionID": "102",
                 },
             )
         raise AssertionError("Unexpected Practice GET path")
@@ -555,17 +726,17 @@ def test_read_only_state_and_transaction_cursor_use_documented_get_paths() -> No
         monotonic=lambda: 1.0,
     ) as client:
         account_state = client.get_account_state()
-        transactions = client.get_transactions_since("cursor-start-9001")
+        transactions = client.get_transactions_since("100")
 
-    assert account_state.last_transaction_id == "cursor-end-xyz"
+    assert account_state.last_transaction_id == "102"
     assert account_state.orders == ()
     assert account_state.trades == ()
     assert FAKE_ACCOUNT_ID not in account_state.model_dump_json()
-    assert transactions.last_transaction_id == "cursor-end-xyz"
-    assert transactions.transactions[0].transaction_id == "non-numeric-event-abc"
+    assert transactions.last_transaction_id == "102"
+    assert transactions.transactions[0].transaction_id == "101"
     assert all(request.method == "GET" for request in requests)
     tx_request = requests[-1]
-    assert tx_request.url.params["id"] == "cursor-start-9001"
+    assert tx_request.url.params["id"] == "100"
     assert tx_request.url.host == "api-fxpractice.oanda.com"
 
 
@@ -577,8 +748,8 @@ def test_read_only_transaction_requires_exact_account_correlation() -> None:
             return httpx.Response(
                 200,
                 json={
-                    "transactions": [{"id": "event-without-account", "type": "DAILY_FINANCING"}],
-                    "lastTransactionID": "event-without-account",
+                    "transactions": [{"id": "101", "type": "DAILY_FINANCING"}],
+                    "lastTransactionID": "102",
                 },
             )
         raise AssertionError("Unexpected Practice GET path")
@@ -598,7 +769,7 @@ def test_read_only_transaction_requires_exact_account_correlation() -> None:
         ) as client,
         pytest.raises(PracticeAPIError, match="account could not be verified"),
     ):
-        client.get_transactions_since("cursor-start")
+        client.get_transactions_since("100")
 
 
 def test_lifecycle_transition_table_allows_terminal_noop_and_rejects_illegal_moves() -> None:
@@ -810,7 +981,7 @@ def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() ->
         pages=[
             PracticeTransactionsPage(
                 transactions=(),
-                lastTransactionID="cursor-start",
+                lastTransactionID="100",
             )
         ],
     )
@@ -848,7 +1019,14 @@ def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() ->
         engine.dispose()
 
 
-def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay() -> None:
+@pytest.mark.parametrize(
+    ("reported_balance", "expected_status"),
+    [("10000", "clean"), ("9999", "drift")],
+)
+def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
+    reported_balance: str,
+    expected_status: str,
+) -> None:
     engine, session = _db_session()
     fake_order = FakeOrderClient(
         response=lambda instruction: PracticeOrderResponse.model_validate(
@@ -868,8 +1046,17 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             currency="AUD",
             balance=Decimal("10000"),
             NAV=Decimal("10000"),
+            unrealizedPL=Decimal("0"),
+            pl=Decimal("0"),
+            financing=Decimal("0"),
+            commission=Decimal("0"),
+            guaranteedExecutionFees=Decimal("0"),
+            marginUsed=Decimal("1000"),
             marginAvailable=Decimal("9000"),
-            lastTransactionID="fill-beta-2",
+            openTradeCount=1,
+            openPositionCount=1,
+            pendingOrderCount=1,
+            lastTransactionID="102",
             orders=(
                 {
                     "id": "stop-delta-4",
@@ -877,7 +1064,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
                     "state": "PENDING",
                     "type": "STOP_LOSS",
                     "instrument": "EUR_USD",
-                    "units": format(-units, "f"),
+                    "price": "1.09920",
                 },
             ),
             trades=(
@@ -887,7 +1074,13 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
                     "instrument": "EUR_USD",
                     "currentUnits": unit_string,
                     "price": "1.1002",
-                    "stopLossOrderID": "stop-delta-4",
+                    "stopLossOrder": {
+                        "id": "stop-delta-4",
+                        "state": "PENDING",
+                        "type": "STOP_LOSS",
+                        "tradeID": "trade-gamma-3",
+                        "price": "1.09920",
+                    },
                 },
             ),
             positions=(
@@ -907,19 +1100,25 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             {
                 "transactions": [
                     {
-                        "id": "create-alpha-1",
+                        "id": "101",
                         "type": "MARKET_ORDER",
                         "accountID": FAKE_ACCOUNT_ID,
                         "clientExtensions": {"id": client_id},
                     },
                     {
-                        "id": "fill-beta-2",
+                        "id": "102",
                         "type": "ORDER_FILL",
                         "accountID": FAKE_ACCOUNT_ID,
-                        "orderID": "create-alpha-1",
+                        "orderID": "101",
                         "units": units,
                         "price": "1.1002",
                         "instrument": "EUR_USD",
+                        "accountBalance": reported_balance,
+                        "pl": "0",
+                        "financing": "0",
+                        "commission": "0",
+                        "guaranteedExecutionFee": "0",
+                        "halfSpreadCost": "0",
                         "tradeOpened": {
                             "tradeID": "trade-gamma-3",
                             "units": units,
@@ -928,7 +1127,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
                         },
                     },
                 ],
-                "lastTransactionID": "fill-beta-2",
+                "lastTransactionID": "102",
             }
         )
 
@@ -947,6 +1146,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             instrument=_instrument(),
         )
         assert intent.state == "filled"
+        assert intent.dispatch_cutoff_at == NOW
         assert intent.risk_snapshot_id is not None
         assert intent.risk_decision_hash is not None
         assert len(intent.risk_decision_hash) == 64
@@ -973,10 +1173,19 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
         assert len(fake_order.instructions) == 1
 
         record = service.reconcile(session)
-        assert record.status == "clean"
-        assert record.last_transaction_id == "fill-beta-2"
-        assert service.read_control(session).state == "paused"  # type: ignore[union-attr]
-        assert service.read_control(session).reconciliation_healthy is True  # type: ignore[union-attr]
+        assert record.status == expected_status
+        if expected_status == "clean":
+            assert record.last_transaction_id == "102"
+            assert service.read_control(session).state == "paused"  # type: ignore[union-attr]
+            assert service.read_control(session).reconciliation_healthy is True  # type: ignore[union-attr]
+            assert service.arm(session, confirmation="ARM PRACTICE").state == "armed"
+        else:
+            assert "ACCOUNT_BALANCE_MISMATCH" in json.loads(record.discrepancy_codes_json)
+            assert record.last_transaction_id == "100"
+            assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
+            assert service.read_control(session).reconciliation_healthy is False  # type: ignore[union-attr]
+            with pytest.raises(PracticeOrderError, match="Fault latch"):
+                service.arm(session, confirmation="ARM PRACTICE")
         assert session.scalar(select(func.count()).select_from(PracticeBrokerTransaction)) == 2
         assert session.scalar(select(func.count()).select_from(PracticeTradeProjection)) == 1
         assert session.scalar(select(func.count()).select_from(PracticeReconciliationRecord)) == 2
@@ -985,45 +1194,38 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
         audit_contexts = list(session.scalars(select(AuditEvent.context_json)))
         assert all(FAKE_ACCOUNT_ID not in context_json for context_json in audit_contexts)
         assert all(FAKE_TOKEN not in context_json for context_json in audit_contexts)
-        assert service.arm(session, confirmation="ARM PRACTICE").state == "armed"
     finally:
         session.close()
         engine.dispose()
 
 
-def test_reconciliation_deduplicates_opaque_transaction_ids_and_commits_cursor_last() -> None:
+def test_reconciliation_does_not_assume_cursor_contiguity_or_accept_unmodeled_events() -> None:
     engine, session = _db_session()
-    final_state = _empty_state("opaque-cursor-final")
+    final_state = _empty_state("103")
     read_client = FakeReadClient(
-        [_empty_state("cursor-start"), final_state, final_state],
+        [_empty_state("100"), final_state, final_state],
         pages=[
             PracticeTransactionsPage.model_validate(
                 {
                     "transactions": [
                         {
-                            "id": "id-z-not-numeric",
+                            "id": "101",
                             "type": "DAILY_FINANCING",
                             "accountID": FAKE_ACCOUNT_ID,
                         },
                         {
-                            "id": "id-a-not-numeric",
+                            "id": "103",
                             "type": "TRANSFER_FUNDS",
                             "accountID": FAKE_ACCOUNT_ID,
                         },
                     ],
-                    "lastTransactionID": "opaque-cursor-final",
+                    "lastTransactionID": "103",
                 }
             ),
             PracticeTransactionsPage.model_validate(
                 {
-                    "transactions": [
-                        {
-                            "id": "id-z-not-numeric",
-                            "type": "DAILY_FINANCING",
-                            "accountID": FAKE_ACCOUNT_ID,
-                        }
-                    ],
-                    "lastTransactionID": "opaque-cursor-final",
+                    "transactions": [],
+                    "lastTransactionID": "103",
                 }
             ),
         ],
@@ -1033,15 +1235,58 @@ def test_reconciliation_deduplicates_opaque_transaction_ids_and_commits_cursor_l
         service.startup_pause(session)
         assert service.reconcile(session).status == "clean"
         first = service.reconcile(session)
-        second = service.reconcile(session)
 
-        assert first.status == "clean"
-        assert second.status == "clean"
-        assert read_client.requested_cursors == ["cursor-start", "opaque-cursor-final"]
+        assert first.status == "drift"
+        assert "UNRECONCILED_ACCOUNT_TRANSACTION" in json.loads(first.discrepancy_codes_json)
+        assert read_client.requested_cursors == ["100"]
         control = service.read_control(session)
         assert control is not None
-        assert control.last_transaction_id == "opaque-cursor-final"
+        assert control.last_transaction_id == "100"
         assert session.scalar(select(func.count()).select_from(PracticeBrokerTransaction)) == 2
+    finally:
+        session.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "transaction_ids",
+    [
+        ("101", "101"),
+        ("102", "101"),
+        ("99",),
+    ],
+)
+def test_invalid_transaction_pages_persist_failure_without_advancing_cursor(
+    transaction_ids: tuple[str, ...],
+) -> None:
+    engine, session = _db_session()
+    page = PracticeTransactionsPage.model_validate(
+        {
+            "transactions": [
+                {
+                    "id": transaction_id,
+                    "type": "ORDER_FILL",
+                    "accountID": FAKE_ACCOUNT_ID,
+                }
+                for transaction_id in transaction_ids
+            ],
+            "lastTransactionID": "102",
+        }
+    )
+    read_client = FakeReadClient([_empty_state("100"), _empty_state("102")], pages=[page])
+    service = _service(read_client=read_client)
+    try:
+        service.startup_pause(session)
+        assert service.reconcile(session).status == "clean"
+        with pytest.raises(PracticeOrderError, match="reconciliation failed"):
+            service.reconcile(session)
+        control = service.read_control(session)
+        assert control is not None
+        assert control.state == "fault"
+        assert control.reconciliation_healthy is False
+        assert control.last_transaction_id == "100"
+        failures = list(session.scalars(select(PracticeReconciliationRecord)))
+        assert failures[-1].status == "failed"
     finally:
         session.close()
         engine.dispose()
@@ -1053,8 +1298,18 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
         currency="AUD",
         balance=Decimal("10000"),
         NAV=Decimal("10000"),
+        unrealizedPL=Decimal("0"),
+        pl=Decimal("0"),
+        financing=Decimal("0"),
+        commission=Decimal("0"),
+        guaranteedExecutionFees=Decimal("0"),
+        marginUsed=Decimal("1000"),
         marginAvailable=Decimal("9000"),
-        lastTransactionID="manual-snapshot-2",
+        openTradeCount=1,
+        openPositionCount=1,
+        pendingOrderCount=0,
+        lastTransactionID="102",
+        orders=(),
         trades=(
             {
                 "id": "manual-trade-1",
@@ -1062,7 +1317,13 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
                 "instrument": "EUR_USD",
                 "currentUnits": "1000",
                 "price": "1.1000",
-                "stopLossOrderID": "manual-stop-1",
+                "stopLossOrder": {
+                    "id": "manual-stop-1",
+                    "state": "PENDING",
+                    "type": "STOP_LOSS",
+                    "tradeID": "manual-trade-1",
+                    "price": "1.0900",
+                },
             },
         ),
         positions=(
@@ -1074,18 +1335,24 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
         ),
     )
     read_client = FakeReadClient(
-        [_empty_state("cursor-start"), manual_trade_state],
+        [_empty_state("100"), manual_trade_state],
         pages=[
             PracticeTransactionsPage.model_validate(
                 {
                     "transactions": [
                         {
-                            "id": "manual-fill-1",
+                            "id": "101",
                             "type": "ORDER_FILL",
                             "accountID": FAKE_ACCOUNT_ID,
-                            "orderID": "manual-order-1",
+                            "orderID": "1001",
                             "units": "1000",
                             "instrument": "EUR_USD",
+                            "accountBalance": "10000",
+                            "pl": "0",
+                            "financing": "0",
+                            "commission": "0",
+                            "guaranteedExecutionFee": "0",
+                            "halfSpreadCost": "0",
                             "tradeOpened": {
                                 "tradeID": "manual-trade-1",
                                 "units": "1000",
@@ -1094,7 +1361,7 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
                             },
                         }
                     ],
-                    "lastTransactionID": "manual-snapshot-2",
+                    "lastTransactionID": "102",
                 }
             )
         ],
@@ -1111,7 +1378,7 @@ def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
         control = service.read_control(session)
         assert control is not None and control.state == "fault"
         assert control.reconciliation_healthy is False
-        assert control.last_transaction_id == "cursor-start"
+        assert control.last_transaction_id == "100"
     finally:
         session.close()
         engine.dispose()
@@ -1192,8 +1459,18 @@ def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> Non
             currency="AUD",
             balance=Decimal("10000"),
             NAV=Decimal("10000"),
+            unrealizedPL=Decimal("0"),
+            pl=Decimal("0"),
+            financing=Decimal("0"),
+            commission=Decimal("0"),
+            guaranteedExecutionFees=Decimal("0"),
+            marginUsed=Decimal("1000"),
             marginAvailable=Decimal("9000"),
-            lastTransactionID="fill-beta-2",
+            openTradeCount=1,
+            openPositionCount=1,
+            pendingOrderCount=0,
+            lastTransactionID="102",
+            orders=(),
             trades=(
                 {
                     "id": "trade-gamma-3",
@@ -1220,19 +1497,25 @@ def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> Non
             {
                 "transactions": [
                     {
-                        "id": "create-alpha-1",
+                        "id": "101",
                         "type": "MARKET_ORDER",
                         "accountID": FAKE_ACCOUNT_ID,
                         "clientExtensions": {"id": client_id},
                     },
                     {
-                        "id": "fill-beta-2",
+                        "id": "102",
                         "type": "ORDER_FILL",
                         "accountID": FAKE_ACCOUNT_ID,
-                        "orderID": "create-alpha-1",
+                        "orderID": "101",
                         "units": units,
                         "price": "1.1002",
                         "instrument": "EUR_USD",
+                        "accountBalance": "10000",
+                        "pl": "0",
+                        "financing": "0",
+                        "commission": "0",
+                        "guaranteedExecutionFee": "0",
+                        "halfSpreadCost": "0",
                         "tradeOpened": {
                             "tradeID": "trade-gamma-3",
                             "units": units,
@@ -1241,12 +1524,12 @@ def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> Non
                         },
                     },
                 ],
-                "lastTransactionID": "fill-beta-2",
+                "lastTransactionID": "102",
             }
         )
 
     read_client = FakeReadClient(
-        [_empty_state("cursor-start"), filled_without_stop],
+        [_empty_state("100"), filled_without_stop],
         pages=[transaction_page],
     )
     service = _service(order_client=fake_order, read_client=read_client)
@@ -1269,7 +1552,7 @@ def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> Non
         assert "OPEN_TRADE_MISSING_STOP" in json.loads(record.discrepancy_codes_json)
         control = service.read_control(session)
         assert control is not None and control.state == "fault"
-        assert control.last_transaction_id == "cursor-start"
+        assert control.last_transaction_id == "100"
     finally:
         session.close()
         engine.dispose()
@@ -1319,13 +1602,13 @@ def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
 ) -> None:
     engine, session = _db_session()
     states = (
-        [_empty_state("cursor-start"), _empty_state("cursor-end")]
+        [_empty_state("100"), _empty_state("101")]
         if expected_failure == "account_mismatch"
         else [
-            _empty_state("cursor-start"),
-            _empty_state("cursor-a"),
-            _empty_state("cursor-b"),
-            _empty_state("cursor-c"),
+            _empty_state("100"),
+            _empty_state("101"),
+            _empty_state("102"),
+            _empty_state("103"),
         ]
     )
     transaction_account = (
@@ -1338,15 +1621,13 @@ def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
                 {
                     "transactions": [
                         {
-                            "id": "event-one",
+                            "id": "101" if expected_failure == "account_mismatch" else "104",
                             "type": "DAILY_FINANCING",
                             "accountID": transaction_account,
                         }
                     ],
                     "lastTransactionID": (
-                        "cursor-end"
-                        if expected_failure == "account_mismatch"
-                        else "expected-but-never-stable"
+                        "101" if expected_failure == "account_mismatch" else "104"
                     ),
                 }
             )
@@ -1358,12 +1639,15 @@ def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
         assert service.reconcile(session).status == "clean"
 
         if expected_failure == "unstable_snapshot":
-            with pytest.raises(PracticeOrderError, match="changed during reconciliation"):
+            with pytest.raises(PracticeOrderError, match="reconciliation failed"):
                 service.reconcile(session)
-            assert read_client.requested_cursors == ["cursor-start"] * 3
+            assert read_client.requested_cursors == ["100"] * 3
             assert (
-                session.scalar(select(func.count()).select_from(PracticeReconciliationRecord)) == 1
+                session.scalar(select(func.count()).select_from(PracticeReconciliationRecord)) == 2
             )
+            failures = list(session.scalars(select(PracticeReconciliationRecord)))
+            assert failures[-1].status == "failed"
+            assert json.loads(failures[-1].discrepancy_codes_json) == ["RECONCILIATION_FAILED"]
         else:
             record = service.reconcile(session)
             assert record.status == "drift"
@@ -1373,7 +1657,7 @@ def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
         control = service.read_control(session)
         assert control is not None and control.state == "fault"
         assert control.reconciliation_healthy is False
-        assert control.last_transaction_id == "cursor-start"
+        assert control.last_transaction_id == "100"
     finally:
         session.close()
         engine.dispose()
