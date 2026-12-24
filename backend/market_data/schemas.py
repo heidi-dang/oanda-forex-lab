@@ -55,9 +55,12 @@ class Candle(BaseModel):
             raise ValueError("Candle has no price components")
         # Bid/ask extrema can occur at different times; compare synchronized
         # opens and closes only, rather than independently aggregated highs/lows.
-        if self.bid is not None and self.ask is not None:
-            if self.bid.open > self.ask.open or self.bid.close > self.ask.close:
-                raise ValueError("Candle has crossed bid/ask quotes")
+        if (
+            self.bid is not None
+            and self.ask is not None
+            and (self.bid.open > self.ask.open or self.bid.close > self.ask.close)
+        ):
+            raise ValueError("Candle has crossed bid/ask quotes")
         return self
 
 
