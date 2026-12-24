@@ -2,6 +2,7 @@
 
 All fixtures are synthetic. No broker token, HTTP transport or order is used.
 """
+
 from __future__ import annotations
 
 from datetime import timedelta
