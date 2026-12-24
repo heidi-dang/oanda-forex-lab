@@ -8,12 +8,14 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import authenticate_owner_request, get_settings
 from backend.core.config import Settings
 from backend.execution.practice import PracticeExecutionService
 from backend.storage.database import get_db_session
+from backend.storage.models import AuditEvent, PracticeOrderIntent
 
 router = APIRouter(prefix="/api/v1/engine", tags=["engine"])
 
@@ -113,7 +115,7 @@ def engine_status(
         latch_reason=control.latch_reason if control is not None else None,
         reconciliation_healthy=control.reconciliation_healthy if control is not None else False,
         last_reconciled_at=control.last_reconciled_at if control is not None else None,
-        order_submission_enabled=settings.broker_order_submission_enabled,
+        order_submission_enabled=False,
     )
 
 
@@ -217,3 +219,61 @@ def reset_practice_fault(
         generation=control.generation,
         latch_reason=control.latch_reason,
     )
+
+
+@router.get("/activity", dependencies=[Depends(require_owner)])
+def engine_activity(
+    db: Annotated[Session, Depends(get_db_session)],
+    limit: int = 50,
+    offset: int = 0,
+) -> dict[str, object]:
+    """Return bounded, sanitized persisted activity, never raw broker payloads."""
+    if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
+        raise HTTPException(status_code=422, detail="Invalid pagination")
+    rows = db.scalars(
+        select(PracticeOrderIntent)
+        .order_by(PracticeOrderIntent.created_at.desc(), PracticeOrderIntent.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "instrument": row.instrument,
+                "state": row.state,
+                "createdAt": row.created_at.isoformat(),
+                "strategyId": row.strategy_id,
+            }
+            for row in rows[:limit]
+        ],
+        "nextOffset": offset + limit if len(rows) > limit else None,
+    }
+
+
+@router.get("/audit", dependencies=[Depends(require_owner)])
+def engine_audit(
+    db: Annotated[Session, Depends(get_db_session)],
+    limit: int = 50,
+    offset: int = 0,
+) -> dict[str, object]:
+    if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
+        raise HTTPException(status_code=422, detail="Invalid pagination")
+    rows = db.scalars(
+        select(AuditEvent)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "actor": row.actor,
+                "eventType": row.event_type,
+                "createdAt": row.created_at.isoformat(),
+            }
+            for row in rows[:limit]
+        ],
+        "nextOffset": offset + limit if len(rows) > limit else None,
+    }
