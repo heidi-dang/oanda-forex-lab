@@ -330,3 +330,52 @@ See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the S0 scope and evidence.
 **S2 acceptance gate: PASS.** S3 may begin; S4–S8 remain blocked until their
 preceding stage gates pass. See [`docs/evidence/S2.md`](docs/evidence/S2.md).
 
+### S3 evidence
+
+- Scope: M03, M05, M06, and E07 — conservative exposure sizing, strategy
+  edge-cases and frozen parameters, server-only risk snapshot inputs, and
+  bounded/redacted read-adapter retries.
+- S2 passed before S3 began. Work remains on
+  `audit-remediation-2026-12-25`.
+- Exact code-and-test head:
+  `ef7c1f56feb48bae475ef72f791baf88f80db753`
+  (`fix(risk): persist evaluated reservation evidence`), following
+  `7d3eaacb7fe5f4cacaf618dfcae3f6226a7111f0`
+  (`feat(risk): authoritative snapshots`).
+- `bash scripts/verify.sh`: PASS — 211 tests, 84.36% combined statement/branch
+  coverage, Ruff lint/format, mypy, Python dependency audit, SQLite fresh and
+  prior-revision migration upgrade/downgrade drills, workspace/frontend
+  typechecks, and production frontend build. One upstream Starlette/httpx
+  TestClient deprecation warning remains.
+- The S3 risk path accepts a typed internal `RiskSnapshotSource`, not a caller
+  `RiskContext`. It binds scope/account hashes, control generation, signal,
+  frozen strategy and approved policy metadata; detects post-build context
+  mutation; checks freshness and account/signal consistency; and persists
+  immutable input snapshots and decision hashes with a foreign-key reference.
+  Each intent also stores the evaluated risk context and the exact active
+  reservations used for its cap decision.
+- Regression evidence covers the $101.9999 projected daily-loss counterexample
+  against a $100 cap, future signals, stale/mismatched scope, frozen strategy
+  and policy approval, risk-reducing `FLAT` classification, and denial of
+  sending `FLAT` through the opening transport. Strategy tests include RSI
+  threshold equality, flat ATR, missing bars/lookback, future suffixes,
+  short/opposite signals, no-trade behavior, and immutable parameter hashes.
+- E07 tests cover conservative short notional, shared per-account read budgets,
+  numeric/date `Retry-After`, non-finite and beyond-deadline backoff, bounded
+  retries, and account-path/Bearer log redaction.
+- `gitleaks git --redact --no-banner --log-opts='--all'`: PASS — 65 commits
+  scanned. Targeted directory scans of backend, tests, migrations, and scripts
+  also passed.
+- GitHub Actions
+  [51631012351](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51631012351):
+  PASS for the exact S3 code-and-test head; both code package commits passed CI.
+- S3 uses deterministic mock snapshots only. A reconciled live broker/ledger
+  snapshot producer is not connected, and production broker submission remains
+  disabled; do not treat the mock source as real-account authority.
+- No broker credentials, outbound broker calls, broker orders, deployment, or
+  merge into `main` were used. No profitability or strategy-edge claim is made.
+
+**S3 acceptance gate: PASS for the mock-only scope.** S4 may begin. The
+unconnected production snapshot producer remains a hard restriction on any
+Practice submission. See [`docs/evidence/S3.md`](docs/evidence/S3.md).
+
