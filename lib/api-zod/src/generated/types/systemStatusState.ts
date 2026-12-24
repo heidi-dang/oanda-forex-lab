@@ -11,5 +11,7 @@ export type SystemStatusState = typeof SystemStatusState[keyof typeof SystemStat
 
 export const SystemStatusState = {
   paused: 'paused',
+  armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;

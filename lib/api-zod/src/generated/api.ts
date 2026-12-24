@@ -22,7 +22,7 @@ export const HealthCheckResponse = zod.object({
  */
 export const ReadinessCheckResponse = zod.object({
   "ready": zod.boolean(),
-  "state": zod.enum(['paused', 'fault']),
+  "state": zod.enum(['paused', 'armed', 'fault', 'unavailable']),
   "reasons": zod.array(zod.string()),
   "brokerOrderSubmissionEnabled": zod.boolean()
 })
@@ -33,7 +33,7 @@ export const ReadinessCheckResponse = zod.object({
  */
 export const GetSystemStatusResponse = zod.object({
   "mode": zod.enum(['simulation', 'practice']),
-  "state": zod.enum(['paused', 'fault']),
+  "state": zod.enum(['paused', 'armed', 'fault', 'unavailable']),
   "practiceCredentialsConfigured": zod.boolean(),
   "brokerOrderSubmissionEnabled": zod.boolean(),
   "brokerAdapterImplemented": zod.boolean(),

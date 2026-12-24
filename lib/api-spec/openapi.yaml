@@ -42,6 +42,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadinessStatus"
+        "503":
+          description: Application or execution dependencies are unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessStatus"
   /v1/system/status:
     get:
       operationId: getSystemStatus
@@ -254,7 +260,7 @@ components:
           type: boolean
         state:
           type: string
-          enum: [paused, fault]
+          enum: [paused, armed, fault, unavailable]
         reasons:
           type: array
           items:
@@ -270,7 +276,7 @@ components:
           enum: [simulation, practice]
         state:
           type: string
-          enum: [paused, fault]
+          enum: [paused, armed, fault, unavailable]
         practiceCredentialsConfigured:
           type: boolean
         brokerOrderSubmissionEnabled:

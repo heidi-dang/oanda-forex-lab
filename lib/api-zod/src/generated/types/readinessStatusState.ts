@@ -11,5 +11,7 @@ export type ReadinessStatusState = typeof ReadinessStatusState[keyof typeof Read
 
 export const ReadinessStatusState = {
   paused: 'paused',
+  armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;

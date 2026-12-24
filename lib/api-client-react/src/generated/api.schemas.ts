@@ -18,7 +18,9 @@ export type ReadinessStatusState = typeof ReadinessStatusState[keyof typeof Read
 
 export const ReadinessStatusState = {
   paused: 'paused',
+  armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;
 
 export interface ReadinessStatus {
@@ -41,7 +43,9 @@ export type SystemStatusState = typeof SystemStatusState[keyof typeof SystemStat
 
 export const SystemStatusState = {
   paused: 'paused',
+  armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;
 
 export interface SystemStatus {

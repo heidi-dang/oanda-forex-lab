@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from backend.core.config import (
     OANDA_PRACTICE_REST_ORIGIN,
@@ -10,6 +14,7 @@ from backend.core.config import (
     validate_practice_origin,
 )
 from backend.core.status import get_readiness_status, get_system_status
+from backend.storage.models import Base, PracticeRuntimeControl
 
 
 def test_defaults_are_paused_simulation_without_order_submission() -> None:
@@ -49,7 +54,73 @@ def test_missing_practice_credentials_remain_offline_and_safe() -> None:
 
     assert settings.practice_credentials_configured is False
     assert get_system_status(settings).broker_order_submission_enabled is False
-    assert get_readiness_status(settings).state == "paused"
+    assert get_system_status(settings).state == "unavailable"
+    assert get_readiness_status(settings).state == "unavailable"
+
+
+def test_practice_status_uses_persisted_control_and_freshness() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        execution_mode="practice",
+        broker_order_submission_enabled=True,
+        practice_order_submission_approved=True,
+        practice_account_is_dedicated=True,
+        practice_client_extensions_supported=True,
+        oanda_practice_token="synthetic-test-token",
+        oanda_practice_account_id="111-222-3333333-444",
+        database_url="postgresql://synthetic:synthetic@localhost/synthetic",
+        session_secret="s" * 32,
+        owner_password_hash="$argon2id$synthetic-placeholder",
+    )
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+        )
+        connection.execute(
+            text("INSERT INTO alembic_version VALUES ('0005_practice_risk_snapshots')")
+        )
+    now = datetime.now(UTC)
+    with Session(engine) as session:
+        session.add(
+            PracticeRuntimeControl(
+                id="practice",
+                execution_mode="practice",
+                state="armed",
+                generation=4,
+                reconciliation_healthy=True,
+                last_reconciled_at=now - timedelta(seconds=30),
+                updated_at=now,
+            )
+        )
+        session.commit()
+
+    stale_status = get_system_status(settings, engine)
+    stale_readiness = get_readiness_status(settings, engine)
+    assert stale_status.state == "fault"
+    assert stale_readiness.ready is False
+    assert stale_readiness.state == "fault"
+    assert "practice_engine_fault" in stale_readiness.reasons
+
+    with Session(engine) as session:
+        control = session.get(PracticeRuntimeControl, "practice")
+        assert control is not None
+        control.last_reconciled_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    assert get_system_status(settings, engine).state == "armed"
+    assert get_readiness_status(settings, engine).ready is True
+
+    with Session(engine) as session:
+        control = session.get(PracticeRuntimeControl, "practice")
+        assert control is not None
+        control.state = "fault"
+        control.latch_reason = "test_fault"
+        session.commit()
+    assert get_system_status(settings, engine).state == "fault"
+    assert get_readiness_status(settings, engine).ready is False
+    engine.dispose()
 
 
 def test_practice_submission_needs_separate_owner_and_account_approval() -> None:

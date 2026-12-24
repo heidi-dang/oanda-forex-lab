@@ -26,7 +26,9 @@ def test_public_status_reports_only_paused_phase0_capabilities() -> None:
     assert status.json()["brokerOrderSubmissionEnabled"] is False
     assert status.json()["brokerAdapterImplemented"] is True
     assert "oandaPracticeToken" not in status.text
-    assert readiness.status_code == 200
+    assert readiness.status_code == 503
+    assert readiness.json()["ready"] is False
+    assert "database_not_configured" in readiness.json()["reasons"]
     assert readiness.json()["brokerOrderSubmissionEnabled"] is False
 
 

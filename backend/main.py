@@ -114,13 +114,16 @@ def create_app(
         return {"status": "ok"}
 
     @application.get("/api/v1/health/ready", tags=["health"])
-    def health_ready() -> dict[str, object]:
+    def health_ready() -> JSONResponse:
         status = get_readiness_status(resolved_settings, engine)
-        return status.model_dump(mode="json", by_alias=True)
+        return JSONResponse(
+            status_code=200 if status.ready else 503,
+            content=status.model_dump(mode="json", by_alias=True),
+        )
 
     @application.get("/api/v1/system/status", tags=["system"])
     def system_status() -> dict[str, object]:
-        status = get_system_status(resolved_settings)
+        status = get_system_status(resolved_settings, engine)
         return status.model_dump(mode="json", by_alias=True)
 
     application.include_router(auth_router)
