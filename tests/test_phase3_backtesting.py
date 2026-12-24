@@ -274,8 +274,45 @@ def test_holdout_suffix_changes_do_not_change_visible_results_or_exports() -> No
         calendar=original.market_calendar,
     )
 
+    def scale_component(component: CandlePrice | None) -> CandlePrice | None:
+        if component is None:
+            return None
+        return component.model_copy(
+            update={
+                "open": component.open * Decimal("0.0001"),
+                "high": component.high * Decimal("0.0001"),
+                "low": component.low * Decimal("0.0001"),
+                "close": component.close * Decimal("0.0001"),
+            }
+        )
+
+    low_price_suffix = tuple(
+        candle.model_copy(
+            update={
+                "bid": scale_component(candle.bid),
+                "ask": scale_component(candle.ask),
+                "mid": scale_component(candle.mid),
+            }
+        )
+        for candle in original.candles[cutoff:]
+    )
+    low_price_holdout = CandleBatch.build(
+        instrument=original.instrument,
+        granularity=original.granularity,
+        source=original.source,
+        candles=original.candles[:cutoff] + low_price_suffix,
+        calendar=original.market_calendar,
+    )
+
     first = run_backtest(original, CycleStrategy(), make_spec(), make_costs(), make_request())
     second = run_backtest(altered, CycleStrategy(), make_spec(), make_costs(), make_request())
+    third = run_backtest(
+        low_price_holdout,
+        CycleStrategy(),
+        make_spec(),
+        make_costs(),
+        make_request(),
+    )
     first_exports = export_backtest_report(first)
     second_exports = export_backtest_report(second)
 
@@ -314,6 +351,7 @@ def test_holdout_suffix_changes_do_not_change_visible_results_or_exports() -> No
     assert original.dataset_hash != altered.dataset_hash
     assert first.split_reports[-1].sealed_data_hash != second.split_reports[-1].sealed_data_hash
     assert visible_signature(first) == visible_signature(second)
+    assert visible_signature(first) == visible_signature(third)
     assert first_exports.metrics_csv == second_exports.metrics_csv
     assert first_exports.trades_csv == second_exports.trades_csv
     assert first_exports.equity_curve_csv == second_exports.equity_curve_csv

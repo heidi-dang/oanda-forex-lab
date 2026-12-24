@@ -74,14 +74,6 @@ def reconcile_simulation_accounting(
     ):
         raise ValueError("Simulation result does not match its immutable source dataset")
     tick = Decimal("1").scaleb(-instrument_spec.display_precision)
-    if any(
-        value != value.quantize(tick)
-        for candle in batch.candles
-        for component in (candle.bid, candle.ask)
-        if component is not None
-        for value in (component.open, component.high, component.low, component.close)
-    ):
-        raise ValueError("Source executable quote exceeds instrument display precision")
     duration = TIMEFRAME_DURATION[batch.granularity]
     candles = {candle.time: candle for candle in batch.candles}
     if [fill.time for fill in result.fills] != sorted(fill.time for fill in result.fills):
@@ -109,6 +101,15 @@ def reconcile_simulation_accounting(
         if not source_bar.complete or source_bar.bid is None or source_bar.ask is None:
             raise ValueError("Equity snapshot has no complete executable source mark")
         snapshots_by_open_time[open_time] = stored_snapshot
+    replay_source_times = set(fills_by_time) | set(financing_by_time) | set(snapshots_by_open_time)
+    if any(
+        value != value.quantize(tick)
+        for source_time in replay_source_times
+        for component in (candles[source_time].bid, candles[source_time].ask)
+        if component is not None
+        for value in (component.open, component.high, component.low, component.close)
+    ):
+        raise ValueError("Source executable quote exceeds instrument display precision")
     if snapshots_by_open_time:
         first_snapshot = min(snapshots_by_open_time)
         last_snapshot = max(snapshots_by_open_time)

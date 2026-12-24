@@ -18,7 +18,7 @@ from pydantic import (
 
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import PortfolioView, Signal
-from backend.market_data.schemas import Candle, CandleBatch
+from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
 from backend.strategies.baselines import (
     TIMEFRAME_DURATION,
@@ -950,11 +950,24 @@ def _validate_price_assumptions(
     config: SimulationConfig,
     instrument_spec: InstrumentSpec,
 ) -> None:
+    duration = TIMEFRAME_DURATION[batch.granularity]
+    active_quotes: list[tuple[CandlePrice, CandlePrice]] = []
+    for candle in batch.candles:
+        if (
+            config.simulation_start_time is not None
+            and candle.time + duration <= config.simulation_start_time
+        ):
+            continue
+        if config.simulation_end_time is not None and candle.time >= config.simulation_end_time:
+            continue
+        if candle.complete and candle.bid is not None and candle.ask is not None:
+            active_quotes.append((candle.bid, candle.ask))
+    if not active_quotes:
+        return
     quote_values = [
         value
-        for candle in batch.candles
-        for component in (candle.bid, candle.ask)
-        if component is not None
+        for bid, ask in active_quotes
+        for component in (bid, ask)
         for value in (component.open, component.high, component.low, component.close)
     ]
     tick = Decimal("1").scaleb(-instrument_spec.display_precision)
@@ -962,7 +975,7 @@ def _validate_price_assumptions(
         raise ValueError("Source executable prices exceed instrument display precision")
     if costs.slippage_price >= min(quote_values):
         raise ValueError("Slippage assumption could create a nonpositive executable price")
-    lowest_bid_open = min(candle.bid.open for candle in batch.candles if candle.bid is not None)
+    lowest_bid_open = min(bid.open for bid, _ask in active_quotes)
     if config.gap_stress_price_buffer + costs.slippage_price >= lowest_bid_open:
         raise ValueError("Gap stress assumption could create a nonpositive executable price")
 
