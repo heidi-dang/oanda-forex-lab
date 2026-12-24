@@ -213,10 +213,10 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 
 | Stage | Scope | Gate status |
 |---|---|---|
-| S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | In progress — local checks pass; pushed-commit CI is still required |
-| S1–S8 | Data provenance through operational readiness, in roadmap order | Not started — blocked until S0 passes |
+| S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | PASS — local checks and all Actions steps passed at `201e507192348ec7d0a537fe4bf05bb9cf82f482` |
+| S1–S8 | Data provenance through operational readiness, in roadmap order | Not started — S1 is eligible to begin |
 
-### S0 evidence (local; GitHub gate pending)
+### S0 evidence
 
 - `pnpm install --frozen-lockfile`: PASS with pnpm 10.34.7.
 - `bash scripts/verify.sh`: PASS — Ruff lint and format, mypy, 159 pytest
@@ -233,15 +233,17 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
   disabled.
 - `gitleaks git --redact --no-banner --exit-code 2`: PASS — 52 commits scanned,
   no leaks found.
-- The latest main-branch Actions run before these changes passed all code,
-  install, migration, and audit steps but failed in Gitleaks because the
-  checkout did not include the commit range it attempted to scan. The workflow
-  now fetches full history. The current S0 gate remains pending until Actions
-  passes on the pushed commit.
+- GitHub Actions run
+  [51610924815](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51610924815):
+  PASS at `201e507192348ec7d0a537fe4bf05bb9cf82f482`; every workflow step
+  succeeded, including PostgreSQL migration, Chromium browser smoke, both
+  dependency audits, and full-history secret scan.
+- The earlier main run failed only because the shallow checkout omitted the
+  commit range Gitleaks tried to scan. Full-history checkout fixed that issue.
 - No broker credentials, broker network requests, or broker orders were used.
 - One existing Starlette/httpx deprecation warning remains in pytest output.
 
-See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the scope, commands, CI
-diagnosis, and gate verdict. Do not begin S1 unless the exact pushed S0 commit
-and its required CI checks pass.
+See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the scope, commands, exact
+commit and CI result, remaining limitations, and gate verdict. S1 may now
+begin; later stages remain blocked by their sequential acceptance gates.
 
