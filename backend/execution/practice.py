@@ -1175,6 +1175,14 @@ class PracticeExecutionService:
         for transaction in transactions:
             self._record_transaction(session, intent.account_hash, transaction)
         intent.last_transaction_id = response.last_transaction_id
+        if response.order_fill_transaction is not None:
+            fill = response.order_fill_transaction
+            if (
+                fill.units != intent.signed_units
+                or fill.instrument != intent.instrument
+            ):
+                self._mark_unknown(session, intent, control)
+                return
         if response.order_reject_transaction or response.order_reissue_reject_transaction:
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = "BROKER_ORDER_REJECTED"
