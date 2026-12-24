@@ -80,7 +80,7 @@ class SimulatedFill(BaseModel):
     time: AwareDatetime
     instrument: str
     signed_units: Decimal
-    price: Decimal
+    price: Decimal = Field(gt=ZERO)
     commission: Decimal
     slippage_cost: Decimal
     gap_stress_cost: Decimal
@@ -122,6 +122,8 @@ class SimulatedPosition(BaseModel):
     stop_price: Decimal
     unrealized_pnl: Decimal
     financing_paid: Decimal
+    entry_commission: Decimal
+    mark_price: Decimal
     mark_time: AwareDatetime
 
 
@@ -155,6 +157,7 @@ class SimulationResult(BaseModel):
     dataset_hash: str
     account_currency: str
     assumption_label: str
+    quote_to_account_rate: Decimal = Field(gt=ZERO)
     starting_balance: Decimal
     ending_balance: Decimal
     ending_nav: Decimal
@@ -600,6 +603,8 @@ def run_simulation(
             stop_price=position.stop_price,
             unrealized_pnl=unrealized,
             financing_paid=position.financing,
+            entry_commission=position.entry_commission,
+            mark_price=mark,
             mark_time=last_complete.time + duration,
         )
     return SimulationResult(
@@ -609,6 +614,7 @@ def run_simulation(
         dataset_hash=batch.dataset_hash,
         account_currency=costs.account_currency,
         assumption_label=costs.assumption_label,
+        quote_to_account_rate=costs.quote_to_account_rate,
         starting_balance=config.starting_balance,
         ending_balance=cash,
         ending_nav=ending_nav,
