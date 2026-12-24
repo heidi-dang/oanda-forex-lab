@@ -215,7 +215,8 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 |---|---|---|
 | S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | PASS — local checks and all Actions steps passed at `201e507192348ec7d0a537fe4bf05bb9cf82f482` |
 | S1 | Immutable provenance, sealed holdout, bounded history, market calendar | PASS — `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1`; Actions run 51615988701 passed |
-| S2–S8 | Simulation, risk, execution, API, durable jobs, UI, operations | Not started — S2 is now eligible |
+| S2 | Independent simulation accounting, dated costs, stress, uncertainty | PASS — `4c89506af380fbf59029e3e6cdd2940f27720081`; Actions run 51623028144 passed |
+| S3–S8 | Risk, execution, API, durable jobs, UI, operations | Not started — S3 is now eligible |
 
 ### S0 evidence
 
@@ -277,4 +278,55 @@ See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the S0 scope and evidence.
   roadmap stages remain open.
 - Gate result: PASS for S1's defined acceptance criteria. S2 may now begin;
   S3–S8 remain blocked until their preceding gates pass.
+
+### S2 evidence
+
+- Scope: roadmap findings M01–M04 and D07. S1 passed before implementation.
+- Code and test commits are on `audit-remediation-2026-12-25`; exact accepted
+  head: `4c89506af380fbf59029e3e6cdd2940f27720081`
+  (`test(simulation): reject corrupted financing and marks`).
+- `bash scripts/verify.sh`: PASS — 184 offline tests, 84.29% total statement
+  and branch coverage, Ruff lint/format, mypy, Python dependency audit, SQLite
+  migration upgrade/downgrade, workspace/frontend typechecks, and frontend
+  production build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- `gitleaks git --redact --no-banner --exit-code 2`: PASS — 61 local commits
+  scanned; no leaks found.
+- GitHub Actions
+  [51623028144](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51623028144):
+  PASS on the exact accepted head. PostgreSQL empty/prior-revision migrations,
+  Chromium safety smoke, Python and Node dependency audits, full-history secret
+  scan, and all other workflow steps passed; none were skipped.
+- M01: adverse stop/gap settlement precedes insolvency termination; the
+  loss-making terminal NAV, timestamp, and exposure are retained, and later
+  bars are not processed.
+- M02: a separate replay rebuilds cash, realized and unrealized P&L, financing,
+  costs, high-water NAV, and terminal marks from signed fills, dated inputs,
+  and source candles. Corrupted fills, trade summaries, financing, marks, or
+  missing snapshots fail reconciliation.
+- M03: executable quotes must align to instrument precision and remain
+  positive; entry/exit prices and long/short stops round adversely; final
+  quantities obey the instrument's order/position limits, margin and notional
+  caps, and the post-cost stop-risk budget.
+- M04: conversion observations require publication/effective timestamps and
+  fail when missing or stale. Financing supports dated long/short quote-currency
+  costs and rollover multipliers. Tests cover USD/JPY conversion and both
+  financing signs; the legacy fixed per-bar value remains explicitly a
+  synthetic account-currency proxy.
+- D07: spread scenarios widen bid/ask around unchanged mid only within each
+  evaluation window; conversion and dated financing sensitivities are explicit.
+  Reports distinguish gross and net profit factors and expose a deterministic
+  closed-trade block-bootstrap interval with sample count. UTC daily grouping
+  documents partial first/last days and omitted missing dates.
+- Limitations: evidence uses offline synthetic fixtures, not two years of
+  licensed market observations or verified broker financing/conversion data.
+  OHLC stop timing remains approximate; partial fills, liquidity, external cash
+  flows, and actual venue costs remain unmodeled. No profitability or strategy
+  edge is claimed.
+- No broker credentials, outbound broker calls, orders, deployment, or main
+  merge were used. Simulation remains the only enabled execution mode, and
+  broker submissions remain disabled.
+
+**S2 acceptance gate: PASS.** S3 may begin; S4–S8 remain blocked until their
+preceding stage gates pass. See [`docs/evidence/S2.md`](docs/evidence/S2.md).
 
