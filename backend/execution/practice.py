@@ -394,6 +394,7 @@ class PracticeExecutionService:
             control.state != "armed"
             or not control.reconciliation_healthy
             or control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
             or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
         ):
             return self._persist_blocked(
@@ -440,6 +441,7 @@ class PracticeExecutionService:
                 or current_control.state != "armed"
                 or not current_control.reconciliation_healthy
                 or current_control.last_reconciled_at is None
+                or _as_utc(current_control.last_reconciled_at) > self.clock()
                 or self.clock() - _as_utc(current_control.last_reconciled_at)
                 > RECONCILIATION_MAX_AGE
             ):
@@ -653,6 +655,7 @@ class PracticeExecutionService:
             or current_control.generation != control_generation
             or not current_control.reconciliation_healthy
             or current_control.last_reconciled_at is None
+            or _as_utc(current_control.last_reconciled_at) > self.clock()
             or self.clock() - _as_utc(current_control.last_reconciled_at) > RECONCILIATION_MAX_AGE
         ):
             _set_intent_state(intent, IntentState.BLOCKED)
