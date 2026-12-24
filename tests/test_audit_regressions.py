@@ -14,7 +14,7 @@ from backend.backtesting.accounting import reconcile_simulation_accounting
 from backend.backtesting.runner import run_backtest
 from backend.domain.signals import PortfolioView, Signal
 from backend.market_data.schemas import Candle, CandleBatch
-from backend.risk.engine import RiskReason
+from backend.risk.engine import RiskPolicy, RiskReason
 from backend.simulation.engine import SimulationConfig, SimulationCosts, run_simulation
 from backend.strategies.baselines import NoTradeStrategy
 from tests.phase2_helpers import make_batch as make_simple_batch
@@ -74,7 +74,7 @@ def test_insolvent_short_gap_settled_and_accounted_for() -> None:
     config = SimulationConfig(
         starting_balance=Decimal("1000"),
         market_tradeable=True,
-        risk_policy=make_request().risk_policy,
+        risk_policy=RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")}),
     )
     result = run_simulation(
         make_simple_batch(["1.1", "1.1", "10"]),
