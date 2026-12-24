@@ -1,0 +1,378 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: OANDA Forex Lab API with owner-authenticated Practice lifecycle controls.
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: system
+    description: Fail-closed runtime status
+  - name: auth
+    description: Single-owner session operations
+  - name: engine
+    description: Owner-authenticated, fail-closed Practice lifecycle controls
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /v1/health/ready:
+    get:
+      operationId: readinessCheck
+      tags: [health]
+      summary: Check safe application readiness
+      responses:
+        "200":
+          description: Readiness state; a paused engine is a valid ready state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessStatus"
+  /v1/system/status:
+    get:
+      operationId: getSystemStatus
+      tags: [system]
+      summary: Read current mode and safety state
+      responses:
+        "200":
+          description: Safe runtime status with no account secrets or identifiers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+  /v1/auth/me:
+    get:
+      operationId: getCurrentSession
+      tags: [auth]
+      summary: Read the current owner session
+      responses:
+        "200":
+          description: Authentication state and optional CSRF token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionStatus"
+  /v1/auth/login:
+    post:
+      operationId: loginOwner
+      tags: [auth]
+      summary: Start an owner session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Authenticated owner session. Session cookie is HttpOnly.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionStatus"
+        "401":
+          description: Generic authentication failure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Login rate limit exceeded.
+  /v1/auth/logout:
+    post:
+      operationId: logoutOwner
+      tags: [auth]
+      summary: Revoke the current owner session
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Session revoked and cookie cleared.
+        "401":
+          description: No valid owner session.
+        "403":
+          description: CSRF or origin validation failed.
+  /v1/engine/status:
+    get:
+      operationId: getEngineStatus
+      tags: [engine]
+      summary: Read Practice engine state
+      security:
+        - ownerSession: []
+      responses:
+        "200":
+          description: Paused, armed, or faulted state without account identifiers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineStatus"
+        "401":
+          description: Owner session is required.
+  /v1/engine/reconcile:
+    post:
+      operationId: reconcilePractice
+      tags: [engine]
+      summary: Reconcile the Practice account and transaction cursor
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Sanitized reconciliation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationResult"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF or origin validation failed.
+        "503":
+          description: Practice reconciliation is unavailable.
+  /v1/engine/arm:
+    post:
+      operationId: armPractice
+      tags: [engine]
+      summary: Explicitly arm Practice after fresh reconciliation
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArmInput"
+      responses:
+        "200":
+          description: Practice engine state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineActionResult"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF, origin, or recent-auth validation failed.
+        "409":
+          description: Practice readiness requirements are not satisfied.
+  /v1/engine/pause:
+    post:
+      operationId: pausePractice
+      tags: [engine]
+      summary: Persist a Practice pause latch
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Practice engine state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineActionResult"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF or origin validation failed.
+  /v1/engine/emergency-stop:
+    post:
+      operationId: emergencyStopPractice
+      tags: [engine]
+      summary: Persist the Practice fault latch
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Practice engine state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineActionResult"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF or origin validation failed.
+components:
+  securitySchemes:
+    ownerSession:
+      type: apiKey
+      in: cookie
+      name: oanda_forex_lab_session
+  parameters:
+    CsrfToken:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      schema:
+        type: string
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    ReadinessStatus:
+      type: object
+      properties:
+        ready:
+          type: boolean
+        state:
+          type: string
+          enum: [paused, fault]
+        reasons:
+          type: array
+          items:
+            type: string
+        brokerOrderSubmissionEnabled:
+          type: boolean
+      required: [ready, state, reasons, brokerOrderSubmissionEnabled]
+    SystemStatus:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [simulation, practice]
+        state:
+          type: string
+          enum: [paused, fault]
+        practiceCredentialsConfigured:
+          type: boolean
+        brokerOrderSubmissionEnabled:
+          type: boolean
+        brokerAdapterImplemented:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - mode
+        - state
+        - practiceCredentialsConfigured
+        - brokerOrderSubmissionEnabled
+        - brokerAdapterImplemented
+        - updatedAt
+    SessionStatus:
+      type: object
+      properties:
+        authenticated:
+          type: boolean
+        csrfToken:
+          type: [string, "null"]
+      required: [authenticated, csrfToken]
+    LoginInput:
+      type: object
+      properties:
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+      required: [password]
+    EngineStatus:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [simulation, practice]
+        state:
+          type: string
+          enum: [paused, armed, fault]
+        generation:
+          type: integer
+          minimum: 0
+        latchReason:
+          type: [string, "null"]
+        reconciliationHealthy:
+          type: boolean
+        lastReconciledAt:
+          type: [string, "null"]
+          format: date-time
+        orderSubmissionEnabled:
+          type: boolean
+      required:
+        - mode
+        - state
+        - generation
+        - latchReason
+        - reconciliationHealthy
+        - lastReconciledAt
+        - orderSubmissionEnabled
+    EngineActionResult:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [paused, armed, fault]
+        generation:
+          type: integer
+          minimum: 0
+        latchReason:
+          type: [string, "null"]
+      required: [state, generation, latchReason]
+    ReconciliationResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [clean, drift, failed]
+        reconciliationId:
+          type: string
+          format: uuid
+        lastTransactionId:
+          type: string
+        discrepancies:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - status
+        - reconciliationId
+        - lastTransactionId
+        - discrepancies
+        - createdAt
+    ArmInput:
+      type: object
+      properties:
+        confirmation:
+          type: string
+          const: ARM PRACTICE
+      required: [confirmation]
+

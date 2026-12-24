@@ -1,0 +1,207 @@
+# Implementation status
+
+Source of truth: [`production_plan.md`](production_plan.md), version 1.0.
+No Practice credentials are required for development or offline tests.
+
+## Phase gates
+
+| Phase | Scope | Acceptance gate | Status |
+|---|---|---|---|
+| 0 | Scaffold, owner authentication, fail-closed configuration, environments, CI | Safety configuration tests and offline verification | PASS |
+| 1 | Read-only OANDA Practice adapter, data ingest, metadata, fixtures | Read-only practice smoke test or fixture proof | PASS |
+| 2 | Strategy interface, simulator, independent risk engine | Deterministic numerical tests | PASS |
+| 3 | Historical backtesting and reports | Leakage and accounting tests | PASS |
+| 4 | Practice executor, reconciliation, recovery | Fault-injection and duplicate-prevention tests | PASS |
+| 5 | Mobile dashboard and audit controls | Responsive end-to-end flows | In progress |
+| 6 | Integration, hardening, operations, deployment | Full release checklist | Not started |
+| 7 | Independent forward validation | Evidence review; no live unlock | Not started |
+
+## Phase 0 evidence
+
+- Scope: application scaffold, owner-authentication foundation, safe mode and
+  startup defaults, environment boundaries, CI, and offline safety tests.
+- Broker networking was out of scope for Phase 0; Phase 1 introduces a
+  credential-gated Practice-only GET adapter. Order submission remains absent.
+- `bash scripts/verify.sh`: PASS — Ruff, mypy, 32 pytest tests, 89.83% backend
+  coverage, local Python dependency audit, SQLite migration upgrade/downgrade
+  with schema assertions, workspace typecheck, frontend typecheck, and frontend
+  production build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- Targeted Gitleaks scan of project deliverables: PASS — no leaks found.
+- PostgreSQL development migration: PASS — Alembic reports
+  `0001_owner_sessions (head)` and both auth tables are present. The migration
+  runner commits around its PostgreSQL advisory lock so DDL persists.
+- Runtime checks at the Phase 0 gate: `/api/healthz`,
+  `/api/v1/system/status`, and `/api/v1/health/ready` returned HTTP 200. The
+  app remained `simulation` and `paused` with order submission disabled.
+- Owner authentication is intentionally unconfigured until the owner sets
+  `OWNER_PASSWORD_HASH` in Replit Secrets; readiness reports this explicitly and
+  login fails closed. No broker credentials were used.
+- App preview was visually checked at desktop width. One upstream Starlette
+  deprecation warning remains in the test client; tests pass.
+- Gate result: PASS. Phase 1 then proceeded under its separate read-only scope.
+
+## Phase 1 evidence
+
+- Scope: fixed-host Practice GET adapter, account verification, account and
+  instrument metadata, bounded bid/ask/mid candle fetches, UTC normalization,
+  deterministic dataset hashes, and PostgreSQL persistence.
+- Dependencies: Phase 0 passed. Official OANDA endpoint documentation was
+  consulted; implementation and tests remain offline until this gate passes.
+- No Practice credentials have been used and no broker request has been made.
+- `bash scripts/verify.sh`: PASS — Ruff, mypy, 45 tests, 88.71% backend
+  coverage, local Python dependency audit, SQLite migration upgrade/downgrade
+  with all schema assertions, workspace typecheck, frontend typecheck, and
+  frontend production build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- Targeted Gitleaks scan of project deliverables: PASS — no leaks found.
+- PostgreSQL development migration: PASS — Alembic reports
+  `0002_market_data (head)` and the candle and manifest tables are present.
+- Fixture proof covers fixed Practice host, GET-only methods, account match,
+  typed metadata/snapshots, bounded candles, Decimal/UTC normalization,
+  deduplication, retry limits, rate limiting, redirects, and secret redaction.
+- No Practice credentials were used and no broker request was made. The owner
+  Practice smoke test is unrun; fixture proof satisfies this gate. Streaming
+  and all broker mutations remain unimplemented.
+- Runtime status confirms `simulation`, `paused`, read-only adapter implemented,
+  no Practice credentials configured, and order submission disabled. Readiness
+  remains closed until owner authentication is configured.
+- The public landing page was checked at 402px mobile width. The signed-in
+  dashboard remains unverified because owner authentication is not configured.
+- Gate result: PASS. Phase 2 may start under its separate strategy/simulation/
+  risk-engine scope.
+
+## Phase 2 evidence
+
+- Scope: pure closed-bar strategy contracts and deterministic baselines, a
+  local-only next-bar simulator with explicit cost assumptions, and an
+  independent conservative risk evaluator. Strategies emit signals only; risk
+  decisions do not call the broker adapter.
+- Dependencies: Phase 1 passed with Decimal/UTC market candles and source
+  manifests. No broker credentials, outbound calls, order submission, or
+  Practice execution are permitted in this phase.
+- `bash scripts/verify.sh`: PASS — Ruff lint/format, mypy, 114 offline tests,
+  91.38% backend statement coverage, 100% config branch coverage, 97.83% risk
+  branch coverage, Python dependency audit, SQLite migration
+  upgrade/downgrade, workspace/frontend typechecks, and frontend production
+  build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- Targeted Gitleaks scan of backend source: PASS — no leaks found.
+- Numerical tests cover long/short risk sizing; long/short fill arithmetic;
+  quote conversion; bid/ask spread; commission, slippage and financing;
+  gapped stops; maximum holding exits; and deterministic strategy warmup.
+- Future-data isolation is enforced by passing only the trailing valid,
+  completed history into strategy code. The simulator labels synthetic data,
+  requires explicit cost assumptions and conversion, and never contacts a
+  broker.
+- Practice mode remains denied by the risk evaluator. No credentials, broker
+  requests, order submissions, or Practice executions were used.
+- One upstream Starlette/httpx deprecation warning remains; all checks passed.
+- Gate result: PASS. Phase 3 may proceed under its separate historical
+  backtesting and reporting scope.
+
+## Phase 3 evidence
+
+- Scope: deterministic offline historical reports, chronological
+  train/validation/holdout ranges, embargo and warmup handling, expanding
+  walk-forward windows, explicit cost and execution-stress scenarios,
+  no-trade controls, accounting reconciliation, seeded uncertainty estimates,
+  and manifest/CSV export.
+- Dependencies: Phase 2 passed. No broker mutation, Practice execution,
+  credential, outbound request, or live mode is used by the backtest library.
+- `bash scripts/verify.sh`: PASS — Ruff lint/format, mypy, 126 offline tests,
+  89.18% combined statement/branch coverage, 100% configuration branch coverage,
+  97.83% risk-engine branch coverage, Python dependency audit, SQLite migration
+  upgrade/downgrade, workspace/frontend typechecks, and frontend production
+  build.
+- Backtesting module statement coverage: accounting 94.87%, metrics 92.06%,
+  splits 83.04%, runner 91.67%, exports 97.18%. Dedicated leakage, accounting,
+  stress, determinism, holdout, uncertainty, and export tests pass.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- Targeted Gitleaks scans of backend and tests: PASS — no leaks found.
+- The report records the source implementation and dependency-lock hashes,
+  dataset hash/source, strategy and policy versions, explicit costs, splits,
+  stress settings, seed, and known trial count. The final holdout is omitted by
+  default and requires an explicit inspection flag.
+- Known research limitations are documented: intrabar spread attribution can
+  be unknown; broker financing schedules, tick replay, liquidity, partial fills,
+  explicit cash flows, a naive exposure-matched control, and multiple-testing
+  correction are not implemented. Insufficient samples are marked
+  inconclusive; no research threshold or strategy promotion is claimed.
+- Production-plan data/research gates G1 and G2 remain INCONCLUSIVE: this
+  workspace has only deterministic synthetic/offline fixtures, not two years
+  of quality licensed observations or calibrated broker fee evidence. No
+  strategy has been assessed for an edge or approved for Practice execution.
+- One upstream Starlette/httpx deprecation warning remains; all checks passed.
+- Gate result: PASS. Phase 4 may proceed under its separate Practice-only
+  executor and reconciliation scope; Practice order execution must remain
+  disabled until owner approval.
+
+## Phase 4 evidence
+
+- Scope: fixed-host Practice-only market orders; durable intents and risk
+  reservations; server-side correlation; transaction replay and cursor
+  reconciliation; open-order, trade, position, and protective-stop checks;
+  startup recovery; owner controls and audit events.
+- Dependencies: Phase 3 passed. The research evidence gates G1/G2 remain
+  INCONCLUSIVE and no strategy is approved for Practice use.
+- `bash scripts/verify.sh`: PASS — Ruff lint/format, mypy, 152 offline tests,
+  85.36% combined statement/branch coverage, 97.22% configuration branch
+  coverage, 97.87% risk-engine branch coverage, 100% lifecycle-state branch
+  coverage, Python dependency audit, SQLite migration upgrade/downgrade with
+  all ten schema assertions, workspace/frontend typechecks, and frontend
+  production build.
+- `pnpm --filter @workspace/api-spec run codegen`: PASS — generated client and
+  validation schemas; workspace library typecheck passed.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- `gitleaks git --pre-commit --redact --no-banner`: PASS — no leaks in the
+  changed project files.
+- Fault-injection coverage verifies fixed HTTPS Practice destination, a
+  single non-retried POST, signed FOK orders with an adverse price bound and
+  attached stop request, exact account/client correlation, unknown outcomes,
+  duplicate replay prevention, concurrent executor exclusion, opaque
+  transaction IDs, cursor commit only after a stable snapshot, account and
+  manual-action drift, stop verification, and restart recovery without resend.
+- Owner controls require session authentication and CSRF protection; arming
+  also requires recent authentication and a clean fresh reconciliation.
+- No broker credentials or OANDA requests were used. Practice mutation remains
+  disabled by default, and passing this gate does not enable it.
+- One upstream Starlette/httpx deprecation warning remains; all checks passed.
+- Gate result: PASS. Phase 5 may proceed with dashboard and audit controls;
+  do not enable Practice mutation.
+
+## Phase 5 evidence (in progress)
+
+- Scope: owner-only mobile-first Overview, Research, Activity, and Controls
+  screens; persistent mode and engine status; CSRF-protected lifecycle
+  controls; responsive phone navigation; explicit unavailable states rather
+  than invented financial records.
+- `bash scripts/verify.sh`: PASS — Ruff lint/format, mypy, 152 offline tests,
+  85.36% combined statement/branch coverage, Python dependency audit, SQLite
+  migration upgrade/downgrade, workspace/frontend typechecks, and frontend
+  production build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- `gitleaks git --pre-commit --redact --no-banner`: PASS — no leaks in the
+  changed project files. `git diff --check`: PASS.
+- `pnpm --filter @workspace/oanda-forex-lab run typecheck`: PASS.
+  `PORT=20044 BASE_PATH=/ pnpm --filter @workspace/oanda-forex-lab run build`:
+  PASS.
+- The public sign-in screen was visually checked at 390 × 844. The API
+  readiness check reports `owner_auth_not_configured`; therefore private
+  dashboard screens could not be signed into or visually checked in-browser.
+- The current API does not expose account summaries, backtest job/list/cancel
+  operations, activity feeds, or audit history. The corresponding screens
+  clearly report those gaps instead of showing fake data. Research-run,
+  activity-filter, and signed-in responsive E2E acceptance checks remain
+  incomplete.
+- No Practice credentials or OANDA requests were used. Practice order
+  submission remains disabled.
+- Gate result: NOT PASSED. Phase 6 remains blocked until the missing API
+  surfaces are implemented and Phase 5 responsive end-to-end flows pass.
+
+## Release constraints
+
+- Nothing in this project enables real-money trading.
+- No deployment or Practice order execution has been approved.
+- Each later phase remains blocked until its own acceptance gate passes.
+

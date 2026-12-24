@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Enable pnpm
+        run: corepack enable
+      - name: Install Python dependencies
+        run: uv sync --locked
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Ruff lint
+        run: uv run --locked ruff check backend tests migrations scripts
+      - name: Ruff format check
+        run: uv run --locked ruff format --check backend tests migrations scripts
+      - name: Mypy
+        run: uv run --locked mypy backend scripts/create_owner_hash.py
+      - name: Offline tests
+        run: |
+          uv run --locked pytest --cov-branch --cov=backend.core.config --cov=backend.core.status --cov=backend.api.auth --cov=backend.api.execution --cov=backend.brokers.oanda_read_only --cov=backend.brokers.oanda_practice_orders --cov=backend.brokers.oanda_schemas --cov=backend.market_data.ingest --cov=backend.market_data.schemas --cov=backend.domain.signals --cov=backend.strategies.baselines --cov=backend.risk.engine --cov=backend.simulation.engine --cov=backend.backtesting.accounting --cov=backend.backtesting.metrics --cov=backend.backtesting.splits --cov=backend.backtesting.runner --cov=backend.backtesting.exports --cov=backend.execution.practice --cov=backend.execution.state --cov=backend.main --cov-report=term-missing --cov-report=json:/tmp/oanda-phase4-coverage.json --cov-fail-under=80
+          uv run --locked python -c 'import json; files = json.load(open("/tmp/oanda-phase4-coverage.json"))["files"]; coverage = {name: files[name]["summary"]["percent_branches_covered"] for name in ("backend/core/config.py", "backend/risk/engine.py", "backend/execution/state.py")}; assert all(value > 90 for value in coverage.values()), f"config/risk/state branch coverage below 90%: {coverage}"'
+      - name: Empty database migration drill
+        run: |
+          db=$(mktemp /tmp/oanda-ci-migration-XXXXXX.db)
+          trap 'rm -f "$db"' EXIT
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked alembic upgrade head
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "audit_events"} <= set(inspect(engine).get_table_names())'
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked alembic downgrade base
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert not {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "audit_events"} & set(inspect(engine).get_table_names())'
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Frontend typecheck
+        run: pnpm --filter @workspace/oanda-forex-lab run typecheck
+      - name: Frontend production build
+        run: PORT=20044 BASE_PATH=/ pnpm --filter @workspace/oanda-forex-lab run build
+      - name: Python dependency audit
+        run: |
+          audit_python=$(uv run --locked python -c 'import sys; print(sys.executable)')
+          PIPAPI_PYTHON_LOCATION="$audit_python" uv run --locked pip-audit --local
+      - name: Node dependency audit
+        run: pnpm audit --prod
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

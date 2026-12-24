@@ -1,0 +1,354 @@
+"""Fixed-host, GET-only OANDA v20 Practice client."""
+
+from __future__ import annotations
+
+import random
+import re
+import threading
+import time
+from collections.abc import Callable
+from decimal import Decimal
+from typing import Any, cast
+from urllib.parse import quote
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+from backend.brokers.oanda_schemas import PracticeTransactionsPage
+from backend.core.config import (
+    OANDA_PRACTICE_REST_ORIGIN,
+    Settings,
+    validate_practice_origin,
+)
+from backend.domain.instruments import InstrumentSpec
+from backend.market_data.ingest import parse_candle_batch
+from backend.market_data.schemas import CandleBatch, Granularity, InstrumentName
+
+MAX_CANDLE_COUNT = 1000
+REST_REQUESTS_PER_SECOND = 5
+MAX_ATTEMPTS = 3
+RESEARCH_INSTRUMENTS = frozenset({"EUR_USD", "AUD_USD", "USD_JPY"})
+
+
+class PracticeAPIError(RuntimeError):
+    """Sanitized broker error with no response body, URL, or credential."""
+
+
+class AccountReference(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: str
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        if not re.fullmatch(r"\d+(?:-\d+){3}", value):
+            raise ValueError("Unexpected account identifier format")
+        return value
+
+
+class AccountSnapshot(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    id: str
+    currency: str = Field(min_length=3, max_length=3)
+    balance: Decimal
+    nav: Decimal = Field(validation_alias="NAV")
+    margin_available: Decimal = Field(validation_alias="marginAvailable")
+    last_transaction_id: str = Field(validation_alias="lastTransactionID")
+
+
+class ClientExtensionReference(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: str | None = Field(default=None, max_length=32)
+
+
+class PracticeOpenOrder(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    order_id: str = Field(validation_alias="id", min_length=1, max_length=64)
+    state: str = Field(min_length=1, max_length=24)
+    order_type: str = Field(validation_alias="type", min_length=1, max_length=32)
+    instrument: InstrumentName
+    units: Decimal
+    client_extensions: ClientExtensionReference | None = Field(
+        default=None,
+        validation_alias="clientExtensions",
+    )
+    trade_id: str | None = Field(default=None, validation_alias="tradeID", max_length=64)
+
+
+class PracticeOpenTrade(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    trade_id: str = Field(validation_alias="id", min_length=1, max_length=64)
+    state: str = Field(min_length=1, max_length=24)
+    instrument: InstrumentName
+    current_units: Decimal = Field(validation_alias="currentUnits")
+    price: Decimal = Field(gt=0)
+    stop_loss_order_id: str | None = Field(
+        default=None,
+        validation_alias="stopLossOrderID",
+        max_length=64,
+    )
+
+
+class PracticePositionSide(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    units: Decimal
+
+
+class PracticePosition(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    instrument: InstrumentName
+    long: PracticePositionSide
+    short: PracticePositionSide
+
+
+class PracticeAccountState(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    currency: str = Field(min_length=3, max_length=3)
+    balance: Decimal
+    nav: Decimal = Field(validation_alias="NAV")
+    margin_available: Decimal = Field(validation_alias="marginAvailable")
+    last_transaction_id: str = Field(validation_alias="lastTransactionID")
+    orders: tuple[PracticeOpenOrder, ...] = ()
+    trades: tuple[PracticeOpenTrade, ...] = ()
+    positions: tuple[PracticePosition, ...] = ()
+
+    @field_validator("last_transaction_id")
+    @classmethod
+    def validate_transaction_cursor(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
+            raise ValueError("Unexpected transaction identifier format")
+        return value
+
+
+class PracticeReadOnlyClient:
+    """GET-only adapter. It never accepts a host or exposes mutation methods."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        sleeper: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+        random_value: Callable[[], float] = random.random,
+    ) -> None:
+        if settings.execution_mode != "practice":
+            raise ValueError("Practice read access requires practice execution mode")
+        if not isinstance(settings.oanda_practice_account_id, SecretStr) or not isinstance(
+            settings.oanda_practice_token,
+            SecretStr,
+        ):
+            raise ValueError("Practice credentials are not configured")
+        self._origin = validate_practice_origin(OANDA_PRACTICE_REST_ORIGIN)
+        self._account_id = settings.oanda_practice_account_id.get_secret_value()
+        self._configured_account = AccountReference(id=self._account_id)
+        token = settings.oanda_practice_token.get_secret_value()
+        self._client = httpx.Client(
+            base_url=self._origin,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+            },
+            timeout=httpx.Timeout(connect=3.0, read=10.0, write=3.0, pool=3.0),
+            verify=True,
+            follow_redirects=False,
+            trust_env=False,
+            limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+            transport=transport,
+        )
+        self._sleeper = sleeper
+        self._monotonic = monotonic
+        self._random_value: Callable[[], float] = random_value
+        self._rate_lock = threading.Lock()
+        self._next_request_at = 0.0
+
+    def __repr__(self) -> str:
+        return "PracticeReadOnlyClient(mode='practice', order_submission=False)"
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> PracticeReadOnlyClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def verify_configured_account(self) -> AccountReference:
+        accounts = self._get_json("/v3/accounts").get("accounts")
+        if not isinstance(accounts, list):
+            raise PracticeAPIError("Practice API response did not match expected schema")
+        try:
+            account_references = [AccountReference.model_validate(item) for item in accounts]
+        except (ValidationError, TypeError):
+            raise PracticeAPIError("Practice API response did not match expected schema") from None
+        if self._configured_account not in account_references:
+            raise PracticeAPIError("Configured Practice account was not authorized")
+        return self._configured_account
+
+    def get_account_snapshot(self) -> AccountSnapshot:
+        self.verify_configured_account()
+        account_id = quote(self._account_id, safe="")
+        response = self._get_json(f"/v3/accounts/{account_id}")
+        payload = response.get("account")
+        if isinstance(payload, dict):
+            payload = {
+                **payload,
+                "lastTransactionID": response.get("lastTransactionID"),
+            }
+        try:
+            snapshot = AccountSnapshot.model_validate(payload)
+        except (ValidationError, TypeError):
+            raise PracticeAPIError("Practice API response did not match expected schema") from None
+        if snapshot.id != self._account_id:
+            raise PracticeAPIError("Practice API returned an unexpected account")
+        return snapshot
+
+    def get_account_state(self) -> PracticeAccountState:
+        """Fetch a sanitized read-only account projection for reconciliation."""
+        self.verify_configured_account()
+        account_id = quote(self._account_id, safe="")
+        response = self._get_json(f"/v3/accounts/{account_id}")
+        payload = response.get("account")
+        if not isinstance(payload, dict) or payload.get("id") != self._account_id:
+            raise PracticeAPIError("Practice API returned an unexpected account")
+        sanitized_payload = {key: value for key, value in payload.items() if key != "id"}
+        sanitized_payload["lastTransactionID"] = response.get("lastTransactionID")
+        try:
+            return PracticeAccountState.model_validate(sanitized_payload)
+        except (ValidationError, TypeError):
+            raise PracticeAPIError("Practice account state did not match expected schema") from None
+
+    def get_transactions_since(self, transaction_id: str) -> PracticeTransactionsPage:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", transaction_id):
+            raise ValueError("Unexpected transaction cursor format")
+        account_id = quote(self._account_id, safe="")
+        payload = self._get_json(
+            f"/v3/accounts/{account_id}/transactions/sinceid",
+            params={"id": transaction_id},
+        )
+        try:
+            page = PracticeTransactionsPage.model_validate(payload)
+        except (ValidationError, TypeError):
+            raise PracticeAPIError(
+                "Practice transaction response did not match expected schema"
+            ) from None
+        if any(transaction.account_id != self._account_id for transaction in page.transactions):
+            raise PracticeAPIError("Practice transaction account could not be verified")
+        return page
+
+    def get_instruments(self) -> tuple[InstrumentSpec, ...]:
+        self.verify_configured_account()
+        account_id = quote(self._account_id, safe="")
+        payload = self._get_json(f"/v3/accounts/{account_id}/instruments").get("instruments")
+        if not isinstance(payload, list):
+            raise PracticeAPIError("Practice API response did not match expected schema")
+        try:
+            return tuple(InstrumentSpec.model_validate(item) for item in payload)
+        except (ValidationError, TypeError):
+            raise PracticeAPIError("Practice API response did not match expected schema") from None
+
+    def fetch_candles(
+        self,
+        instrument: InstrumentName,
+        granularity: Granularity,
+        *,
+        count: int = 500,
+    ) -> CandleBatch:
+        if instrument not in RESEARCH_INSTRUMENTS:
+            raise ValueError("Instrument is outside the initial research universe")
+        if granularity not in {"M15", "H1"}:
+            raise ValueError("Granularity is outside the initial research scope")
+        if type(count) is not int:
+            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_COUNT}")
+        if not 1 <= count <= MAX_CANDLE_COUNT:
+            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_COUNT}")
+        path_instrument = quote(instrument, safe="_")
+        payload = self._get_json(
+            f"/v3/instruments/{path_instrument}/candles",
+            params={
+                "granularity": granularity,
+                "count": count,
+                "price": "MBA",
+                "smooth": "false",
+                "dailyAlignment": 0,
+                "alignmentTimezone": "UTC",
+                "weeklyAlignment": "Monday",
+            },
+        )
+        try:
+            return parse_candle_batch(
+                payload,
+                instrument=instrument,
+                granularity=granularity,
+                source="oanda_practice",
+            )
+        except (ValidationError, TypeError, ValueError):
+            raise PracticeAPIError(
+                "Practice candle response did not match expected schema"
+            ) from None
+
+    def _wait_for_rate_slot(self) -> None:
+        interval = 1.0 / REST_REQUESTS_PER_SECOND
+        with self._rate_lock:
+            now = self._monotonic()
+            delay = max(0.0, self._next_request_at - now)
+            if delay:
+                self._sleeper(delay)
+                now = self._monotonic()
+            self._next_request_at = now + interval
+
+    def _retry_delay(self, attempt: int, response: httpx.Response | None) -> float:
+        if response is not None:
+            retry_after = response.headers.get("Retry-After")
+            if retry_after is not None:
+                try:
+                    return min(max(float(retry_after), 0.0), 1.0)
+                except ValueError:
+                    pass
+        jitter = self._random_value()
+        delay = 0.25 * (2**attempt) + 0.1 * jitter
+        return 1.0 if delay > 1.0 else delay
+
+    def _get_json(
+        self,
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+    ) -> dict[str, Any]:
+        if not path.startswith("/v3/") or path.startswith("//"):
+            raise ValueError("Only fixed v20 relative paths are allowed")
+        for attempt in range(MAX_ATTEMPTS):
+            self._wait_for_rate_slot()
+            try:
+                response = self._client.get(path, params=params)
+            except httpx.RequestError:
+                if attempt + 1 < MAX_ATTEMPTS:
+                    self._sleeper(self._retry_delay(attempt, None))
+                    continue
+                raise PracticeAPIError("Practice API is unavailable") from None
+            if response.status_code == 429 or response.status_code >= 500:
+                if attempt + 1 < MAX_ATTEMPTS:
+                    self._sleeper(self._retry_delay(attempt, response))
+                    continue
+                raise PracticeAPIError(
+                    f"Practice API returned HTTP {response.status_code}"
+                ) from None
+            if response.status_code < 200 or response.status_code >= 300:
+                raise PracticeAPIError(f"Practice API returned HTTP {response.status_code}")
+            try:
+                payload = response.json()
+            except ValueError:
+                raise PracticeAPIError("Practice API returned invalid JSON") from None
+            if not isinstance(payload, dict):
+                raise PracticeAPIError("Practice API response did not match expected schema")
+            return cast(dict[str, Any], payload)
+        raise PracticeAPIError("Practice API is unavailable")

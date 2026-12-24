@@ -1,0 +1,1309 @@
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from threading import Event
+from typing import Any, cast
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+
+from backend.api.auth import SESSION_COOKIE
+from backend.brokers.oanda_practice_orders import (
+    MarketOrderInstruction,
+    PracticeOrderClient,
+    PracticeOrderError,
+    PracticeOrderRejected,
+    PracticeOrderResponse,
+    PracticeSubmissionUncertain,
+)
+from backend.brokers.oanda_read_only import (
+    PracticeAccountState,
+    PracticeAPIError,
+    PracticeReadOnlyClient,
+)
+from backend.brokers.oanda_schemas import PracticeTransactionsPage
+from backend.core.config import Settings
+from backend.domain.instruments import InstrumentSpec
+from backend.domain.signals import Signal
+from backend.execution.practice import (
+    PracticeExecutionService,
+    _ExecutorLock,
+)
+from backend.execution.state import (
+    IntentState,
+    InvalidIntentTransition,
+    transition_state,
+)
+from backend.main import create_app
+from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
+from backend.storage.models import (
+    AuditEvent,
+    Base,
+    PracticeBrokerTransaction,
+    PracticeOrderIntent,
+    PracticeReconciliationRecord,
+    PracticeRuntimeControl,
+    PracticeTradeProjection,
+)
+
+FAKE_TOKEN = "synthetic-phase4-token"
+FAKE_ACCOUNT_ID = "111-222-3333333-444"
+SESSION_KEY = "synthetic-session-secret-for-phase4-tests"
+OWNER_HASH = "$argon2id$synthetic-placeholder"
+NOW = datetime(2026, 12, 25, 0, 0, tzinfo=UTC)
+
+
+def _submission_settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "app_env": "test",
+        "execution_mode": "practice",
+        "broker_order_submission_enabled": True,
+        "practice_order_submission_approved": True,
+        "practice_account_is_dedicated": True,
+        "practice_client_extensions_supported": True,
+        "oanda_practice_token": FAKE_TOKEN,
+        "oanda_practice_account_id": FAKE_ACCOUNT_ID,
+        "database_url": "postgresql://synthetic:synthetic@localhost/synthetic",
+        "session_secret": SESSION_KEY,
+        "owner_password_hash": OWNER_HASH,
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)  # type: ignore[arg-type]
+
+
+def _empty_state(cursor: str = "cursor-start") -> PracticeAccountState:
+    return PracticeAccountState(
+        currency="AUD",
+        balance=Decimal("10000"),
+        NAV=Decimal("10000"),
+        marginAvailable=Decimal("10000"),
+        lastTransactionID=cursor,
+        orders=(),
+        trades=(),
+        positions=(),
+    )
+
+
+class FakeReadClient:
+    def __init__(
+        self,
+        states: list[PracticeAccountState | Any],
+        pages: list[PracticeTransactionsPage | Any] | None = None,
+    ) -> None:
+        self.states = states
+        self.pages = pages or []
+        self.requested_cursors: list[str] = []
+
+    def get_account_state(self) -> PracticeAccountState:
+        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        return state() if callable(state) else state
+
+    def get_transactions_since(self, transaction_id: str) -> PracticeTransactionsPage:
+        self.requested_cursors.append(transaction_id)
+        if not self.pages:
+            raise AssertionError("Unexpected transaction-history request")
+        page = self.pages.pop(0) if len(self.pages) > 1 else self.pages[0]
+        return page() if callable(page) else page
+
+
+class FakeOrderClient:
+    def __init__(
+        self,
+        response: object | Any | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.response = response
+        self.error = error
+        self.instructions: list[MarketOrderInstruction] = []
+
+    def submit_market_order(self, instruction: MarketOrderInstruction) -> object:
+        self.instructions.append(instruction)
+        if self.error is not None:
+            raise self.error
+        if callable(self.response):
+            return self.response(instruction)
+        return self.response
+
+
+def _market_instruction(client_id: str = "client-123") -> MarketOrderInstruction:
+    return MarketOrderInstruction(
+        instrument="EUR_USD",
+        signed_units=Decimal("1000"),
+        stop_loss_price=Decimal("1.09000"),
+        client_extension_id=client_id,
+        price_bound=Decimal("1.10040"),
+    )
+
+
+def _valid_order_response(client_id: str, units: str = "1000") -> dict[str, object]:
+    return {
+        "orderCreateTransaction": {
+            "id": "create-alpha-1",
+            "type": "MARKET_ORDER",
+            "accountID": FAKE_ACCOUNT_ID,
+            "clientExtensions": {"id": client_id},
+        },
+        "orderFillTransaction": {
+            "id": "fill-beta-2",
+            "type": "ORDER_FILL",
+            "accountID": FAKE_ACCOUNT_ID,
+            "orderID": "create-alpha-1",
+            "units": units,
+            "price": "1.1002",
+            "instrument": "EUR_USD",
+            "tradeOpened": {
+                "tradeID": "trade-gamma-3",
+                "units": units,
+                "price": "1.1002",
+                "stopLossOrderID": "stop-delta-4",
+            },
+        },
+        "relatedTransactionIDs": ["create-alpha-1", "fill-beta-2"],
+        "lastTransactionID": "fill-beta-2",
+    }
+
+
+def _signal() -> Signal:
+    return Signal(
+        strategy_id="TEST",
+        strategy_version="1.0.0",
+        parameter_hash="a" * 64,
+        instrument="EUR_USD",
+        bar_end_utc=NOW,
+        side="LONG",
+        reason_codes=("TEST_SIGNAL",),
+        stop_distance=Decimal("0.001"),
+    )
+
+
+def _instrument() -> InstrumentSpec:
+    return InstrumentSpec(
+        name="EUR_USD",
+        type="CURRENCY",
+        displayName="EUR/USD",
+        pipLocation=-4,
+        displayPrecision=5,
+        tradeUnitsPrecision=0,
+        minimumTradeSize="1",
+        marginRate="0.05",
+    )
+
+
+def _risk_context(signal: Signal) -> RiskContext:
+    return RiskContext(
+        signal=signal,
+        now=NOW,
+        quote_time=NOW,
+        nav=Decimal("10000"),
+        day_start_nav=Decimal("10000"),
+        high_water_nav_adjusted=Decimal("10000"),
+        price=Decimal("1.1002"),
+        spread=Decimal("0.0002"),
+        max_adverse_price_delta=Decimal("0.0002"),
+        quote_to_account_rate=Decimal("1"),
+        additional_cost_per_unit=Decimal("0.0001"),
+        notional_per_unit_account=Decimal("1.1002"),
+        margin_per_unit_account=Decimal("0.05501"),
+        minimum_trade_size=Decimal("1"),
+        trade_units_precision=0,
+        market_tradeable=True,
+        stream_healthy=True,
+        database_available=True,
+        data_gap=False,
+        instrument_allowed=True,
+        account_matches=True,
+    )
+
+
+def _db_session() -> tuple[Any, Session]:
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    return engine, Session(engine, expire_on_commit=False)
+
+
+def _service(
+    *,
+    settings: Settings | None = None,
+    order_client: FakeOrderClient | None = None,
+    read_client: FakeReadClient | None = None,
+) -> PracticeExecutionService:
+    return PracticeExecutionService(
+        settings or _submission_settings(),
+        order_client=cast(Any, order_client),
+        read_client=cast(Any, read_client),
+        risk_engine=RiskEngine(RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})),
+        clock=lambda: NOW,
+        allow_sqlite_for_tests=True,
+    )
+
+
+def _seed_clean_and_arm(
+    session: Session,
+    service: PracticeExecutionService,
+) -> PracticeRuntimeControl:
+    service.startup_pause(session)
+    record = service.reconcile(session)
+    assert record.status == "clean"
+    return service.arm(session, confirmation="ARM PRACTICE")
+
+
+def test_settings_require_all_explicit_practice_mutation_gates() -> None:
+    valid = {
+        "app_env": "test",
+        "execution_mode": "practice",
+        "broker_order_submission_enabled": True,
+        "practice_order_submission_approved": True,
+        "practice_account_is_dedicated": True,
+        "practice_client_extensions_supported": True,
+        "oanda_practice_token": FAKE_TOKEN,
+        "oanda_practice_account_id": FAKE_ACCOUNT_ID,
+        "database_url": "postgresql://synthetic:synthetic@localhost/synthetic",
+        "session_secret": SESSION_KEY,
+        "owner_password_hash": OWNER_HASH,
+    }
+    assert Settings(_env_file=None, **valid).broker_order_submission_enabled  # type: ignore[arg-type]
+    for gate in (
+        "practice_order_submission_approved",
+        "practice_account_is_dedicated",
+        "practice_client_extensions_supported",
+    ):
+        invalid = {**valid, gate: False}
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, **invalid)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{**valid, "execution_mode": "simulation"})  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{**valid, "database_url": "sqlite:///unsafe.db"})  # type: ignore[arg-type]
+
+
+def test_order_client_uses_fixed_practice_post_and_correlated_fok_stop() -> None:
+    requests: list[httpx.Request] = []
+    instruction = _market_instruction()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(201, json=_valid_order_response(instruction.client_extension_id))
+
+    with PracticeOrderClient(
+        _submission_settings(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        result = client.submit_market_order(instruction)
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert request.url.scheme == "https"
+    assert request.url.host == "api-fxpractice.oanda.com"
+    assert request.url.path == f"/v3/accounts/{FAKE_ACCOUNT_ID}/orders"
+    assert request.headers["authorization"] == f"Bearer {FAKE_TOKEN}"
+    body = json.loads(request.content)
+    order = body["order"]
+    assert order["units"] == "1000"
+    assert order["timeInForce"] == "FOK"
+    assert order["positionFill"] == "DEFAULT"
+    assert order["stopLossOnFill"] == {"price": "1.09000", "timeInForce": "GTC"}
+    assert order["priceBound"] == "1.10040"
+    assert order["clientExtensions"]["id"] == instruction.client_extension_id
+    assert order["tradeClientExtensions"]["id"] == instruction.client_extension_id
+    assert result.last_transaction_id == "fill-beta-2"
+    assert result.order_create_transaction is not None
+
+
+def test_order_client_rechecks_every_gate_even_for_unvalidated_settings_copies() -> None:
+    valid = _submission_settings()
+    invalid_copies = (
+        valid.model_copy(update={"execution_mode": "simulation"}),
+        valid.model_copy(update={"broker_order_submission_enabled": False}),
+        valid.model_copy(update={"practice_order_submission_approved": False}),
+        valid.model_copy(update={"practice_account_is_dedicated": False}),
+        valid.model_copy(update={"practice_client_extensions_supported": False}),
+        valid.model_copy(update={"owner_password_hash": None}),
+        valid.model_copy(update={"database_url": "sqlite:///unsafe.db"}),
+        valid.model_copy(update={"oanda_practice_token": None}),
+        valid.model_copy(update={"oanda_practice_account_id": "not-an-account-id"}),
+    )
+    for settings in invalid_copies:
+        with pytest.raises(PracticeOrderError):
+            PracticeOrderClient(settings)
+    with pytest.raises(ValidationError):
+        MarketOrderInstruction(
+            instrument="EUR_USD",
+            signed_units=Decimal("0"),
+            stop_loss_price=Decimal("1.09000"),
+            client_extension_id="not-zero",
+        )
+
+
+@pytest.mark.parametrize("status", [302, 429, 500])
+def test_mutation_redirect_throttle_and_server_errors_are_uncertain_without_retry(
+    status: int,
+) -> None:
+    requests: list[httpx.Request] = []
+    sentinel = "synthetic-private-error-body"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status, text=sentinel)
+
+    with (
+        PracticeOrderClient(
+            _submission_settings(),
+            transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(PracticeSubmissionUncertain) as error,
+    ):
+        client.submit_market_order(_market_instruction())
+
+    assert len(requests) == 1
+    assert sentinel not in str(error.value)
+    assert "api-fxtrade" not in str(error.value)
+
+
+def test_mutation_timeout_and_malformed_or_mismatched_ack_are_uncertain() -> None:
+    instruction = _market_instruction()
+    handlers = [
+        lambda _: (_ for _ in ()).throw(httpx.ReadTimeout("synthetic timeout")),
+        lambda _: httpx.Response(201, json={"broken": "response"}),
+        lambda _: httpx.Response(
+            201,
+            json={
+                **_valid_order_response(instruction.client_extension_id),
+                "orderCreateTransaction": {
+                    "id": "create-alpha-1",
+                    "type": "MARKET_ORDER",
+                    "accountID": "999-888-7777777-666",
+                    "clientExtensions": {"id": instruction.client_extension_id},
+                },
+            },
+        ),
+        lambda _: httpx.Response(
+            201,
+            json={
+                **_valid_order_response(instruction.client_extension_id),
+                "orderCreateTransaction": {
+                    "id": "create-alpha-1",
+                    "type": "MARKET_ORDER",
+                    "clientExtensions": {"id": instruction.client_extension_id},
+                },
+            },
+        ),
+        lambda _: httpx.Response(
+            201,
+            json={
+                **_valid_order_response(instruction.client_extension_id),
+                "orderCreateTransaction": {
+                    "id": "create-alpha-1",
+                    "type": "MARKET_ORDER",
+                    "accountID": FAKE_ACCOUNT_ID,
+                    "clientExtensions": {"id": "unexpected-client-id"},
+                },
+            },
+        ),
+    ]
+    for handler in handlers:
+        requests: list[httpx.Request] = []
+
+        def capture(
+            request: httpx.Request,
+            callback: Any = handler,
+            request_list: list[httpx.Request] = requests,
+        ) -> httpx.Response:
+            request_list.append(request)
+            return callback(request)
+
+        with (
+            PracticeOrderClient(
+                _submission_settings(),
+                transport=httpx.MockTransport(capture),
+            ) as client,
+            pytest.raises(PracticeSubmissionUncertain),
+        ):
+            client.submit_market_order(instruction)
+        assert len(requests) == 1
+
+
+def test_definite_client_error_is_rejected_and_error_body_is_redacted() -> None:
+    sentinel = "synthetic-token-do-not-echo"
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(400, json={"errorCode": "INVALID_ORDER", "message": sentinel})
+
+    with (
+        PracticeOrderClient(
+            _submission_settings(),
+            transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(PracticeOrderRejected) as error,
+    ):
+        client.submit_market_order(_market_instruction())
+
+    assert len(requests) == 1
+    assert error.value.status_code == 400
+    assert error.value.error_code == "INVALID_ORDER"
+    assert sentinel not in str(error.value)
+
+
+def test_read_only_state_and_transaction_cursor_use_documented_get_paths() -> None:
+    requests: list[httpx.Request] = []
+    account_payload = {
+        "account": {
+            "id": FAKE_ACCOUNT_ID,
+            "currency": "AUD",
+            "balance": "10000",
+            "NAV": "10000",
+            "marginAvailable": "9000",
+            "orders": [],
+            "trades": [],
+            "positions": [],
+        },
+        "lastTransactionID": "cursor-end-xyz",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/v3/accounts":
+            return httpx.Response(200, json={"accounts": [{"id": FAKE_ACCOUNT_ID}]})
+        if request.url.path == f"/v3/accounts/{FAKE_ACCOUNT_ID}":
+            return httpx.Response(200, json=account_payload)
+        if request.url.path == f"/v3/accounts/{FAKE_ACCOUNT_ID}/transactions/sinceid":
+            return httpx.Response(
+                200,
+                json={
+                    "transactions": [
+                        {
+                            "id": "non-numeric-event-abc",
+                            "type": "DAILY_FINANCING",
+                            "accountID": FAKE_ACCOUNT_ID,
+                        }
+                    ],
+                    "lastTransactionID": "cursor-end-xyz",
+                },
+            )
+        raise AssertionError("Unexpected Practice GET path")
+
+    settings = Settings(
+        _env_file=None,
+        execution_mode="practice",
+        oanda_practice_token=FAKE_TOKEN,
+        oanda_practice_account_id=FAKE_ACCOUNT_ID,
+    )
+    with PracticeReadOnlyClient(
+        settings,
+        transport=httpx.MockTransport(handler),
+        sleeper=lambda _: None,
+        monotonic=lambda: 1.0,
+    ) as client:
+        account_state = client.get_account_state()
+        transactions = client.get_transactions_since("cursor-start-9001")
+
+    assert account_state.last_transaction_id == "cursor-end-xyz"
+    assert account_state.orders == ()
+    assert account_state.trades == ()
+    assert FAKE_ACCOUNT_ID not in account_state.model_dump_json()
+    assert transactions.last_transaction_id == "cursor-end-xyz"
+    assert transactions.transactions[0].transaction_id == "non-numeric-event-abc"
+    assert all(request.method == "GET" for request in requests)
+    tx_request = requests[-1]
+    assert tx_request.url.params["id"] == "cursor-start-9001"
+    assert tx_request.url.host == "api-fxpractice.oanda.com"
+
+
+def test_read_only_transaction_requires_exact_account_correlation() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v3/accounts":
+            return httpx.Response(200, json={"accounts": [{"id": FAKE_ACCOUNT_ID}]})
+        if request.url.path.endswith("/transactions/sinceid"):
+            return httpx.Response(
+                200,
+                json={
+                    "transactions": [{"id": "event-without-account", "type": "DAILY_FINANCING"}],
+                    "lastTransactionID": "event-without-account",
+                },
+            )
+        raise AssertionError("Unexpected Practice GET path")
+
+    settings = Settings(
+        _env_file=None,
+        execution_mode="practice",
+        oanda_practice_token=FAKE_TOKEN,
+        oanda_practice_account_id=FAKE_ACCOUNT_ID,
+    )
+    with (
+        PracticeReadOnlyClient(
+            settings,
+            transport=httpx.MockTransport(handler),
+            sleeper=lambda _: None,
+            monotonic=lambda: 1.0,
+        ) as client,
+        pytest.raises(PracticeAPIError, match="account could not be verified"),
+    ):
+        client.get_transactions_since("cursor-start")
+
+
+def test_lifecycle_transition_table_allows_terminal_noop_and_rejects_illegal_moves() -> None:
+    for state in IntentState:
+        assert transition_state(state, state) == state
+    assert transition_state(IntentState.CREATED, IntentState.RESERVED) == IntentState.RESERVED
+    assert transition_state(IntentState.SUBMITTING, IntentState.UNKNOWN) == IntentState.UNKNOWN
+    assert transition_state(IntentState.UNKNOWN, IntentState.FILLED) == IntentState.FILLED
+    assert transition_state(IntentState.WORKING, IntentState.CANCELLED) == IntentState.CANCELLED
+    for source, target in (
+        (IntentState.CREATED, IntentState.FILLED),
+        (IntentState.FILLED, IntentState.WORKING),
+        (IntentState.REJECTED, IntentState.RESERVED),
+    ):
+        with pytest.raises(InvalidIntentTransition):
+            transition_state(source, target)
+    with pytest.raises(InvalidIntentTransition):
+        transition_state("not-a-state", "filled")
+
+
+def test_executor_lock_is_single_owner_with_local_sqlite_test_lock() -> None:
+    engine, session = _db_session()
+    try:
+        first = _ExecutorLock(session, allow_sqlite_for_tests=True)
+        second = _ExecutorLock(session, allow_sqlite_for_tests=True)
+        with first:
+            assert first.acquired is True
+            with second:
+                assert second.acquired is False
+        with _ExecutorLock(session, allow_sqlite_for_tests=True) as after_release:
+            assert after_release.acquired is True
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_default_disabled_configuration_never_calls_order_transport() -> None:
+    engine, session = _db_session()
+    settings = Settings(
+        _env_file=None,
+        execution_mode="practice",
+        oanda_practice_token=FAKE_TOKEN,
+        oanda_practice_account_id=FAKE_ACCOUNT_ID,
+        session_secret=SESSION_KEY,
+    )
+    fake_order = FakeOrderClient(response=object())
+    service = _service(settings=settings, order_client=fake_order)
+    signal = _signal()
+    try:
+        with pytest.raises(PracticeOrderError, match="disabled"):
+            service.submit(
+                session,
+                signal=signal,
+                context=_risk_context(signal),
+                instrument=_instrument(),
+            )
+        assert fake_order.instructions == []
+        assert session.scalar(select(func.count()).select_from(PracticeOrderIntent)) == 0
+        control = service.read_control(session)
+        assert control is not None and control.state == "paused"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: Any) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'executor-lock.db'}")
+    Base.metadata.create_all(engine)
+    ready = Event()
+    release = Event()
+
+    class BlockingOrderClient(FakeOrderClient):
+        def submit_market_order(self, instruction: MarketOrderInstruction) -> object:
+            self.instructions.append(instruction)
+            ready.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("Synthetic test release timed out")
+            raise PracticeSubmissionUncertain("synthetic ambiguous response")
+
+    blocking_order = BlockingOrderClient()
+    unused_order = FakeOrderClient()
+    settings = _submission_settings()
+    service_a = _service(
+        settings=settings,
+        order_client=blocking_order,
+        read_client=FakeReadClient([_empty_state()]),
+    )
+    service_b = _service(
+        settings=settings,
+        order_client=unused_order,
+        read_client=FakeReadClient([_empty_state()]),
+    )
+    with Session(engine, expire_on_commit=False) as setup_session:
+        service_a.startup_pause(setup_session)
+        assert service_a.reconcile(setup_session).status == "clean"
+        service_a.arm(setup_session, confirmation="ARM PRACTICE")
+
+    first_signal = _signal()
+    second_signal = first_signal.model_copy(update={"bar_end_utc": NOW + timedelta(minutes=5)})
+
+    def submit_first() -> PracticeOrderIntent:
+        with Session(engine, expire_on_commit=False) as worker_session:
+            return service_a.submit(
+                worker_session,
+                signal=first_signal,
+                context=_risk_context(first_signal),
+                instrument=_instrument(),
+            )
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first_future = pool.submit(submit_first)
+            assert ready.wait(timeout=5)
+            with Session(engine, expire_on_commit=False) as second_session:
+                second = service_b.submit(
+                    second_session,
+                    signal=second_signal,
+                    context=_risk_context(second_signal),
+                    instrument=_instrument(),
+                )
+            assert second.state == "blocked"
+            assert second.error_code == "EXECUTOR_LOCK_UNAVAILABLE"
+            assert unused_order.instructions == []
+            release.set()
+            first = first_future.result(timeout=5)
+
+        assert first.state == "unknown"
+        assert len(blocking_order.instructions) == 1
+    finally:
+        release.set()
+        engine.dispose()
+
+
+def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(error=PracticeSubmissionUncertain("synthetic timeout"))
+    read_client = FakeReadClient(
+        [_empty_state()],
+        pages=[
+            PracticeTransactionsPage(
+                transactions=(),
+                lastTransactionID="cursor-start",
+            )
+        ],
+    )
+    service = _service(order_client=fake_order, read_client=read_client)
+    try:
+        control = service.startup_pause(session)
+        assert control == 0
+        record = service.reconcile(session)
+        assert record.status == "clean"
+        armed = service.arm(session, confirmation="ARM PRACTICE")
+        assert armed.state == "armed"
+        intent = service.submit(
+            session,
+            signal=_signal(),
+            context=_risk_context(_signal()),
+            instrument=_instrument(),
+        )
+        assert intent.state == "unknown"
+        assert fake_order.instructions
+        assert len(fake_order.instructions) == 1
+        assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
+        replay = service.submit(
+            session,
+            signal=_signal(),
+            context=_risk_context(_signal()),
+            instrument=_instrument(),
+        )
+        assert replay.id == intent.id
+        assert len(fake_order.instructions) == 1
+        assert service.reconcile(session).status == "drift"
+        assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(
+        response=lambda instruction: PracticeOrderResponse.model_validate(
+            _valid_order_response(
+                instruction.client_extension_id,
+                format(instruction.signed_units, "f"),
+            )
+        )
+    )
+    empty_state = _empty_state()
+
+    def make_filled_state() -> PracticeAccountState:
+        assert fake_order.instructions
+        units = fake_order.instructions[0].signed_units
+        unit_string = format(units, "f")
+        return PracticeAccountState(
+            currency="AUD",
+            balance=Decimal("10000"),
+            NAV=Decimal("10000"),
+            marginAvailable=Decimal("9000"),
+            lastTransactionID="fill-beta-2",
+            orders=(
+                {
+                    "id": "stop-delta-4",
+                    "state": "PENDING",
+                    "type": "STOP_LOSS",
+                    "instrument": "EUR_USD",
+                    "units": format(-units, "f"),
+                },
+            ),
+            trades=(
+                {
+                    "id": "trade-gamma-3",
+                    "state": "OPEN",
+                    "instrument": "EUR_USD",
+                    "currentUnits": unit_string,
+                    "price": "1.1002",
+                    "stopLossOrderID": "stop-delta-4",
+                },
+            ),
+            positions=(
+                {
+                    "instrument": "EUR_USD",
+                    "long": {"units": unit_string},
+                    "short": {"units": "0"},
+                },
+            ),
+        )
+
+    def make_transactions_page() -> PracticeTransactionsPage:
+        assert fake_order.instructions
+        client_id = fake_order.instructions[0].client_extension_id
+        units = format(fake_order.instructions[0].signed_units, "f")
+        return PracticeTransactionsPage.model_validate(
+            {
+                "transactions": [
+                    {
+                        "id": "create-alpha-1",
+                        "type": "MARKET_ORDER",
+                        "accountID": FAKE_ACCOUNT_ID,
+                        "clientExtensions": {"id": client_id},
+                    },
+                    {
+                        "id": "fill-beta-2",
+                        "type": "ORDER_FILL",
+                        "accountID": FAKE_ACCOUNT_ID,
+                        "orderID": "create-alpha-1",
+                        "units": units,
+                        "price": "1.1002",
+                        "instrument": "EUR_USD",
+                        "tradeOpened": {
+                            "tradeID": "trade-gamma-3",
+                            "units": units,
+                            "price": "1.1002",
+                            "stopLossOrderID": "stop-delta-4",
+                        },
+                    },
+                ],
+                "lastTransactionID": "fill-beta-2",
+            }
+        )
+
+    read_client = FakeReadClient(
+        [empty_state, make_filled_state],
+        pages=[make_transactions_page],
+    )
+    service = _service(order_client=fake_order, read_client=read_client)
+    try:
+        _seed_clean_and_arm(session, service)
+        signal = _signal()
+        intent = service.submit(
+            session,
+            signal=signal,
+            context=_risk_context(signal),
+            instrument=_instrument(),
+        )
+        assert intent.state == "filled"
+        assert len(fake_order.instructions) == 1
+        assert fake_order.instructions[0].price_bound == Decimal("1.1004")
+        assert fake_order.instructions[0].stop_loss_price == Decimal("1.09920")
+        assert service.read_control(session).state == "paused"  # type: ignore[union-attr]
+        assert service.read_control(session).reconciliation_healthy is False  # type: ignore[union-attr]
+
+        duplicate = service.submit(
+            session,
+            signal=signal,
+            context=_risk_context(signal),
+            instrument=_instrument(),
+        )
+        assert duplicate.id == intent.id
+        assert len(fake_order.instructions) == 1
+
+        record = service.reconcile(session)
+        assert record.status == "clean"
+        assert record.last_transaction_id == "fill-beta-2"
+        assert service.read_control(session).state == "paused"  # type: ignore[union-attr]
+        assert service.read_control(session).reconciliation_healthy is True  # type: ignore[union-attr]
+        assert session.scalar(select(func.count()).select_from(PracticeBrokerTransaction)) == 2
+        assert session.scalar(select(func.count()).select_from(PracticeTradeProjection)) == 1
+        assert session.scalar(select(func.count()).select_from(PracticeReconciliationRecord)) == 2
+        persisted_transactions = list(session.scalars(select(PracticeBrokerTransaction)))
+        assert all(FAKE_ACCOUNT_ID not in row.event_json for row in persisted_transactions)
+        audit_contexts = list(session.scalars(select(AuditEvent.context_json)))
+        assert all(FAKE_ACCOUNT_ID not in context_json for context_json in audit_contexts)
+        assert all(FAKE_TOKEN not in context_json for context_json in audit_contexts)
+        assert service.arm(session, confirmation="ARM PRACTICE").state == "armed"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_reconciliation_deduplicates_opaque_transaction_ids_and_commits_cursor_last() -> None:
+    engine, session = _db_session()
+    final_state = _empty_state("opaque-cursor-final")
+    read_client = FakeReadClient(
+        [_empty_state("cursor-start"), final_state, final_state],
+        pages=[
+            PracticeTransactionsPage.model_validate(
+                {
+                    "transactions": [
+                        {
+                            "id": "id-z-not-numeric",
+                            "type": "DAILY_FINANCING",
+                            "accountID": FAKE_ACCOUNT_ID,
+                        },
+                        {
+                            "id": "id-a-not-numeric",
+                            "type": "TRANSFER_FUNDS",
+                            "accountID": FAKE_ACCOUNT_ID,
+                        },
+                    ],
+                    "lastTransactionID": "opaque-cursor-final",
+                }
+            ),
+            PracticeTransactionsPage.model_validate(
+                {
+                    "transactions": [
+                        {
+                            "id": "id-z-not-numeric",
+                            "type": "DAILY_FINANCING",
+                            "accountID": FAKE_ACCOUNT_ID,
+                        }
+                    ],
+                    "lastTransactionID": "opaque-cursor-final",
+                }
+            ),
+        ],
+    )
+    service = _service(read_client=read_client)
+    try:
+        service.startup_pause(session)
+        assert service.reconcile(session).status == "clean"
+        first = service.reconcile(session)
+        second = service.reconcile(session)
+
+        assert first.status == "clean"
+        assert second.status == "clean"
+        assert read_client.requested_cursors == ["cursor-start", "opaque-cursor-final"]
+        control = service.read_control(session)
+        assert control is not None
+        assert control.last_transaction_id == "opaque-cursor-final"
+        assert session.scalar(select(func.count()).select_from(PracticeBrokerTransaction)) == 2
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_manual_broker_trade_causes_fault_without_cursor_advance() -> None:
+    engine, session = _db_session()
+    manual_trade_state = PracticeAccountState(
+        currency="AUD",
+        balance=Decimal("10000"),
+        NAV=Decimal("10000"),
+        marginAvailable=Decimal("9000"),
+        lastTransactionID="manual-snapshot-2",
+        trades=(
+            {
+                "id": "manual-trade-1",
+                "state": "OPEN",
+                "instrument": "EUR_USD",
+                "currentUnits": "1000",
+                "price": "1.1000",
+                "stopLossOrderID": "manual-stop-1",
+            },
+        ),
+        positions=(
+            {
+                "instrument": "EUR_USD",
+                "long": {"units": "1000"},
+                "short": {"units": "0"},
+            },
+        ),
+    )
+    read_client = FakeReadClient(
+        [_empty_state("cursor-start"), manual_trade_state],
+        pages=[
+            PracticeTransactionsPage.model_validate(
+                {
+                    "transactions": [
+                        {
+                            "id": "manual-fill-1",
+                            "type": "ORDER_FILL",
+                            "accountID": FAKE_ACCOUNT_ID,
+                            "orderID": "manual-order-1",
+                            "units": "1000",
+                            "instrument": "EUR_USD",
+                            "tradeOpened": {
+                                "tradeID": "manual-trade-1",
+                                "units": "1000",
+                                "price": "1.1000",
+                                "stopLossOrderID": "manual-stop-1",
+                            },
+                        }
+                    ],
+                    "lastTransactionID": "manual-snapshot-2",
+                }
+            )
+        ],
+    )
+    service = _service(read_client=read_client)
+    try:
+        service.startup_pause(session)
+        assert service.reconcile(session).status == "clean"
+        drift = service.reconcile(session)
+
+        assert drift.status == "drift"
+        discrepancies = json.loads(drift.discrepancy_codes_json)
+        assert "UNATTRIBUTED_BROKER_TRADE" in discrepancies
+        control = service.read_control(session)
+        assert control is not None and control.state == "fault"
+        assert control.reconciliation_healthy is False
+        assert control.last_transaction_id == "cursor-start"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(
+        response=lambda instruction: PracticeOrderResponse.model_validate(
+            _valid_order_response(
+                instruction.client_extension_id,
+                format(instruction.signed_units, "f"),
+            )
+        )
+    )
+
+    def filled_without_stop() -> PracticeAccountState:
+        assert fake_order.instructions
+        units = format(fake_order.instructions[0].signed_units, "f")
+        return PracticeAccountState(
+            currency="AUD",
+            balance=Decimal("10000"),
+            NAV=Decimal("10000"),
+            marginAvailable=Decimal("9000"),
+            lastTransactionID="fill-beta-2",
+            trades=(
+                {
+                    "id": "trade-gamma-3",
+                    "state": "OPEN",
+                    "instrument": "EUR_USD",
+                    "currentUnits": units,
+                    "price": "1.1002",
+                },
+            ),
+            positions=(
+                {
+                    "instrument": "EUR_USD",
+                    "long": {"units": units},
+                    "short": {"units": "0"},
+                },
+            ),
+        )
+
+    def transaction_page() -> PracticeTransactionsPage:
+        assert fake_order.instructions
+        client_id = fake_order.instructions[0].client_extension_id
+        units = format(fake_order.instructions[0].signed_units, "f")
+        return PracticeTransactionsPage.model_validate(
+            {
+                "transactions": [
+                    {
+                        "id": "create-alpha-1",
+                        "type": "MARKET_ORDER",
+                        "accountID": FAKE_ACCOUNT_ID,
+                        "clientExtensions": {"id": client_id},
+                    },
+                    {
+                        "id": "fill-beta-2",
+                        "type": "ORDER_FILL",
+                        "accountID": FAKE_ACCOUNT_ID,
+                        "orderID": "create-alpha-1",
+                        "units": units,
+                        "price": "1.1002",
+                        "instrument": "EUR_USD",
+                        "tradeOpened": {
+                            "tradeID": "trade-gamma-3",
+                            "units": units,
+                            "price": "1.1002",
+                            "stopLossOrderID": "stop-delta-4",
+                        },
+                    },
+                ],
+                "lastTransactionID": "fill-beta-2",
+            }
+        )
+
+    read_client = FakeReadClient(
+        [_empty_state("cursor-start"), filled_without_stop],
+        pages=[transaction_page],
+    )
+    service = _service(order_client=fake_order, read_client=read_client)
+    try:
+        service.startup_pause(session)
+        assert service.reconcile(session).status == "clean"
+        service.arm(session, confirmation="ARM PRACTICE")
+        signal = _signal()
+        intent = service.submit(
+            session,
+            signal=signal,
+            context=_risk_context(signal),
+            instrument=_instrument(),
+        )
+        assert intent.state == "filled"
+
+        record = service.reconcile(session)
+
+        assert record.status == "drift"
+        assert "OPEN_TRADE_MISSING_STOP" in json.loads(record.discrepancy_codes_json)
+        control = service.read_control(session)
+        assert control is not None and control.state == "fault"
+        assert control.last_transaction_id == "cursor-start"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_short_market_order_uses_signed_units_and_adverse_lower_price_bound() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(
+        response=lambda instruction: PracticeOrderResponse.model_validate(
+            _valid_order_response(
+                instruction.client_extension_id,
+                format(instruction.signed_units, "f"),
+            )
+        )
+    )
+    read_client = FakeReadClient([_empty_state()])
+    service = _service(order_client=fake_order, read_client=read_client)
+    signal = _signal().model_copy(update={"side": "SHORT"})
+    try:
+        _seed_clean_and_arm(session, service)
+        intent = service.submit(
+            session,
+            signal=signal,
+            context=_risk_context(signal),
+            instrument=_instrument(),
+        )
+
+        assert intent.state == "filled"
+        assert fake_order.instructions[0].signed_units < 0
+        assert fake_order.instructions[0].price_bound == Decimal("1.1000")
+        assert fake_order.instructions[0].stop_loss_price == Decimal("1.10120")
+    finally:
+        session.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("reported_account", "expected_failure"),
+    [
+        ("999-888-7777777-666", "account_mismatch"),
+        ("same-account", "unstable_snapshot"),
+    ],
+)
+def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
+    reported_account: str,
+    expected_failure: str,
+) -> None:
+    engine, session = _db_session()
+    states = (
+        [_empty_state("cursor-start"), _empty_state("cursor-end")]
+        if expected_failure == "account_mismatch"
+        else [
+            _empty_state("cursor-start"),
+            _empty_state("cursor-a"),
+            _empty_state("cursor-b"),
+            _empty_state("cursor-c"),
+        ]
+    )
+    transaction_account = (
+        reported_account if expected_failure == "account_mismatch" else FAKE_ACCOUNT_ID
+    )
+    read_client = FakeReadClient(
+        states,
+        pages=[
+            PracticeTransactionsPage.model_validate(
+                {
+                    "transactions": [
+                        {
+                            "id": "event-one",
+                            "type": "DAILY_FINANCING",
+                            "accountID": transaction_account,
+                        }
+                    ],
+                    "lastTransactionID": (
+                        "cursor-end"
+                        if expected_failure == "account_mismatch"
+                        else "expected-but-never-stable"
+                    ),
+                }
+            )
+        ],
+    )
+    service = _service(read_client=read_client)
+    try:
+        service.startup_pause(session)
+        assert service.reconcile(session).status == "clean"
+
+        if expected_failure == "unstable_snapshot":
+            with pytest.raises(PracticeOrderError, match="changed during reconciliation"):
+                service.reconcile(session)
+            assert read_client.requested_cursors == ["cursor-start"] * 3
+            assert (
+                session.scalar(select(func.count()).select_from(PracticeReconciliationRecord)) == 1
+            )
+        else:
+            record = service.reconcile(session)
+            assert record.status == "drift"
+            assert json.loads(record.discrepancy_codes_json) == ["ACCOUNT_MISMATCH"]
+            assert session.scalar(select(func.count()).select_from(PracticeBrokerTransaction)) == 0
+
+        control = service.read_control(session)
+        assert control is not None and control.state == "fault"
+        assert control.reconciliation_healthy is False
+        assert control.last_transaction_id == "cursor-start"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_startup_recovery_never_replays_submitting_intents() -> None:
+    engine, session = _db_session()
+    settings = Settings(_env_file=None)
+    service = PracticeExecutionService(settings, clock=lambda: NOW, allow_sqlite_for_tests=True)
+    try:
+        session.add(
+            PracticeRuntimeControl(
+                id="practice",
+                execution_mode="practice",
+                state="armed",
+                generation=2,
+                reconciliation_healthy=True,
+                updated_at=NOW,
+            )
+        )
+        session.add(
+            PracticeOrderIntent(
+                id="intent-startup-1",
+                dedupe_key="d" * 64,
+                execution_mode="practice",
+                account_hash="a" * 64,
+                instrument="EUR_USD",
+                strategy_id="TEST",
+                strategy_version="1",
+                parameter_hash="b" * 64,
+                signal_time=NOW,
+                signed_units=Decimal("1000"),
+                stop_loss_price=Decimal("1.09000"),
+                estimated_loss=Decimal("2"),
+                estimated_notional=Decimal("1100"),
+                estimated_margin=Decimal("55"),
+                risk_policy_hash="c" * 64,
+                state="submitting",
+                client_extension_id="client-startup",
+                request_json="{}",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+        )
+        session.commit()
+
+        recovered_count = service.startup_pause(session)
+        intent = session.get(PracticeOrderIntent, "intent-startup-1")
+        control = session.get(PracticeRuntimeControl, "practice")
+
+        assert recovered_count == 1
+        assert intent is not None and intent.state == "unknown"
+        assert control is not None and control.state == "fault"
+        assert control.reconciliation_healthy is False
+        assert session.scalar(select(func.count()).select_from(AuditEvent)) == 2
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_owner_controls_require_session_csrf_origin_and_recent_auth(tmp_path: Any) -> None:
+    from argon2 import PasswordHasher
+
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        database_url="sqlite:///unused-by-injected-engine",
+        session_secret=SESSION_KEY,
+        owner_password_hash=PasswordHasher().hash("synthetic-test-password"),
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'engine-controls.db'}")
+    Base.metadata.create_all(engine)
+    with TestClient(
+        create_app(settings, database_engine=engine),
+        base_url="https://lab.example",
+    ) as client:
+        assert client.get("/api/v1/engine/status").status_code == 401
+        assert client.post("/api/v1/engine/pause").status_code == 401
+        login = client.post(
+            "/api/v1/auth/login",
+            headers={"Origin": "https://lab.example"},
+            json={"password": "synthetic-test-password"},
+        )
+        assert login.status_code == 200
+        csrf_token = login.json()["csrfToken"]
+        assert (
+            client.post(
+                "/api/v1/engine/pause",
+                headers={"Origin": "https://lab.example"},
+            ).status_code
+            == 403
+        )
+        paused = client.post(
+            "/api/v1/engine/pause",
+            headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf_token},
+        )
+        assert paused.status_code == 200
+        assert paused.json()["state"] == "paused"
+        stopped = client.post(
+            "/api/v1/engine/emergency-stop",
+            headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf_token},
+        )
+        assert stopped.status_code == 200
+        assert stopped.json()["state"] == "fault"
+        arm = client.post(
+            "/api/v1/engine/arm",
+            headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf_token},
+            json={"confirmation": "ARM PRACTICE"},
+        )
+        assert arm.status_code == 409
+        assert client.get("/api/v1/engine/status").json()["state"] == "fault"
+        assert SESSION_COOKIE in client.cookies
+        with Session(engine) as audit_session:
+            owner_events = list(
+                audit_session.scalars(select(AuditEvent).where(AuditEvent.actor == "owner"))
+            )
+            assert {event.event_type for event in owner_events} == {
+                "practice.paused",
+                "practice.emergency_stop",
+            }
+            assert all(SESSION_KEY not in event.context_json for event in owner_events)
+    engine.dispose()

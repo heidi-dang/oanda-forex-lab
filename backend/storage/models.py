@@ -1,0 +1,236 @@
+"""Durable owner-session records. Raw session tokens are never stored."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(nullable=False, default=0)
+
+
+class MarketCandleRecord(Base):
+    __tablename__ = "market_candles"
+    __table_args__ = (
+        Index("ix_market_candles_series_time", "instrument", "granularity", "candle_time"),
+    )
+
+    instrument: Mapped[str] = mapped_column(String(16), primary_key=True)
+    granularity: Mapped[str] = mapped_column(String(8), primary_key=True)
+    candle_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    alignment_timezone: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bid_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    volume: Mapped[int] = mapped_column(Integer, nullable=False)
+    complete: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    dataset_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class DatasetManifestRecord(Base):
+    __tablename__ = "dataset_manifests"
+
+    dataset_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(16), nullable=False)
+    granularity: Mapped[str] = mapped_column(String(8), nullable=False)
+    candle_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    price_components: Mapped[str] = mapped_column(String(3), nullable=False)
+    alignment_timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PracticeRuntimeControl(Base):
+    __tablename__ = "practice_runtime_control"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_control_mode"),
+        CheckConstraint(
+            "state IN ('paused', 'armed', 'fault')",
+            name="ck_practice_control_state",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default="practice")
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="paused")
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    latch_reason: Mapped[str | None] = mapped_column(String(64))
+    last_transaction_id: Mapped[str | None] = mapped_column(String(64))
+    last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconciliation_healthy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PracticeOrderIntent(Base):
+    __tablename__ = "practice_order_intents"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_intent_mode"),
+        CheckConstraint(
+            "state IN ('created', 'blocked', 'reserved', 'submitting', 'acknowledged', "
+            "'unknown', 'rejected', 'working', 'part_filled', 'filled', 'cancelled', 'expired')",
+            name="ck_practice_intent_state",
+        ),
+        Index("ix_practice_intents_account_hash", "account_hash"),
+        Index("ix_practice_intents_state_created", "state", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    dedupe_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(16), nullable=False)
+    strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameter_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    signal_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    signed_units: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    stop_loss_price: Mapped[Decimal] = mapped_column(Numeric(24, 12), nullable=False)
+    estimated_loss: Mapped[Decimal] = mapped_column(Numeric(24, 12), nullable=False)
+    estimated_notional: Mapped[Decimal] = mapped_column(Numeric(24, 12), nullable=False)
+    estimated_margin: Mapped[Decimal] = mapped_column(Numeric(24, 12), nullable=False)
+    risk_policy_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
+    client_extension_id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    broker_order_id: Mapped[str | None] = mapped_column(String(64))
+    broker_trade_id: Mapped[str | None] = mapped_column(String(64))
+    broker_request_id: Mapped[str | None] = mapped_column(String(64))
+    last_transaction_id: Mapped[str | None] = mapped_column(String(64))
+    request_json: Mapped[str] = mapped_column(Text, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PracticeBrokerTransaction(Base):
+    __tablename__ = "practice_broker_transactions"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_transaction_mode"),
+        UniqueConstraint(
+            "account_hash", "transaction_id", name="uq_practice_transaction_account_id"
+        ),
+        Index("ix_practice_transactions_intent", "intent_id", "received_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    transaction_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    order_id: Mapped[str | None] = mapped_column(String(64))
+    intent_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("practice_order_intents.id", ondelete="RESTRICT"),
+    )
+    broker_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    event_json: Mapped[str] = mapped_column(Text, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PracticeTradeProjection(Base):
+    __tablename__ = "practice_trade_projections"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_trade_mode"),
+        CheckConstraint(
+            "state IN ('open', 'closed', 'reduced')",
+            name="ck_practice_trade_state",
+        ),
+        UniqueConstraint("account_hash", "broker_trade_id", name="uq_practice_trade_account_id"),
+        Index("ix_practice_trade_account_state", "account_hash", "state"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    broker_trade_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    stop_loss_order_id: Mapped[str | None] = mapped_column(String(64))
+    intent_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("practice_order_intents.id", ondelete="RESTRICT"),
+    )
+    instrument: Mapped[str] = mapped_column(String(16), nullable=False)
+    signed_units: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(24, 12), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PracticeReconciliationRecord(Base):
+    __tablename__ = "practice_reconciliation_records"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_reconciliation_mode"),
+        CheckConstraint(
+            "status IN ('clean', 'drift', 'failed')",
+            name="ck_practice_reconciliation_status",
+        ),
+        Index("ix_practice_reconciliation_account_time", "account_hash", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    last_transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    discrepancy_codes_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_created_at", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    actor: Mapped[str] = mapped_column(String(24), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    context_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

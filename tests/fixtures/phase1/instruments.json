@@ -1,0 +1,36 @@
+{
+  "instruments": [
+    {
+      "name": "EUR_USD",
+      "type": "CURRENCY",
+      "displayName": "EUR/USD",
+      "pipLocation": -4,
+      "displayPrecision": 5,
+      "tradeUnitsPrecision": 0,
+      "minimumTradeSize": "1",
+      "marginRate": "0.05",
+      "maximumOrderUnits": "1000000",
+      "maximumPositionSize": "0"
+    },
+    {
+      "name": "AUD_USD",
+      "type": "CURRENCY",
+      "displayName": "AUD/USD",
+      "pipLocation": -4,
+      "displayPrecision": 5,
+      "tradeUnitsPrecision": 0,
+      "minimumTradeSize": "1",
+      "marginRate": "0.05"
+    },
+    {
+      "name": "USD_JPY",
+      "type": "CURRENCY",
+      "displayName": "USD/JPY",
+      "pipLocation": -2,
+      "displayPrecision": 3,
+      "tradeUnitsPrecision": 0,
+      "minimumTradeSize": "1",
+      "marginRate": "0.05"
+    }
+  ]
+}

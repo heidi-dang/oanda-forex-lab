@@ -1,0 +1,10 @@
+{
+  "account": {
+    "id": "111-222-3333333-444",
+    "currency": "AUD",
+    "balance": "10000.00",
+    "NAV": "10000.00",
+    "marginAvailable": "10000.00"
+  },
+  "lastTransactionID": "9001"
+}

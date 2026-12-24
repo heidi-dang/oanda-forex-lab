@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "OANDA Forex Lab"
+description = "A mobile-first forex research application for historical analysis, offline paper simulation, and OANDA Practice-only experiments, with no real-money trading."
+version = "1.0.0"
+id = "artifacts/oanda-forex-lab"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20044
+
+[services.development]
+run = "pnpm --filter @workspace/oanda-forex-lab run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/oanda-forex-lab", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/oanda-forex-lab/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20044"
+BASE_PATH = "/"
