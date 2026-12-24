@@ -242,9 +242,8 @@ class RiskEngine:
         if context.signal.bar_end_utc > context.now:
             reasons.append(RiskReason.CLOCK_SKEW)
         elif (
-            (context.now - context.signal.bar_end_utc).total_seconds()
-            > self.policy.max_signal_age_seconds
-        ):
+            context.now - context.signal.bar_end_utc
+        ).total_seconds() > self.policy.max_signal_age_seconds:
             reasons.append(RiskReason.STALE_SIGNAL)
         if context.quote_time is None:
             reasons.append(RiskReason.STALE_QUOTE)
