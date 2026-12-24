@@ -221,7 +221,12 @@ class PracticeExecutionService:
                 actor=(
                     "owner"
                     if event_type
-                    in {"practice.armed", "practice.paused", "practice.emergency_stop"}
+                    in {
+                        "practice.armed",
+                        "practice.paused",
+                        "practice.emergency_stop",
+                        "practice.fault_reset",
+                    }
                     else "engine"
                 ),
                 event_type=event_type,
@@ -255,33 +260,50 @@ class PracticeExecutionService:
             return existing
         return control
 
+    def _lock_control(self, session: Session) -> PracticeRuntimeControl:
+        """Serialize durable owner-control transitions on the database row."""
+        self.ensure_control(session)
+        control = session.scalar(
+            select(PracticeRuntimeControl)
+            .where(PracticeRuntimeControl.id == "practice")
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if control is None:
+            raise PracticeOrderError("Practice runtime control is unavailable")
+        return control
+
     def read_control(self, session: Session) -> PracticeRuntimeControl | None:
         return session.get(PracticeRuntimeControl, "practice")
 
     def startup_pause(self, session: Session) -> int:
         """Every process start invalidates any previous arm and recovers before dispatch."""
-        control = self.ensure_control(session)
-        control.state = "paused"
+        control = self._lock_control(session)
+        # A process restart must never clear an emergency/unknown-order fault.
+        if control.state != "fault":
+            control.state = "paused"
+            control.latch_reason = "process_restart"
         control.generation += 1
         control.reconciliation_healthy = False
-        control.latch_reason = "process_restart"
         control.updated_at = self.clock()
         self._audit(session, "practice.startup_paused", {"generation": control.generation})
         session.commit()
         return self.recover_incomplete_intents(session)
 
     def pause(self, session: Session) -> PracticeRuntimeControl:
-        control = self.ensure_control(session)
-        control.state = "paused"
+        control = self._lock_control(session)
+        if control.state != "fault":
+            control.state = "paused"
+            control.latch_reason = "owner_paused"
         control.generation += 1
-        control.latch_reason = "owner_paused"
+        control.reconciliation_healthy = False
         control.updated_at = self.clock()
         self._audit(session, "practice.paused", {"generation": control.generation})
         session.commit()
         return control
 
     def emergency_stop(self, session: Session) -> PracticeRuntimeControl:
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         control.state = "fault"
         control.generation += 1
         control.latch_reason = "owner_emergency_stop"
@@ -295,12 +317,13 @@ class PracticeExecutionService:
         self._require_submission_configuration(session)
         if confirmation != "ARM PRACTICE":
             raise PracticeOrderError("Explicit Practice arm confirmation is required")
-        control = self.ensure_control(session)
-        if control.state == "armed":
-            return control
+        control = self._lock_control(session)
+        if control.state == "fault":
+            raise PracticeOrderError("Fault latch requires explicit authenticated reset")
         now = self.clock()
         if (
             control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
             or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
             or not control.reconciliation_healthy
         ):
@@ -315,11 +338,46 @@ class PracticeExecutionService:
         )
         if unresolved:
             raise PracticeOrderError("Unresolved Practice orders prevent arming")
+        if control.state == "armed":
+            return control
         control.state = "armed"
         control.generation += 1
         control.latch_reason = None
         control.updated_at = now
         self._audit(session, "practice.armed", {"generation": control.generation})
+        session.commit()
+        return control
+
+    def reset_fault(self, session: Session, *, confirmation: str) -> PracticeRuntimeControl:
+        """Explicitly clear a fault only after independent clean reconciliation."""
+        if confirmation != "RESET PRACTICE FAULT":
+            raise PracticeOrderError("Explicit fault reset confirmation is required")
+        control = self._lock_control(session)
+        if control.state != "fault":
+            raise PracticeOrderError("Only a faulted Practice engine may be reset")
+        now = self.clock()
+        if (
+            control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
+            or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
+            or not control.reconciliation_healthy
+        ):
+            raise PracticeOrderError("A fresh clean Practice reconciliation is required")
+        unresolved = session.scalar(
+            select(func.count())
+            .select_from(PracticeOrderIntent)
+            .where(
+                PracticeOrderIntent.account_hash == self._account_hash(),
+                PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled", "working")),
+            )
+        )
+        if unresolved:
+            raise PracticeOrderError("Unresolved Practice orders prevent fault reset")
+        control.state = "paused"
+        control.generation += 1
+        control.latch_reason = "owner_fault_reset"
+        control.updated_at = now
+        self._audit(session, "practice.fault_reset", {"generation": control.generation})
         session.commit()
         return control
 
@@ -349,6 +407,7 @@ class PracticeExecutionService:
             control.state != "armed"
             or not control.reconciliation_healthy
             or control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
             or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
         ):
             return self._persist_blocked(
@@ -387,12 +446,15 @@ class PracticeExecutionService:
             )
             if raced is not None:
                 return raced
-            current_control = session.get(PracticeRuntimeControl, "practice")
+            current_control = session.get(
+                PracticeRuntimeControl, "practice", populate_existing=True
+            )
             if (
                 current_control is None
                 or current_control.state != "armed"
                 or not current_control.reconciliation_healthy
                 or current_control.last_reconciled_at is None
+                or _as_utc(current_control.last_reconciled_at) > self.clock()
                 or self.clock() - _as_utc(current_control.last_reconciled_at)
                 > RECONCILIATION_MAX_AGE
             ):
@@ -599,13 +661,14 @@ class PracticeExecutionService:
             if raced is not None:
                 return raced
             raise
-        current_control = session.get(PracticeRuntimeControl, "practice")
+        current_control = session.get(PracticeRuntimeControl, "practice", populate_existing=True)
         if (
             current_control is None
             or current_control.state != "armed"
             or current_control.generation != control_generation
             or not current_control.reconciliation_healthy
             or current_control.last_reconciled_at is None
+            or _as_utc(current_control.last_reconciled_at) > self.clock()
             or self.clock() - _as_utc(current_control.last_reconciled_at) > RECONCILIATION_MAX_AGE
         ):
             _set_intent_state(intent, IntentState.BLOCKED)
@@ -628,10 +691,11 @@ class PracticeExecutionService:
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = f"BROKER_REJECTED_{exc.status_code}"
             intent.updated_at = self.clock()
-            current_control.state = "paused"
+            if current_control.state != "fault":
+                current_control.state = "paused"
+                current_control.latch_reason = "reconciliation_required"
             current_control.generation += 1
             current_control.reconciliation_healthy = False
-            current_control.latch_reason = "reconciliation_required"
             current_control.updated_at = self.clock()
             self._audit(
                 session,
@@ -651,7 +715,7 @@ class PracticeExecutionService:
         self._require_read_configuration()
         if self.read_client is None:
             raise PracticeOrderError("Practice read-only client is unavailable")
-        control = self.ensure_control(session)
+        control = self._lock_control(session)
         account_hash = self._account_hash()
         if control.last_transaction_id is None:
             initial_state = self.read_client.get_account_state()
@@ -997,6 +1061,13 @@ class PracticeExecutionService:
                 seen_protective_orders.add(order.order_id)
                 if order.order_type != "STOP_LOSS":
                     issues.append("PROTECTIVE_ORDER_TYPE_MISMATCH")
+                owners = [
+                    trade
+                    for trade in state.trades
+                    if trade.state == "OPEN" and trade.stop_loss_order_id == order.order_id
+                ]
+                if len(owners) != 1 or order.trade_id != owners[0].trade_id:
+                    issues.append("PROTECTIVE_STOP_TRADE_MISMATCH")
                 continue
             remote_entry_orders.add(order.order_id)
             if order.client_extensions is None or order.client_extensions.id is None:
@@ -1101,6 +1172,23 @@ class PracticeExecutionService:
         }
         if local_by_instrument != positions_by_instrument:
             issues.append("POSITION_NET_EXPOSURE_MISMATCH")
+        # Net exposure alone cannot detect offsetting long and short trades.
+        local_gross: dict[str, tuple[Decimal, Decimal]] = {}
+        for trade in tracked_trades:
+            long, short = local_gross.get(trade.instrument, (Decimal("0"), Decimal("0")))
+            local_gross[trade.instrument] = (
+                long + max(trade.signed_units, Decimal("0")),
+                short + min(trade.signed_units, Decimal("0")),
+            )
+        remote_gross = {
+            position.instrument: (position.long.units, position.short.units)
+            for position in state.positions
+            if position.long.units != 0 or position.short.units != 0
+        }
+        if local_gross != remote_gross:
+            issues.append("POSITION_GROSS_EXPOSURE_MISMATCH")
+        if len({position.instrument for position in state.positions}) != len(state.positions):
+            issues.append("DUPLICATE_POSITION_INSTRUMENT")
         return issues
 
     def _apply_order_response(
@@ -1123,6 +1211,11 @@ class PracticeExecutionService:
         for transaction in transactions:
             self._record_transaction(session, intent.account_hash, transaction)
         intent.last_transaction_id = response.last_transaction_id
+        if response.order_fill_transaction is not None:
+            fill = response.order_fill_transaction
+            if fill.units != intent.signed_units or fill.instrument != intent.instrument:
+                self._mark_unknown(session, intent, control)
+                return
         if response.order_reject_transaction or response.order_reissue_reject_transaction:
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = "BROKER_ORDER_REJECTED"
@@ -1295,6 +1388,14 @@ class PracticeExecutionService:
             raise PracticeOrderError("Practice read configuration is unavailable")
 
     def _require_submission_configuration(self, session: Session) -> None:
+        # Until authoritative risk snapshots and external-send concurrency
+        # acceptance tests exist, real Practice transport must fail closed.
+        if not (
+            self.allow_sqlite_for_tests
+            and session.get_bind().dialect.name == "sqlite"
+            and self.settings.app_env == "test"
+        ):
+            raise PracticeOrderError("Practice submission disabled pending safety acceptance")
         if self.settings.execution_mode != "practice":
             raise PracticeOrderError("Practice orders require Practice mode")
         if not self.settings.broker_order_submission_enabled:

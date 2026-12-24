@@ -180,8 +180,17 @@ def run_backtest(
         embargo_bars=request.embargo_bars,
         minimum_evaluation_bars=request.minimum_evaluation_bars,
     )
+    # Evaluate walk-forward windows exclusively on the development prefix.
+    # A sealed holdout must never influence any visible result, export, or trial.
+    # Prefix indices remain aligned to the original batch's chronological indices.
+    development_batch = CandleBatch.build(
+        instrument=batch.instrument,
+        granularity=batch.granularity,
+        source=batch.source,
+        candles=batch.candles[: splits.holdout.start_index],
+    )
     walk_forward_windows = build_walk_forward_windows(
-        batch,
+        development_batch,
         initial_training_fraction=request.train_fraction,
         window_count=request.walk_forward_windows,
         embargo_bars=request.embargo_bars,
@@ -415,6 +424,11 @@ def _validate_inputs(
         raise ValueError("Backtests require a nonempty immutable candle batch")
     if len(batch.candles) > request.maximum_candles:
         raise ValueError("Dataset exceeds the configured maximum candle count")
+    if any(
+        not candle.complete or candle.bid is None or candle.ask is None or candle.mid is None
+        for candle in batch.candles
+    ):
+        raise ValueError("Backtests require complete MBA candles; quarantine partial observations")
     if instrument_spec.name != batch.instrument:
         raise ValueError("Instrument metadata does not match the candle batch")
     if costs.quote_to_account_rate is None:

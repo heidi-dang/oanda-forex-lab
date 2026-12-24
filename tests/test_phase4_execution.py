@@ -751,6 +751,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             orders=(
                 {
                     "id": "stop-delta-4",
+                    "tradeID": "trade-gamma-3",
                     "state": "PENDING",
                     "type": "STOP_LOSS",
                     "instrument": "EUR_USD",

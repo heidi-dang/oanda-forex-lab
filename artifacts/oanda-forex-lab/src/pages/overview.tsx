@@ -1,14 +1,56 @@
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { getHealthCheckQueryKey, getReadinessCheckQueryKey, useHealthCheck, useReadinessCheck } from '@workspace/api-client-react';
-import { ArrowRight, Wallet } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'wouter';
 import { WorkspaceShell } from '@/components/workspace-shell';
-import { FactList, LoadingBlock, PageHeading, QueryNotice, StatusPill, UnavailablePanel } from '@/components/workspace-ui';
+import { FactList, LoadingBlock, PageHeading, QueryNotice, StatusPill } from '@/components/workspace-ui';
 import { useWorkspaceStatus } from '@/hooks/use-workspace';
 import { engineTone, formatTimestamp, humanizeCode } from '@/lib/engine-format';
 
 function Signal({ title, children }: { title: string; children: ReactNode }) {
   return <article className="signal-card"><h3>{title}</h3>{children}</article>;
+}
+
+type AccountSummary = {
+  available: boolean;
+  currency?: string;
+  balance?: string;
+  nav?: string;
+  marginAvailable?: string;
+  observedAt?: string;
+};
+
+function AccountPanel() {
+  const query = useQuery({
+    queryKey: ['engine-account-summary'],
+    queryFn: async ({ signal }): Promise<AccountSummary> => {
+      const response = await fetch('/api/v1/engine/account-summary', {
+        credentials: 'same-origin', cache: 'no-store', signal,
+      });
+      if (!response.ok) throw new Error('Account summary unavailable');
+      return response.json();
+    },
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const account = query.isError ? undefined : query.data;
+  return (
+    <section className="plain-panel" data-testid="account-summary">
+      <h2>Account summary</h2>
+      {query.isLoading ? <LoadingBlock lines={3} /> : query.isError ? (
+        <QueryNotice title="Account unavailable" detail="Current account values could not be verified." onRetry={() => void query.refetch()} testId="account-summary-error" />
+      ) : account?.available ? (
+        <FactList facts={[
+          { label: 'Balance', value: `${account.balance} ${account.currency}`, testId: 'account-balance' },
+          { label: 'Net asset value', value: `${account.nav} ${account.currency}`, testId: 'account-nav' },
+          { label: 'Available margin', value: `${account.marginAvailable} ${account.currency}`, testId: 'account-margin' },
+          { label: 'Observed at', value: account.observedAt ? formatTimestamp(account.observedAt) : 'Unknown', testId: 'account-observed' },
+        ]} />
+      ) : <p>No broker account summary is available in the current mode.</p>}
+      <button type="button" className="inline-retry" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh account summary</button>
+    </section>
+  );
 }
 
 function OverviewContent() {
@@ -45,9 +87,7 @@ function OverviewContent() {
         <Link href="/controls" className="banner-link" data-testid="link-overview-controls">Open controls <ArrowRight size={16} aria-hidden="true" /></Link>
       </section>
 
-      <UnavailablePanel icon={<Wallet size={20} />} title="Account summary" testId="account-summary">
-        This workspace does not receive balance, margin or position data yet. Check those directly in your OANDA Practice account.
-      </UnavailablePanel>
+      <AccountPanel />
 
       <div className="section-heading"><h2>Service</h2></div>
       <section className="signal-grid" aria-label="Service status">

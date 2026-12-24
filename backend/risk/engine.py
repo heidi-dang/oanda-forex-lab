@@ -23,6 +23,7 @@ class RiskReason(StrEnum):
     PAUSED = "PAUSED"
     MODE_DENIED = "MODE_DENIED"
     STALE_QUOTE = "STALE_QUOTE"
+    STALE_SIGNAL = "STALE_SIGNAL"
     STREAM_LOST = "STREAM_LOST"
     UNKNOWN_ORDER = "UNKNOWN_ORDER"
     ACCOUNT_MISMATCH = "ACCOUNT_MISMATCH"
@@ -65,6 +66,7 @@ class RiskPolicy(BaseModel):
     max_positions: int = Field(default=1, ge=1, le=1)
     max_attempts_per_utc_day: int = Field(default=5, ge=1, le=5)
     max_quote_age_seconds: int = Field(default=10, ge=1, le=10)
+    max_signal_age_seconds: int = Field(default=3600, ge=1, le=3600)
     pause_after_consecutive_losses: int = Field(default=3, ge=1, le=3)
     max_spread_by_instrument: tuple[tuple[InstrumentName, Decimal], ...] = ()
 
@@ -237,6 +239,12 @@ class RiskEngine:
             reasons.append(RiskReason.NO_STOP)
         elif context.signal.side == "LONG" and context.signal.stop_distance >= context.price:
             reasons.append(RiskReason.INVALID_SIZE)
+        if context.signal.bar_end_utc > context.now:
+            reasons.append(RiskReason.CLOCK_SKEW)
+        elif (
+            context.now - context.signal.bar_end_utc
+        ).total_seconds() > self.policy.max_signal_age_seconds:
+            reasons.append(RiskReason.STALE_SIGNAL)
         if context.quote_time is None:
             reasons.append(RiskReason.STALE_QUOTE)
         elif context.now < context.quote_time:
@@ -293,8 +301,11 @@ class RiskEngine:
         trade_cap = context.nav * self.policy.max_trade_risk_fraction
         aggregate_cap = context.nav * self.policy.max_aggregate_risk_fraction
         remaining_aggregate = aggregate_cap - context.open_and_reserved_stop_risk
-        remaining_daily = daily_cap - daily_loss
-        remaining_drawdown = drawdown_cap - drawdown
+        # Reserve risk for existing open/unknown orders before admitting a new
+        # position. Counting it only against the aggregate cap can breach the
+        # daily or high-water budget after both positions stop out.
+        remaining_daily = daily_cap - daily_loss - context.open_and_reserved_stop_risk
+        remaining_drawdown = drawdown_cap - drawdown - context.open_and_reserved_stop_risk
         allowed_loss = min(
             trade_cap,
             remaining_aggregate,
