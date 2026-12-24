@@ -287,10 +287,9 @@ def run_simulation(
             if previous_complete is not None:
                 daily_anchor_nav = _mark_nav(cash, position, previous_complete, costs)
             current_utc_day = candle.time.date()
+        # An adverse gap can make NAV negative *before* the protective stop is
+        # processed. Never discard that bar or its loss before settlement.
         current_nav = _mark_nav(cash, position, candle, costs)
-        if current_nav <= ZERO:
-            rejections.append(_rejection(bar_end, strategy, ("INVALID_SIZE",)))
-            break
 
         if pending_entry is not None:
             pending = pending_entry
@@ -453,9 +452,6 @@ def run_simulation(
                 pending_exit = True
 
         current_nav = _mark_nav(cash, position, candle, costs)
-        if current_nav <= ZERO:
-            rejections.append(_rejection(bar_end, strategy, ("INVALID_SIZE",)))
-            break
         high_water_nav = max(high_water_nav, current_nav)
         last_complete = candle
         unrealized = current_nav - cash
@@ -477,6 +473,12 @@ def run_simulation(
                 signed_units=position.signed_units if position is not None else ZERO,
             )
         )
+
+        # Record the insolvent state and stop admitting exposure. The final
+        # balance/NAV is derived from the loss-making bar, not the preceding one.
+        if current_nav <= ZERO:
+            rejections.append(_rejection(bar_end, strategy, ("INSOLVENCY",)))
+            break
 
         if closed_this_bar or entry_blocked_this_bar or pending_entry is not None:
             previous_complete = candle
@@ -824,6 +826,8 @@ def _close_position(
         -costs.slippage_price if position.signed_units > ZERO else costs.slippage_price
     )
     exit_price = raw_price + signed_slippage
+    if not exit_price.is_finite() or exit_price <= ZERO:
+        raise ValueError("A simulated fill must have a positive finite executable price")
     exit_fee = abs(position.signed_units) * costs.commission_per_unit
     slippage_cost = abs(position.signed_units) * costs.slippage_price * conversion
     spread_cost = (
