@@ -1371,7 +1371,7 @@ class PracticeExecutionService:
             and session.get_bind().dialect.name == "sqlite"
             and self.settings.app_env == "test"
         ):
-            raise PracticeOrderError("Practice submission blocked pending safety acceptance")
+            raise PracticeOrderError("Practice submission disabled pending safety acceptance")
         if self.settings.execution_mode != "practice":
             raise PracticeOrderError("Practice orders require Practice mode")
         if not self.settings.broker_order_submission_enabled:
