@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from backend.brokers import oanda_read_only
 from backend.brokers.oanda_read_only import (
     MAX_CANDLE_COUNT,
+    MAX_CANDLE_HISTORY,
     AccountReference,
     PracticeAPIError,
     PracticeReadOnlyClient,
@@ -23,8 +25,8 @@ from backend.core.config import Settings
 from backend.market_data.ingest import MarketDataError, parse_candle_batch, persist_candle_batch
 from backend.storage.models import (
     Base,
+    DatasetCandleRecord,
     DatasetManifestRecord,
-    MarketCandleRecord,
 )
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "phase1"
@@ -41,6 +43,7 @@ def make_client(
     *,
     account_id: str = FAKE_ACCOUNT_ID,
     sleeper: Callable[[float], None] = lambda _: None,
+    candle_page_size: int = MAX_CANDLE_COUNT,
 ) -> PracticeReadOnlyClient:
     settings = Settings(
         _env_file=None,
@@ -54,6 +57,7 @@ def make_client(
         sleeper=sleeper,
         monotonic=lambda: 100.0,
         random_value=lambda: 0.0,
+        candle_page_size=candle_page_size,
     )
 
 
@@ -192,7 +196,7 @@ def test_client_respects_five_requests_per_second() -> None:
     assert sleeps == [pytest.approx(1 / 5)]
 
 
-@pytest.mark.parametrize("count", [0, -1, MAX_CANDLE_COUNT + 1])
+@pytest.mark.parametrize("count", [0, -1, MAX_CANDLE_HISTORY + 1])
 def test_candle_count_is_bounded_before_any_request(count: int) -> None:
     requests: list[httpx.Request] = []
 
@@ -204,6 +208,80 @@ def test_candle_count_is_bounded_before_any_request(count: int) -> None:
         client.fetch_candles("EUR_USD", "M15", count=count)
 
     assert requests == []
+
+
+def test_candle_history_paginates_with_exclusive_cursor_and_fixed_page_limit() -> None:
+    requests: list[httpx.Request] = []
+    source = load_fixture("candles.json")
+    third = dict(source["candles"][0])
+    third["time"] = "2026-01-05T00:30:00.000000000Z"
+    third["complete"] = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        payload = load_fixture("candles.json")
+        if "from" in request.url.params:
+            payload["candles"] = [third]
+        return httpx.Response(200, json=payload)
+
+    with make_client(handler, candle_page_size=2) as client:
+        batch = client.fetch_candles("EUR_USD", "M15", count=3)
+
+    assert len(requests) == 2
+    assert requests[0].url.params["count"] == "2"
+    assert requests[1].url.params["count"] == "1"
+    assert requests[1].url.params["from"] == "2026-01-05T00:15:00Z"
+    assert requests[1].url.params["includeFirst"] == "false"
+    assert [candle.time.isoformat() for candle in batch.candles] == [
+        "2026-01-05T00:00:00+00:00",
+        "2026-01-05T00:15:00+00:00",
+        "2026-01-05T00:30:00+00:00",
+    ]
+
+
+def test_candle_history_rejects_a_nonadvancing_page() -> None:
+    requests = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        payload = load_fixture("candles.json")
+        payload["candles"] = payload["candles"][:1]
+        return httpx.Response(200, json=payload)
+
+    with (
+        make_client(handler, candle_page_size=1) as client,
+        pytest.raises(PracticeAPIError, match="did not advance"),
+    ):
+        client.fetch_candles("EUR_USD", "M15", count=2)
+
+    assert requests == 2
+
+
+def test_candle_history_stops_at_the_fixed_page_budget() -> None:
+    request_count = 0
+    start = datetime(2026, 1, 5, tzinfo=UTC)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        payload = load_fixture("candles.json")
+        candle = dict(payload["candles"][0])
+        candle["time"] = (
+            (start + timedelta(minutes=15 * request_count))
+            .isoformat(timespec="seconds")
+            .replace("+00:00", "Z")
+        )
+        payload["candles"] = [candle]
+        request_count += 1
+        return httpx.Response(200, json=payload)
+
+    with (
+        make_client(handler, candle_page_size=1) as client,
+        pytest.raises(PracticeAPIError, match="page limit"),
+    ):
+        client.fetch_candles("EUR_USD", "M15", count=21)
+
+    assert request_count == 20
 
 
 def test_unsupported_instrument_and_granularity_fail_before_any_request() -> None:
@@ -242,6 +320,8 @@ def test_candle_parser_normalizes_utc_and_builds_stable_content_hash() -> None:
     assert batch.candles[0].complete is True
     assert batch.candles[1].complete is False
     assert batch.alignment_timezone == "UTC"
+    assert batch.price_components == "MBA"
+    assert batch.calendar_version
 
 
 def test_candle_parser_rejects_wrong_series_duplicate_times_and_invalid_ohlc() -> None:
@@ -274,6 +354,16 @@ def test_candle_parser_rejects_wrong_series_duplicate_times_and_invalid_ohlc() -
             source="synthetic_fixture",
         )
 
+    unaligned = load_fixture("candles.json")
+    unaligned["candles"][0]["time"] = "2026-01-05T00:01:00Z"
+    with pytest.raises(MarketDataError, match="invalid data"):
+        parse_candle_batch(
+            unaligned,
+            instrument="EUR_USD",
+            granularity="M15",
+            source="synthetic_fixture",
+        )
+
 
 def test_ingest_persists_decimal_bars_and_deduplicated_manifest() -> None:
     engine = create_engine("sqlite://")
@@ -287,7 +377,7 @@ def test_ingest_persists_decimal_bars_and_deduplicated_manifest() -> None:
     with Session(engine) as session:
         assert persist_candle_batch(session, batch) == 2
         assert persist_candle_batch(session, batch) == 2
-        candles = session.scalars(select(MarketCandleRecord)).all()
+        candles = session.scalars(select(DatasetCandleRecord)).all()
         manifests = session.scalars(select(DatasetManifestRecord)).all()
 
     assert len(candles) == 2
@@ -296,3 +386,71 @@ def test_ingest_persists_decimal_bars_and_deduplicated_manifest() -> None:
     assert candles[1].complete is False
     assert manifests[0].source == "synthetic_fixture"
     assert manifests[0].dataset_hash == batch.dataset_hash
+    assert manifests[0].quality_status == "partial"
+    quality_flags = json.loads(manifests[0].quality_flags_json)
+    assert quality_flags["incomplete_candle_count"] == 1
+    assert quality_flags["unplanned_gap_count"] == 0
+    assert json.loads(manifests[0].calendar_definition_json)["version"] == batch.calendar_version
+
+
+def test_partial_components_are_labeled_and_mixed_components_are_rejected() -> None:
+    payload = load_fixture("candles.json")
+    for candle in payload["candles"]:
+        candle["bid"] = None
+    partial = parse_candle_batch(
+        payload,
+        instrument="EUR_USD",
+        granularity="M15",
+        source="synthetic_fixture",
+    )
+    assert partial.price_components == "MA"
+
+    mixed_payload = load_fixture("candles.json")
+    mixed_payload["candles"][0]["bid"] = None
+    with pytest.raises(MarketDataError, match="invalid data"):
+        parse_candle_batch(
+            mixed_payload,
+            instrument="EUR_USD",
+            granularity="M15",
+            source="synthetic_fixture",
+        )
+
+
+def test_corrected_candle_creates_a_new_immutable_dataset_version() -> None:
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    payload = load_fixture("candles.json")
+    original = parse_candle_batch(
+        payload,
+        instrument="EUR_USD",
+        granularity="M15",
+        source="synthetic_fixture",
+    )
+    corrected_payload = load_fixture("candles.json")
+    corrected_payload["candles"][0]["mid"]["c"] = "1.10025"
+    corrected = parse_candle_batch(
+        corrected_payload,
+        instrument="EUR_USD",
+        granularity="M15",
+        source="synthetic_fixture",
+    )
+
+    with Session(engine) as session:
+        persist_candle_batch(session, original)
+        persist_candle_batch(session, corrected)
+        persist_candle_batch(session, original)
+        rows = session.scalars(select(DatasetCandleRecord)).all()
+        manifests = session.scalars(select(DatasetManifestRecord)).all()
+
+    assert original.dataset_hash != corrected.dataset_hash
+    assert len(rows) == 4
+    assert {row.dataset_hash for row in rows} == {
+        original.dataset_hash,
+        corrected.dataset_hash,
+    }
+    original_first = min(
+        (row for row in rows if row.dataset_hash == original.dataset_hash),
+        key=lambda row: row.candle_time,
+    )
+    assert original_first.mid_close == Decimal("1.10060")
+    assert len(manifests) == 2

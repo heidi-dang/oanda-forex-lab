@@ -20,7 +20,6 @@ from backend.risk.engine import RiskPolicy
 from backend.simulation.engine import SimulationCosts
 
 START = datetime(2026, 1, 5, tzinfo=UTC)
-TEST_CODE_REVISION = "a" * 40
 
 
 def make_batch(count: int = 120) -> CandleBatch:
@@ -100,7 +99,6 @@ def make_request(**updates: object) -> BacktestRequest:
         ),
         "gap_stress_price_buffer": Decimal("0.00050"),
         "minimum_evaluation_bars": 10,
-        "code_revision": TEST_CODE_REVISION,
     }
     values.update(updates)
     return BacktestRequest(**values)
@@ -224,24 +222,112 @@ def test_backtest_report_is_deterministic_and_holdout_is_sealed_by_default() -> 
     }
 
 
-def test_backtest_explicit_holdout_inspection_and_exports_are_labeled() -> None:
+def test_holdout_suffix_changes_do_not_change_visible_results_or_exports() -> None:
+    original = make_batch(300)
+    cutoff = build_chronological_splits(original).holdout.start_index
+    shift = Decimal("0.25")
+
+    def shift_component(component: CandlePrice | None) -> CandlePrice | None:
+        if component is None:
+            return None
+        return component.model_copy(
+            update={
+                "open": component.open + shift,
+                "high": component.high + shift,
+                "low": component.low + shift,
+                "close": component.close + shift,
+            }
+        )
+
+    altered_suffix = tuple(
+        candle.model_copy(
+            update={
+                "bid": shift_component(candle.bid),
+                "ask": shift_component(candle.ask),
+                "mid": shift_component(candle.mid),
+            }
+        )
+        for candle in original.candles[cutoff:]
+    )
+    altered = CandleBatch.build(
+        instrument=original.instrument,
+        granularity=original.granularity,
+        source=original.source,
+        candles=original.candles[:cutoff] + altered_suffix,
+        calendar=original.market_calendar,
+    )
+
+    first = run_backtest(original, CycleStrategy(), make_spec(), make_costs(), make_request())
+    second = run_backtest(altered, CycleStrategy(), make_spec(), make_costs(), make_request())
+    first_exports = export_backtest_report(first)
+    second_exports = export_backtest_report(second)
+
+    def exclude_sealed_metadata(value):
+        if isinstance(value, dict):
+            return {
+                key: exclude_sealed_metadata(item)
+                for key, item in value.items()
+                if key not in {"dataset_hash", "sealed_data_hash"}
+            }
+        if isinstance(value, list):
+            return [exclude_sealed_metadata(item) for item in value]
+        return value
+
+    def visible_signature(report):
+        return (
+            tuple(
+                (
+                    split.window.model_dump(mode="json"),
+                    tuple(
+                        exclude_sealed_metadata(case.model_dump(mode="json"))
+                        for case in split.cases
+                    ),
+                )
+                for split in report.split_reports
+                if split.visible
+            ),
+            exclude_sealed_metadata(
+                [window.model_dump(mode="json") for window in report.walk_forward_reports]
+            ),
+            exclude_sealed_metadata(
+                [item.model_dump(mode="json") for item in report.out_of_sample_comparisons]
+            ),
+        )
+
+    assert original.dataset_hash != altered.dataset_hash
+    assert first.split_reports[-1].sealed_data_hash != second.split_reports[-1].sealed_data_hash
+    assert visible_signature(first) == visible_signature(second)
+    assert first_exports.metrics_csv == second_exports.metrics_csv
+    assert first_exports.trades_csv == second_exports.trades_csv
+    assert first_exports.equity_curve_csv == second_exports.equity_curve_csv
+    assert first_exports.rejections_csv == second_exports.rejections_csv
+
+
+def test_backtest_payload_cannot_request_holdout_inspection() -> None:
+    for field, value in (
+        ("inspect_holdout", True),
+        ("known_trial_count", 100000),
+        ("code_revision", "a" * 40),
+    ):
+        with pytest.raises(ValidationError):
+            make_request(**{field: value})
+
     report = run_backtest(
         make_batch(),
         CycleStrategy(),
         make_spec(),
         make_costs(),
-        make_request(inspect_holdout=True),
+        make_request(),
     )
     exported = export_backtest_report(report)
 
-    assert report.holdout_disclosure == "inspected"
-    assert report.split_reports[-1].visible is True
-    assert report.manifest.holdout_inspected is True
-    assert (
-        next(
-            item for item in report.out_of_sample_comparisons if item.scenario_name == "base"
-        ).holdout_net_return_fraction
-        is not None
+    assert report.holdout_disclosure == "sealed"
+    assert report.split_reports[-1].visible is False
+    assert report.split_reports[-1].cases == ()
+    assert report.manifest.holdout_inspected is False
+    assert report.manifest.known_trial_count is None
+    assert all(
+        item.holdout_net_return_fraction is None for item in report.out_of_sample_comparisons
     )
     assert report.manifest.dataset_source == "synthetic_fixture"
     assert report.manifest.limitations

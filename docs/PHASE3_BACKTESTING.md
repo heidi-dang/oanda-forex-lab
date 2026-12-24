@@ -1,7 +1,8 @@
 # Phase 3 — Historical backtesting and reports
 
-Phase 3 is an offline research library. It does not add an API route, job worker,
-paper executor, Practice mutation, or broker-order path.
+Phase 3 remains an offline research library. S1 adds a persisted provenance
+service around registered runs, but no API route, job worker, paper executor,
+Practice mutation, or broker-order path.
 
 ## Inputs and reproducibility
 
@@ -16,11 +17,13 @@ precision.
 The report records the dataset SHA-256 and source, instrument metadata and
 revision, frozen strategy identity/version/parameter hash, fixed risk policy and
 hash, all base cost inputs, cost and execution-stress definitions, chronological
-and walk-forward bounds, caller-supplied code revision, source implementation
-hash, dependency-lock hash, deterministic bootstrap seed, and known trial count.
+and walk-forward bounds, trusted build revision when available, source
+implementation hash, dependency-lock hash, deterministic bootstrap seed, and
+the persisted trial count for registered runs.
 Its report ID is stable for identical inputs and implementation files. The
-implementation hash includes the simulator, risk, strategy, data-contract,
-accounting, split, metric, and export code.
+implementation hash includes the experiment lifecycle, runner service,
+simulator, risk, strategy, market calendar, data contracts, accounting, split,
+metric, and export code.
 
 The report also records the strategy's requested history lookback and the
 configured maximum history. EMA baselines reseed from an SMA at the beginning
@@ -42,12 +45,21 @@ split's ending timestamp is exclusive. Walk-forward reports use expanding
 prior history and non-overlapping evaluation windows; only the base cost
 scenario is repeated for those windows.
 
-The final holdout is sealed by default: the report includes its bounds and a
-hash of the evaluation subset but no holdout metrics or trades. Setting
-`inspect_holdout=True` explicitly includes holdout results. The library cannot
-enforce that an owner freezes parameters before this flag is set; after
-inspection, any parameter change requires a new untouched holdout. The report
-does not automatically promote or activate a strategy.
+The final holdout stays sealed in every direct backtest report: reports contain
+its bounds and a content hash, but no holdout metrics or trades. The request
+schema does not accept an `inspect_holdout` flag. A one-time release record can
+be created only for a frozen, persisted experiment after recent authentication
+by its owner. The record authorizes a release but no HTTP result-access route
+exists yet. New parameter sets require a new experiment and dataset holdout.
+Direct unregistered runs report the trial count as unavailable rather than
+accepting a caller-supplied count. Reports never promote or activate a strategy.
+
+Dataset hashes include their accurately labeled price components and a
+versioned FX market-calendar definition. The calendar distinguishes scheduled
+weekly/explicit holiday closures from missing open-session bars; no candles are
+inserted to fill either kind of interval. Scheduled closures preserve strategy
+warmup, while any time discontinuity still expires pending entries and blocks
+new entries on the reopening bar.
 
 ## Cost and execution scenarios
 
@@ -89,10 +101,10 @@ data gaps, and monthly closed-trade P&L.
 Daily Sharpe is unannualized with zero risk-free return and is omitted unless
 there are at least 30 nonzero daily returns. A seeded circular block bootstrap
 of daily returns reports a 95% interval only with at least 30 daily observations;
-otherwise uncertainty is `inconclusive`. The caller supplies the known trial
-count, and the report explicitly says that no multiple-testing correction is
-applied. A sufficient sample label is not evidence of profitability and does
-not mean the plan's G2 research criteria passed.
+otherwise uncertainty is `inconclusive`. Registered runs use the database trial
+count; unregistered runs identify that count as unavailable. No multiple-testing
+correction is applied. A sufficient sample label is not evidence of profitability
+and does not mean the plan's G2 research criteria passed.
 
 ## Safety and verification scope
 

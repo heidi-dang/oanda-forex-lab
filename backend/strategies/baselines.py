@@ -423,7 +423,15 @@ def _eligible_candles(batch: CandleBatch, as_of: datetime) -> tuple[Candle, ...]
         if candle.mid is None:
             trailing = []
             continue
-        if trailing and candle.time - trailing[-1].time != duration:
+        if (
+            trailing
+            and candle.time - trailing[-1].time != duration
+            and not batch.market_calendar.is_scheduled_closure_gap(
+                trailing[-1].time,
+                candle.time,
+                batch.granularity,
+            )
+        ):
             trailing = []
         trailing.append(candle)
     return tuple(trailing)

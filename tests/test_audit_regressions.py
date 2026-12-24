@@ -136,12 +136,12 @@ def test_forged_candle_hash_and_crossed_quotes_are_rejected() -> None:
 
 def test_historical_research_rejects_incomplete_mba_candles() -> None:
     batch = make_batch(120)
-    bad_first = batch.candles[0].model_copy(update={"bid": None})
+    partial_candles = tuple(candle.model_copy(update={"bid": None}) for candle in batch.candles)
     partial = CandleBatch.build(
         instrument=batch.instrument,
         granularity=batch.granularity,
         source=batch.source,
-        candles=(bad_first, *batch.candles[1:]),
+        candles=partial_candles,
     )
     with pytest.raises(ValueError, match="complete MBA"):
         run_backtest(

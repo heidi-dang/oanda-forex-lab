@@ -10,9 +10,17 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from backend.market_data.calendar import (
+    DEFAULT_MARKET_CALENDAR,
+    DEFAULT_MARKET_CALENDAR_VERSION,
+    MarketCalendar,
+    MarketClosureInterval,
+)
+
 InstrumentName = Literal["EUR_USD", "AUD_USD", "USD_JPY"]
 Granularity = Literal["M15", "H1"]
 DataSource = Literal["oanda_practice", "synthetic_fixture"]
+PriceComponents = Literal["M", "B", "A", "MB", "MA", "BA", "MBA"]
 
 
 class CandlePrice(BaseModel):
@@ -70,19 +78,43 @@ class CandleBatch(BaseModel):
     instrument: InstrumentName
     granularity: Granularity
     source: DataSource
-    price_components: Literal["MBA"] = "MBA"
+    price_components: PriceComponents
     alignment_timezone: Literal["UTC"] = "UTC"
+    calendar_version: str = Field(
+        default=DEFAULT_MARKET_CALENDAR_VERSION,
+        min_length=1,
+        max_length=64,
+    )
+    calendar_closures: tuple[MarketClosureInterval, ...] = Field(default=(), max_length=10000)
     candles: tuple[Candle, ...]
     dataset_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def validate_dataset_integrity(self) -> CandleBatch:
+        if not self.candles:
+            raise ValueError("Candle batches must contain at least one observation")
+        actual_components = _common_price_components(self.candles)
+        if actual_components != self.price_components:
+            raise ValueError("price_components must match every candle in the batch")
+        duration_seconds = {"M15": 15 * 60, "H1": 60 * 60}[self.granularity]
+        if any(
+            candle.time.second != 0
+            or candle.time.microsecond != 0
+            or int(candle.time.timestamp()) % duration_seconds
+            for candle in self.candles
+        ):
+            raise ValueError("Candle times must align to their declared UTC granularity")
+        MarketCalendar(version=self.calendar_version, closures=self.calendar_closures)
         payload = {
             "instrument": self.instrument,
             "granularity": self.granularity,
             "source": self.source,
             "priceComponents": self.price_components,
             "alignmentTimezone": self.alignment_timezone,
+            "calendar": {
+                "version": self.calendar_version,
+                "closures": [item.model_dump(mode="json") for item in self.calendar_closures],
+            },
             "candles": [candle.model_dump(mode="json") for candle in self.candles],
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -98,13 +130,21 @@ class CandleBatch(BaseModel):
         granularity: Granularity,
         source: DataSource,
         candles: tuple[Candle, ...],
+        calendar: MarketCalendar = DEFAULT_MARKET_CALENDAR,
     ) -> CandleBatch:
+        if not candles:
+            raise ValueError("Candle batches must contain at least one observation")
+        price_components = _common_price_components(candles)
         payload = {
             "instrument": instrument,
             "granularity": granularity,
             "source": source,
-            "priceComponents": "MBA",
+            "priceComponents": price_components,
             "alignmentTimezone": "UTC",
+            "calendar": {
+                "version": calendar.version,
+                "closures": [item.model_dump(mode="json") for item in calendar.closures],
+            },
             "candles": [candle.model_dump(mode="json") for candle in candles],
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -112,6 +152,31 @@ class CandleBatch(BaseModel):
             instrument=instrument,
             granularity=granularity,
             source=source,
+            price_components=price_components,
+            calendar_version=calendar.version,
+            calendar_closures=calendar.closures,
             candles=candles,
             dataset_hash=sha256(encoded).hexdigest(),
         )
+
+    @property
+    def market_calendar(self) -> MarketCalendar:
+        return MarketCalendar(version=self.calendar_version, closures=self.calendar_closures)
+
+
+def _common_price_components(candles: tuple[Candle, ...]) -> PriceComponents:
+    availability = tuple(
+        "".join(
+            component
+            for component, value in (
+                ("M", candle.mid),
+                ("B", candle.bid),
+                ("A", candle.ask),
+            )
+            if value is not None
+        )
+        for candle in candles
+    )
+    if not availability or len(set(availability)) != 1:
+        raise ValueError("All candles in a batch must have the same price components")
+    return availability[0]  # type: ignore[return-value]

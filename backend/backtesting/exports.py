@@ -87,6 +87,7 @@ def export_backtest_report(report: BacktestReport) -> BacktestExport:
                 "gap_stress_cost",
                 "financing_cost",
                 "data_gap_count",
+                "scheduled_closure_count",
                 "sample_status",
                 "uncertainty_status",
             ),
@@ -206,6 +207,7 @@ def _append_simulation_rows(
                     "gap_stress_cost",
                     "financing_cost",
                     "data_gap_count",
+                    "scheduled_closure_count",
                     "sample_status",
                     "uncertainty_status",
                 )

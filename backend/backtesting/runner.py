@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -40,7 +42,7 @@ SUPPORTED_COST_FACTORS = (
     ("variable_costs_1_5x", Decimal("1.5")),
     ("variable_costs_2x", Decimal("2")),
 )
-MAXIMUM_CANDLES = 10000
+MAXIMUM_CANDLES = 100000
 
 
 class BacktestRequest(BaseModel):
@@ -58,9 +60,6 @@ class BacktestRequest(BaseModel):
     maximum_candles: int = Field(default=5000, ge=100, le=MAXIMUM_CANDLES)
     gap_stress_price_buffer: Decimal = Field(gt=ZERO)
     bootstrap_seed: int = Field(default=0, ge=0, le=2**31 - 1)
-    known_trial_count: int = Field(default=1, ge=1, le=100000)
-    code_revision: str = Field(pattern=r"^[a-f0-9]{40}$")
-    inspect_holdout: bool = False
 
 
 class ScenarioDefinition(BaseModel):
@@ -126,6 +125,8 @@ class BacktestManifest(BaseModel):
     input_hash: str
     dataset_hash: str
     dataset_source: str
+    calendar_version: str
+    calendar_definition_hash: str
     instrument: str
     granularity: str
     first_candle_time: str
@@ -143,11 +144,11 @@ class BacktestManifest(BaseModel):
     chronological_windows: tuple[EvaluationWindow, ...]
     walk_forward_windows: tuple[WalkForwardWindow, ...]
     scenarios: tuple[ScenarioDefinition, ...]
-    code_revision: str
+    code_revision: str | None
     implementation_hash: str
     dependency_lock_hash: str
     bootstrap_seed: int
-    known_trial_count: int
+    known_trial_count: int | None
     holdout_inspected: bool
     limitations: tuple[str, ...]
 
@@ -161,7 +162,7 @@ class BacktestReport(BaseModel):
     split_reports: tuple[SplitReport, ...]
     out_of_sample_comparisons: tuple[OutOfSampleComparison, ...]
     walk_forward_reports: tuple[WalkForwardReport, ...]
-    holdout_disclosure: Literal["inspected", "sealed"] = "sealed"
+    holdout_disclosure: Literal["sealed"] = "sealed"
 
 
 def run_backtest(
@@ -188,6 +189,7 @@ def run_backtest(
         granularity=batch.granularity,
         source=batch.source,
         candles=batch.candles[: splits.holdout.start_index],
+        calendar=batch.market_calendar,
     )
     walk_forward_windows = build_walk_forward_windows(
         development_batch,
@@ -199,7 +201,7 @@ def run_backtest(
     scenario_definitions = _scenario_definitions(request, costs)
     visible_splits: list[SplitReport] = []
     for split_index, window in enumerate((splits.train, splits.validation, splits.holdout)):
-        visible = window.name != "holdout" or request.inspect_holdout
+        visible = window.name != "holdout"
         if not visible:
             sealed_subset = _subset_hash(batch, window)
             visible_splits.append(
@@ -272,6 +274,9 @@ def run_backtest(
         "source": batch.source,
         "instrument": batch.instrument,
         "granularity": batch.granularity,
+        "price_components": batch.price_components,
+        "calendar_version": batch.calendar_version,
+        "calendar_definition_hash": batch.market_calendar.definition_hash,
         "instrument_spec": instrument_spec.model_dump(mode="json"),
         "strategy_id": strategy.strategy_id,
         "strategy_version": strategy.strategy_version,
@@ -291,6 +296,8 @@ def run_backtest(
         input_hash=input_hash,
         dataset_hash=batch.dataset_hash,
         dataset_source=batch.source,
+        calendar_version=batch.calendar_version,
+        calendar_definition_hash=batch.market_calendar.definition_hash,
         instrument=batch.instrument,
         granularity=batch.granularity,
         first_candle_time=batch.candles[0].time.isoformat(),
@@ -308,12 +315,12 @@ def run_backtest(
         chronological_windows=(splits.train, splits.validation, splits.holdout),
         walk_forward_windows=walk_forward_windows,
         scenarios=scenario_definitions,
-        code_revision=request.code_revision,
+        code_revision=_trusted_build_revision(),
         implementation_hash=source_fingerprint,
         dependency_lock_hash=lock_hash,
         bootstrap_seed=request.bootstrap_seed,
-        known_trial_count=request.known_trial_count,
-        holdout_inspected=request.inspect_holdout,
+        known_trial_count=None,
+        holdout_inspected=False,
         limitations=(
             "Research-only local simulation; it does not submit broker orders.",
             "Observed bid/ask spread remains unchanged in variable-cost stress scenarios.",
@@ -336,16 +343,15 @@ def run_backtest(
                 "holiday multipliers are not modeled."
             ),
             (
-                "No multiple-testing correction is applied; the caller-supplied "
-                "trial count is disclosed."
+                "Unregistered direct runs have no authoritative experiment trial count; "
+                "no multiple-testing correction is applied."
             ),
             "No naive exposure-matched benchmark is defined; no unsupported proxy is reported.",
             "Regime stability is summarized by UTC exit month; no causal regime label is inferred.",
             (
-                "The holdout is omitted by default; `inspect_holdout` explicitly "
-                "includes it in this report."
+                "The holdout remains sealed in all direct backtest reports. "
+                "Only the durable frozen-experiment release flow may authorize one-time access."
             ),
-            "A caller must retire an inspected holdout before changing strategy parameters.",
         ),
     )
     return BacktestReport(
@@ -355,10 +361,10 @@ def run_backtest(
         out_of_sample_comparisons=_out_of_sample_comparisons(
             visible_splits,
             scenario_definitions,
-            holdout_inspected=request.inspect_holdout,
+            holdout_inspected=False,
         ),
         walk_forward_reports=tuple(walk_forward_reports),
-        holdout_disclosure="inspected" if request.inspect_holdout else "sealed",
+        holdout_disclosure="sealed",
     )
 
 
@@ -450,8 +456,15 @@ def _validate_inputs(
             "H1": 60 * 60,
         }[batch.granularity]
     )
-    if any(int(candle.time.timestamp()) % duration_seconds for candle in batch.candles):
+    if any(
+        candle.time.second != 0
+        or candle.time.microsecond != 0
+        or int(candle.time.timestamp()) % duration_seconds
+        for candle in batch.candles
+    ):
         raise ValueError("Dataset timestamps must align to the declared UTC granularity")
+    if batch.price_components != "MBA":
+        raise ValueError("Backtests require an accurately labeled complete MBA dataset")
     tick = Decimal("1").scaleb(-instrument_spec.display_precision)
     if request.gap_stress_price_buffer % tick != ZERO:
         raise ValueError("Adverse-gap buffer must align to the instrument display precision")
@@ -565,13 +578,13 @@ def _run_case(
         strategy_result,
         costs,
         bootstrap_seed=request.bootstrap_seed + seed_offset,
-        known_trial_count=request.known_trial_count,
+        known_trial_count=None,
     )
     no_trade_metrics = calculate_metrics(
         no_trade_result,
         costs,
         bootstrap_seed=request.bootstrap_seed + seed_offset,
-        known_trial_count=request.known_trial_count,
+        known_trial_count=None,
     )
     return BacktestCase(
         scenario=scenario,
@@ -609,6 +622,7 @@ def _subset_hash(batch: CandleBatch, window: EvaluationWindow) -> str:
         granularity=batch.granularity,
         source=batch.source,
         candles=subset,
+        calendar=batch.market_calendar,
     ).dataset_hash
 
 
@@ -620,11 +634,14 @@ def _implementation_hash() -> str:
         root / "backend" / "backtesting" / "exports.py",
         root / "backend" / "backtesting" / "metrics.py",
         root / "backend" / "backtesting" / "splits.py",
+        root / "backend" / "backtesting" / "experiments.py",
+        root / "backend" / "backtesting" / "service.py",
         root / "backend" / "simulation" / "engine.py",
         root / "backend" / "risk" / "engine.py",
         root / "backend" / "strategies" / "baselines.py",
         root / "backend" / "domain" / "instruments.py",
         root / "backend" / "domain" / "signals.py",
+        root / "backend" / "market_data" / "calendar.py",
         root / "backend" / "market_data" / "schemas.py",
     )
     digest = sha256()
@@ -639,6 +656,14 @@ def _dependency_lock_hash() -> str:
     if not lock_path.is_file():
         raise RuntimeError("uv.lock is required to create a reproducible backtest report")
     return sha256(lock_path.read_bytes()).hexdigest()
+
+
+def _trusted_build_revision() -> str | None:
+    for name in ("APP_CODE_REVISION", "GIT_COMMIT_SHA"):
+        value = os.environ.get(name, "").strip().lower()
+        if re.fullmatch(r"[a-f0-9]{40}", value):
+            return value
+    return None
 
 
 def _hash_json(value: object) -> str:

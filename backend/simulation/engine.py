@@ -169,6 +169,7 @@ class SimulationResult(BaseModel):
     gap_stress_cost_total: Decimal
     spread_cost_total: Decimal | None
     data_gap_count: int
+    scheduled_closure_count: int
     fills: tuple[SimulatedFill, ...]
     trades: tuple[SimulatedTrade, ...]
     rejected_signals: tuple[SimulationRejection, ...]
@@ -240,6 +241,7 @@ def run_simulation(
     slippage_total = ZERO
     gap_stress_total = ZERO
     data_gap_count = 0
+    scheduled_closure_count = 0
     gap_already_recorded = False
     equity_curve: list[EquitySnapshot] = []
     previous_complete: Candle | None = None
@@ -280,11 +282,23 @@ def run_simulation(
             entry_blocked_this_bar = True
             continue
 
-        has_gap = previous_complete is not None and candle.time - previous_complete.time != duration
+        time_discontinuity = (
+            previous_complete is not None and candle.time - previous_complete.time != duration
+        )
+        scheduled_closure = False
+        if previous_complete is not None and time_discontinuity:
+            scheduled_closure = batch.market_calendar.is_scheduled_closure_gap(
+                previous_complete.time,
+                candle.time,
+                batch.granularity,
+            )
+        has_gap = time_discontinuity and not scheduled_closure
         if has_gap and not gap_already_recorded:
             data_gap_count += 1
+        if scheduled_closure:
+            scheduled_closure_count += 1
         gap_already_recorded = has_gap
-        entry_blocked_this_bar = has_gap
+        entry_blocked_this_bar = time_discontinuity
         if current_utc_day is None:
             current_utc_day = candle.time.date()
         elif candle.time.date() != current_utc_day:
@@ -297,8 +311,9 @@ def run_simulation(
 
         if pending_entry is not None:
             pending = pending_entry
-            if has_gap:
-                rejections.append(_rejection(bar_end, strategy, ("DATA_GAP", "PENDING_EXPIRED")))
+            if time_discontinuity:
+                gap_reason = "SCHEDULED_CLOSURE" if scheduled_closure else "DATA_GAP"
+                rejections.append(_rejection(bar_end, strategy, (gap_reason, "PENDING_EXPIRED")))
                 pending_entry = None
             elif candle.time < pending.earliest_fill_time:
                 entry_blocked_this_bar = True
@@ -635,6 +650,7 @@ def run_simulation(
             else None
         ),
         data_gap_count=data_gap_count,
+        scheduled_closure_count=scheduled_closure_count,
         fills=tuple(fills),
         trades=tuple(trades),
         rejected_signals=tuple(rejections),
@@ -643,6 +659,7 @@ def run_simulation(
         assumptions=(
             "Only complete bars are eligible for strategy signals.",
             "Signals are evaluated after close and entries fill no earlier than the next bar open.",
+            "Known weekly/holiday closures are counted separately; no candles are fabricated.",
             "Long entries use ask and exits use bid; short entries use bid and exits use ask.",
             (
                 "Ambiguous bar stop outcomes use the adverse executable path; "
@@ -752,7 +769,15 @@ def _history_as_of(
             continue
         if not candle.complete or candle.bid is None or candle.ask is None or candle.mid is None:
             break
-        if trailing and trailing[-1].time - candle.time != duration:
+        if (
+            trailing
+            and trailing[-1].time - candle.time != duration
+            and not batch.market_calendar.is_scheduled_closure_gap(
+                candle.time,
+                trailing[-1].time,
+                batch.granularity,
+            )
+        ):
             break
         trailing.append(candle)
     trailing.reverse()
@@ -761,6 +786,7 @@ def _history_as_of(
         granularity=batch.granularity,
         source=batch.source,
         candles=tuple(trailing),
+        calendar=batch.market_calendar,
     )
 
 

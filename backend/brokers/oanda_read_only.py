@@ -21,10 +21,13 @@ from backend.core.config import (
     validate_practice_origin,
 )
 from backend.domain.instruments import InstrumentSpec
+from backend.market_data.calendar import DEFAULT_MARKET_CALENDAR, MarketCalendar
 from backend.market_data.ingest import parse_candle_batch
-from backend.market_data.schemas import CandleBatch, Granularity, InstrumentName
+from backend.market_data.schemas import Candle, CandleBatch, Granularity, InstrumentName
 
-MAX_CANDLE_COUNT = 1000
+MAX_CANDLE_COUNT = 5000
+MAX_CANDLE_HISTORY = 100000
+MAX_CANDLE_PAGES = 20
 REST_REQUESTS_PER_SECOND = 5
 MAX_ATTEMPTS = 3
 RESEARCH_INSTRUMENTS = frozenset({"EUR_USD", "AUD_USD", "USD_JPY"})
@@ -139,6 +142,7 @@ class PracticeReadOnlyClient:
         sleeper: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         random_value: Callable[[], float] = random.random,
+        candle_page_size: int = MAX_CANDLE_COUNT,
     ) -> None:
         if settings.execution_mode != "practice":
             raise ValueError("Practice read access requires practice execution mode")
@@ -167,6 +171,9 @@ class PracticeReadOnlyClient:
         self._sleeper = sleeper
         self._monotonic = monotonic
         self._random_value: Callable[[], float] = random_value
+        if type(candle_page_size) is not int or not 1 <= candle_page_size <= MAX_CANDLE_COUNT:
+            raise ValueError("Candle page size must be within the fixed broker request limit")
+        self._candle_page_size = candle_page_size
         self._rate_lock = threading.Lock()
         self._next_request_at = 0.0
 
@@ -262,39 +269,75 @@ class PracticeReadOnlyClient:
         granularity: Granularity,
         *,
         count: int = 500,
+        calendar: MarketCalendar = DEFAULT_MARKET_CALENDAR,
     ) -> CandleBatch:
         if instrument not in RESEARCH_INSTRUMENTS:
             raise ValueError("Instrument is outside the initial research universe")
         if granularity not in {"M15", "H1"}:
             raise ValueError("Granularity is outside the initial research scope")
         if type(count) is not int:
-            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_COUNT}")
-        if not 1 <= count <= MAX_CANDLE_COUNT:
-            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_COUNT}")
+            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_HISTORY}")
+        if not 1 <= count <= MAX_CANDLE_HISTORY:
+            raise ValueError(f"Candle count must be between 1 and {MAX_CANDLE_HISTORY}")
         path_instrument = quote(instrument, safe="_")
-        payload = self._get_json(
-            f"/v3/instruments/{path_instrument}/candles",
-            params={
+        path = f"/v3/instruments/{path_instrument}/candles"
+        candles: list[Candle] = []
+        cursor: str | None = None
+        for _ in range(MAX_CANDLE_PAGES):
+            requested_count = min(count - len(candles), self._candle_page_size)
+            params: dict[str, str | int] = {
                 "granularity": granularity,
-                "count": count,
+                "count": requested_count,
                 "price": "MBA",
                 "smooth": "false",
                 "dailyAlignment": 0,
                 "alignmentTimezone": "UTC",
                 "weeklyAlignment": "Monday",
-            },
+            }
+            if cursor is not None:
+                params["from"] = cursor
+                params["includeFirst"] = "false"
+            payload = self._get_json(path, params=params)
+            raw_candles = payload.get("candles")
+            if (
+                payload.get("instrument") != instrument
+                or payload.get("granularity") != granularity
+                or not isinstance(raw_candles, list)
+            ):
+                raise PracticeAPIError("Practice candle response did not match expected schema")
+            if not raw_candles:
+                break
+            if len(raw_candles) > requested_count:
+                raise PracticeAPIError("Practice candle page exceeded its requested count")
+            try:
+                page = parse_candle_batch(
+                    payload,
+                    instrument=instrument,
+                    granularity=granularity,
+                    source="oanda_practice",
+                    calendar=calendar,
+                )
+            except (ValidationError, TypeError, ValueError):
+                raise PracticeAPIError(
+                    "Practice candle response did not match expected schema"
+                ) from None
+            if candles and page.candles[0].time <= candles[-1].time:
+                raise PracticeAPIError("Practice candle pagination did not advance")
+            candles.extend(page.candles)
+            if len(page.candles) < requested_count or len(candles) == count:
+                break
+            cursor = page.candles[-1].time.isoformat(timespec="seconds").replace("+00:00", "Z")
+        else:
+            raise PracticeAPIError("Practice candle pagination exceeded its page limit")
+        if not candles:
+            raise PracticeAPIError("Practice API returned no candle data")
+        return CandleBatch.build(
+            instrument=instrument,
+            granularity=granularity,
+            source="oanda_practice",
+            candles=tuple(candles),
+            calendar=calendar,
         )
-        try:
-            return parse_candle_batch(
-                payload,
-                instrument=instrument,
-                granularity=granularity,
-                source="oanda_practice",
-            )
-        except (ValidationError, TypeError, ValueError):
-            raise PracticeAPIError(
-                "Practice candle response did not match expected schema"
-            ) from None
 
     def _wait_for_rate_slot(self) -> None:
         interval = 1.0 / REST_REQUESTS_PER_SECOND

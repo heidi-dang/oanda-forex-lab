@@ -86,6 +86,130 @@ class DatasetManifestRecord(Base):
     end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     price_components: Mapped[str] = mapped_column(String(3), nullable=False)
     alignment_timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    quality_status: Mapped[str] = mapped_column(String(24), nullable=False, default="validated")
+    quality_flags_json: Mapped[str] = mapped_column(Text, nullable=False)
+    calendar_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    calendar_definition_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class DatasetCandleRecord(Base):
+    """Immutable candle observations scoped to one content-addressed dataset."""
+
+    __tablename__ = "dataset_candles"
+    __table_args__ = (Index("ix_dataset_candles_time", "candle_time"),)
+
+    dataset_hash: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("dataset_manifests.dataset_hash", ondelete="RESTRICT"),
+        primary_key=True,
+    )
+    candle_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    bid_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    bid_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    ask_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_open: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_high: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_low: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    mid_close: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+    volume: Mapped[int] = mapped_column(Integer, nullable=False)
+    complete: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class ResearchExperimentRecord(Base):
+    __tablename__ = "research_experiments"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('development', 'frozen', 'released', 'retired')",
+            name="ck_research_experiment_state",
+        ),
+        Index("ix_research_experiments_owner_state", "owner_key", "state", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="development")
+    dataset_hash: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("dataset_manifests.dataset_hash", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    strategy_parameter_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_policy_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    costs_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    code_revision: Mapped[str | None] = mapped_column(String(40))
+    implementation_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    dependency_lock_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    configuration_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    configuration_json: Mapped[str] = mapped_column(Text, nullable=False)
+    trial_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    holdout_released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchTrialRecord(Base):
+    __tablename__ = "research_trials"
+    __table_args__ = (
+        UniqueConstraint("experiment_id", "trial_number", name="uq_research_trial_number"),
+        CheckConstraint(
+            "state IN ('started', 'succeeded', 'failed', 'cancelled')",
+            name="ck_research_trial_state",
+        ),
+        Index("ix_research_trials_experiment_created", "experiment_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("research_experiments.id", ondelete="RESTRICT"), nullable=False
+    )
+    trial_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="started")
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    report_id: Mapped[str | None] = mapped_column(String(64))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HoldoutReleaseRecord(Base):
+    __tablename__ = "holdout_releases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("research_experiments.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    auth_session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    authenticated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ResearchExperimentEventRecord(Base):
+    __tablename__ = "research_experiment_events"
+    __table_args__ = (
+        Index("ix_research_experiment_events_experiment_time", "experiment_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("research_experiments.id", ondelete="RESTRICT"), nullable=False
+    )
+    actor_owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    context_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

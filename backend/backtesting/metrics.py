@@ -82,6 +82,7 @@ class BacktestMetrics(BaseModel):
     rejected_signal_count: int
     rejection_counts: tuple[RejectionCount, ...]
     data_gap_count: int
+    scheduled_closure_count: int
     longest_losing_streak: int
     daily_returns: tuple[DailyReturn, ...]
     sharpe_daily_unannualized: Decimal | None
@@ -101,9 +102,9 @@ def calculate_metrics(
     costs: SimulationCosts,
     *,
     bootstrap_seed: int,
-    known_trial_count: int,
+    known_trial_count: int | None,
 ) -> BacktestMetrics:
-    if known_trial_count < 1:
+    if known_trial_count is not None and known_trial_count < 1:
         raise ValueError("Known trial count must be positive")
     trades = result.trades
     net_values = [trade.net_pnl for trade in trades]
@@ -199,6 +200,7 @@ def calculate_metrics(
             for code, count in sorted(rejection_counts.items())
         ),
         data_gap_count=result.data_gap_count,
+        scheduled_closure_count=result.scheduled_closure_count,
         longest_losing_streak=_longest_losing_streak(trades),
         daily_returns=tuple(daily_returns),
         sharpe_daily_unannualized=sharpe,
@@ -218,8 +220,15 @@ def calculate_metrics(
             else "insufficient_sample"
         ),
         multiple_testing_note=(
-            f"Known trial count supplied by caller: {known_trial_count}; "
-            "no multiple-testing correction is applied."
+            (
+                f"Persisted experiment trial count: {known_trial_count}; "
+                "no multiple-testing correction is applied."
+            )
+            if known_trial_count is not None
+            else (
+                "Known trial count is unavailable for this unregistered run; "
+                "no multiple-testing correction is applied."
+            )
         ),
     )
 
