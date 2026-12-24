@@ -145,3 +145,26 @@ def test_historical_research_rejects_incomplete_mba_candles() -> None:
             make_costs(),
             make_request(),
         )
+
+
+def test_request_validation_never_echoes_password_payload() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.auth import LoginInput
+    from backend.core.config import Settings
+    from backend.main import create_app
+
+    app: FastAPI = create_app(Settings(_env_file=None, app_env="test"))
+
+    @app.post("/audit-only/validation")
+    def invalid_secret_probe(payload: LoginInput) -> dict[str, bool]:
+        return {"accepted": bool(payload.password.get_secret_value())}
+
+    sentinel = "AUDIT-SYNTHETIC-NOT-A-CREDENTIAL-" + "x" * 1100
+    with TestClient(app) as client:
+        response = client.post("/audit-only/validation", json={"password": sentinel})
+    assert response.status_code == 422
+    assert sentinel not in response.text
+    assert "password" not in response.text.lower()
+    assert response.json() == {"detail": "Invalid request payload"}
