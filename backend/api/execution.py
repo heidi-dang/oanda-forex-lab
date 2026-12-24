@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import authenticate_owner_request, get_settings
+from backend.brokers.oanda_read_only import PracticeAPIError
 from backend.core.config import Settings
 from backend.execution.practice import PracticeExecutionService
 from backend.storage.database import get_db_session
@@ -276,4 +277,28 @@ def engine_audit(
             for row in rows[:limit]
         ],
         "nextOffset": offset + limit if len(rows) > limit else None,
+    }
+
+
+@router.get("/account-summary", dependencies=[Depends(require_owner)])
+def account_summary(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Read-only account summary; no fabricated simulation balances."""
+    client = _service(request).read_client
+    if settings.execution_mode != "practice" or client is None:
+        return {"available": False, "mode": settings.execution_mode}
+    try:
+        snapshot = client.get_account_snapshot()
+    except PracticeAPIError:
+        raise HTTPException(status_code=503, detail="Account summary unavailable") from None
+    return {
+        "available": True,
+        "mode": "practice",
+        "currency": snapshot.currency,
+        "balance": str(snapshot.balance),
+        "nav": str(snapshot.nav),
+        "marginAvailable": str(snapshot.margin_available),
+        "observedAt": datetime.now(UTC).isoformat(),
     }
