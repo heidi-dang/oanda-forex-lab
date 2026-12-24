@@ -1172,6 +1172,23 @@ class PracticeExecutionService:
         }
         if local_by_instrument != positions_by_instrument:
             issues.append("POSITION_NET_EXPOSURE_MISMATCH")
+        # Net exposure alone cannot detect offsetting long and short trades.
+        local_gross: dict[str, tuple[Decimal, Decimal]] = {}
+        for trade in tracked_trades:
+            long, short = local_gross.get(trade.instrument, (Decimal("0"), Decimal("0")))
+            local_gross[trade.instrument] = (
+                long + max(trade.signed_units, Decimal("0")),
+                short + min(trade.signed_units, Decimal("0")),
+            )
+        remote_gross = {
+            position.instrument: (position.long.units, position.short.units)
+            for position in state.positions
+            if position.long.units != 0 or position.short.units != 0
+        }
+        if local_gross != remote_gross:
+            issues.append("POSITION_GROSS_EXPOSURE_MISMATCH")
+        if len({position.instrument for position in state.positions}) != len(state.positions):
+            issues.append("DUPLICATE_POSITION_INSTRUMENT")
         return issues
 
     def _apply_order_response(
