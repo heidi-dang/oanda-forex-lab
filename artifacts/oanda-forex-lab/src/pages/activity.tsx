@@ -33,7 +33,7 @@ function HistoryPanel({ kind, title }: { kind: 'activity' | 'audit'; title: stri
         <>
           {query.data.items.length === 0 ? <p>No persisted records on this page.</p> : query.data.items.map(item => (
             <FactList key={item.id} facts={[
-              { label: item.instrument ?? item.actor ?? 'Record', value: humanizeCode(item.state ?? item.eventType ?? 'unknown'), detail: formatTimestamp(item.createdAt) },
+              { label: item.instrument ?? item.actor ?? 'Record', value: humanizeCode(item.state ?? item.eventType ?? 'unknown'), detail: formatTimestamp(item.createdAt), testId: `history-record-${item.id}` },
             ]} />
           ))}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
