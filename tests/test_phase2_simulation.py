@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from backend.backtesting.accounting import reconcile_simulation_accounting
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import PortfolioView, Signal
 from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
@@ -617,6 +618,34 @@ def test_dated_jpy_conversion_and_side_specific_rollover_use_asof_inputs() -> No
     assert long_result.fills[-1].quote_to_account_rate == Decimal("152")
     assert long_result.financing_events[0].conversion_rate == Decimal("151")
     assert long_result.financing_total == long_units * Decimal("0.0001") * 3 * 151
+    assert reconcile_simulation_accounting(
+        long_result,
+        batch,
+        costs,
+        make_instrument_spec(),
+    ).passed
+    corrupted_financing = long_result.financing_events[0].model_copy(
+        update={"account_amount": long_result.financing_events[0].account_amount + 1}
+    )
+    with pytest.raises(ValueError, match="dated schedule"):
+        reconcile_simulation_accounting(
+            long_result.model_copy(update={"financing_events": (corrupted_financing,)}),
+            batch,
+            costs,
+            make_instrument_spec(),
+        )
+    corrupted_mark = long_result.equity_curve[-1].model_copy(
+        update={"nav": long_result.equity_curve[-1].nav + 1}
+    )
+    with pytest.raises(ValueError, match="source-mark replay"):
+        reconcile_simulation_accounting(
+            long_result.model_copy(
+                update={"equity_curve": (*long_result.equity_curve[:-1], corrupted_mark)}
+            ),
+            batch,
+            costs,
+            make_instrument_spec(),
+        )
 
     short_result = run_simulation(
         batch,
