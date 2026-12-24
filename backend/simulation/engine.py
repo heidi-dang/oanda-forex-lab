@@ -214,6 +214,7 @@ def run_simulation(
         raise ValueError("Instrument metadata does not match the candle batch")
     if costs.quote_to_account_rate is None:
         raise ValueError("Quote-to-account conversion is required for simulation")
+    conversion = costs.quote_to_account_rate
     if costs.financing_per_unit_per_bar > ZERO and config.maximum_holding_bars is None:
         raise ValueError("A maximum holding period is required when financing is modeled")
     duration = TIMEFRAME_DURATION[batch.granularity]
@@ -614,7 +615,7 @@ def run_simulation(
         dataset_hash=batch.dataset_hash,
         account_currency=costs.account_currency,
         assumption_label=costs.assumption_label,
-        quote_to_account_rate=costs.quote_to_account_rate,
+        quote_to_account_rate=conversion,
         starting_balance=config.starting_balance,
         ending_balance=cash,
         ending_nav=ending_nav,
