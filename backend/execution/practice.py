@@ -221,7 +221,7 @@ class PracticeExecutionService:
                 actor=(
                     "owner"
                     if event_type
-                    in {"practice.armed", "practice.paused", "practice.emergency_stop"}
+                    in {"practice.armed", "practice.paused", "practice.emergency_stop", "practice.fault_reset"}
                     else "engine"
                 ),
                 event_type=event_type,
@@ -261,10 +261,12 @@ class PracticeExecutionService:
     def startup_pause(self, session: Session) -> int:
         """Every process start invalidates any previous arm and recovers before dispatch."""
         control = self.ensure_control(session)
-        control.state = "paused"
+        # A process restart must never clear an emergency/unknown-order fault.
+        if control.state != "fault":
+            control.state = "paused"
+            control.latch_reason = "process_restart"
         control.generation += 1
         control.reconciliation_healthy = False
-        control.latch_reason = "process_restart"
         control.updated_at = self.clock()
         self._audit(session, "practice.startup_paused", {"generation": control.generation})
         session.commit()
@@ -272,9 +274,11 @@ class PracticeExecutionService:
 
     def pause(self, session: Session) -> PracticeRuntimeControl:
         control = self.ensure_control(session)
-        control.state = "paused"
+        if control.state != "fault":
+            control.state = "paused"
+            control.latch_reason = "owner_paused"
         control.generation += 1
-        control.latch_reason = "owner_paused"
+        control.reconciliation_healthy = False
         control.updated_at = self.clock()
         self._audit(session, "practice.paused", {"generation": control.generation})
         session.commit()
@@ -296,11 +300,12 @@ class PracticeExecutionService:
         if confirmation != "ARM PRACTICE":
             raise PracticeOrderError("Explicit Practice arm confirmation is required")
         control = self.ensure_control(session)
-        if control.state == "armed":
-            return control
+        if control.state == "fault":
+            raise PracticeOrderError("Fault latch requires explicit authenticated reset")
         now = self.clock()
         if (
             control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
             or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
             or not control.reconciliation_healthy
         ):
@@ -315,11 +320,48 @@ class PracticeExecutionService:
         )
         if unresolved:
             raise PracticeOrderError("Unresolved Practice orders prevent arming")
+        if control.state == "armed":
+            return control
         control.state = "armed"
         control.generation += 1
         control.latch_reason = None
         control.updated_at = now
         self._audit(session, "practice.armed", {"generation": control.generation})
+        session.commit()
+        return control
+
+    def reset_fault(self, session: Session, *, confirmation: str) -> PracticeRuntimeControl:
+        """Explicitly clear a fault only after independent clean reconciliation."""
+        if confirmation != "RESET PRACTICE FAULT":
+            raise PracticeOrderError("Explicit fault reset confirmation is required")
+        control = self.ensure_control(session)
+        if control.state != "fault":
+            raise PracticeOrderError("Only a faulted Practice engine may be reset")
+        now = self.clock()
+        if (
+            control.last_reconciled_at is None
+            or _as_utc(control.last_reconciled_at) > now
+            or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
+            or not control.reconciliation_healthy
+        ):
+            raise PracticeOrderError("A fresh clean Practice reconciliation is required")
+        unresolved = session.scalar(
+            select(func.count())
+            .select_from(PracticeOrderIntent)
+            .where(
+                PracticeOrderIntent.account_hash == self._account_hash(),
+                PracticeOrderIntent.state.in_((
+                    "unknown", "submitting", "part_filled", "working"
+                )),
+            )
+        )
+        if unresolved:
+            raise PracticeOrderError("Unresolved Practice orders prevent fault reset")
+        control.state = "paused"
+        control.generation += 1
+        control.latch_reason = "owner_fault_reset"
+        control.updated_at = now
+        self._audit(session, "practice.fault_reset", {"generation": control.generation})
         session.commit()
         return control
 
