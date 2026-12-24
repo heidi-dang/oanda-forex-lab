@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -33,7 +34,7 @@ from backend.simulation.engine import (
     SimulationResult,
     run_simulation,
 )
-from backend.strategies.baselines import NoTradeStrategy, Strategy
+from backend.strategies.baselines import TIMEFRAME_DURATION, NoTradeStrategy, Strategy
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -605,7 +606,12 @@ def _run_case(
     seed_offset: int,
 ) -> BacktestCase:
     costs = _scaled_costs(base_costs, scenario)
-    scenario_batch = _spread_stressed_batch(batch, scenario.spread_stress_factor)
+    scenario_batch = _spread_stressed_batch(
+        batch,
+        scenario.spread_stress_factor,
+        start_time=window.start_time,
+        end_time=window.end_time,
+    )
     config = SimulationConfig(
         starting_balance=request.starting_balance,
         market_tradeable=True,
@@ -693,7 +699,13 @@ def _scaled_costs(
     return SimulationCosts.model_validate(updated)
 
 
-def _spread_stressed_batch(batch: CandleBatch, factor: Decimal) -> CandleBatch:
+def _spread_stressed_batch(
+    batch: CandleBatch,
+    factor: Decimal,
+    *,
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+) -> CandleBatch:
     if factor == ONE:
         return batch
 
@@ -717,6 +729,7 @@ def _spread_stressed_batch(batch: CandleBatch, factor: Decimal) -> CandleBatch:
         values["low"] = min(values.values())
         return CandlePrice.model_validate(values)
 
+    duration = TIMEFRAME_DURATION[batch.granularity]
     candles = tuple(
         candle.model_copy(
             update={
@@ -724,6 +737,11 @@ def _spread_stressed_batch(batch: CandleBatch, factor: Decimal) -> CandleBatch:
                 "ask": widen(candle.ask, candle.mid, is_bid=False),
             }
         )
+        if (
+            (start_time is None or candle.time + duration > start_time)
+            and (end_time is None or candle.time < end_time)
+        )
+        else candle
         for candle in batch.candles
     )
     return CandleBatch.build(

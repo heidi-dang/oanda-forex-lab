@@ -414,9 +414,16 @@ def test_stale_quote_stress_blocks_entries_and_no_trade_costs_remain_zero() -> N
 
 def test_spread_stress_rebuilds_bid_ask_around_the_unchanged_mid() -> None:
     base = make_batch(30)
-    stressed = _spread_stressed_batch(base, Decimal("2"))
+    stressed = _spread_stressed_batch(
+        base,
+        Decimal("2"),
+        start_time=base.candles[10].time,
+        end_time=base.candles[20].time,
+    )
     base_bar = base.candles[10]
     stressed_bar = stressed.candles[10]
+    untouched_bar = base.candles[20]
+    stress_boundary_bar = stressed.candles[20]
 
     assert stressed_bar.mid == base_bar.mid
     assert stressed_bar.ask is not None and stressed_bar.bid is not None
@@ -424,6 +431,7 @@ def test_spread_stress_rebuilds_bid_ask_around_the_unchanged_mid() -> None:
     base_open_spread = base_bar.ask.open - base_bar.bid.open
     stressed_open_spread = stressed_bar.ask.open - stressed_bar.bid.open
     assert stressed_open_spread == base_open_spread * 2
+    assert stress_boundary_bar == untouched_bar
     assert stressed.dataset_hash != base.dataset_hash
 
 
