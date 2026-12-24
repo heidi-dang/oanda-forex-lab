@@ -221,7 +221,12 @@ class PracticeExecutionService:
                 actor=(
                     "owner"
                     if event_type
-                    in {"practice.armed", "practice.paused", "practice.emergency_stop", "practice.fault_reset"}
+                    in {
+                        "practice.armed",
+                        "practice.paused",
+                        "practice.emergency_stop",
+                        "practice.fault_reset",
+                    }
                     else "engine"
                 ),
                 event_type=event_type,
