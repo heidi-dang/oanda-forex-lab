@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
+import struct
 import threading
 import uuid
 from contextlib import AbstractContextManager
@@ -62,7 +64,6 @@ CREATE_ORDER_TRANSACTION_TYPES = frozenset({"ORDER_CREATE", "MARKET_ORDER"})
 UTC_DAY_ATTEMPT_STATES = (*ACTIVE_RESERVATION_STATES, "filled", "cancelled", "rejected", "expired")
 RECONCILIATION_MAX_AGE = timedelta(seconds=15)
 STABLE_SNAPSHOT_ATTEMPTS = 3
-ADVISORY_LOCK_KEY = 5_710_961_249_774_582_866
 _PROCESS_LOCKS: dict[str, threading.Lock] = {}
 _PROCESS_LOCKS_GUARD = threading.Lock()
 
@@ -208,7 +209,7 @@ def _set_intent_state(intent: PracticeOrderIntent, target: IntentState) -> None:
 
 
 class _ExecutorLock(AbstractContextManager["_ExecutorLock"]):
-    """A transaction-scoped PostgreSQL advisory lock (SQLite only in unit tests)."""
+    """A scoped PostgreSQL session lock (SQLite only in unit tests)."""
 
     def __init__(
         self,
@@ -216,10 +217,13 @@ class _ExecutorLock(AbstractContextManager["_ExecutorLock"]):
         *,
         allow_sqlite_for_tests: bool,
         blocking: bool = False,
+        scope_key: str = "practice",
     ) -> None:
         self._session = session
         self._allow_sqlite_for_tests = allow_sqlite_for_tests
         self._blocking = blocking
+        lock_bytes = hashlib.sha256(scope_key.encode("utf-8")).digest()[:8]
+        self._lock_key = struct.unpack(">ii", lock_bytes)
         self._connection: Any = None
         self._local_lock: threading.Lock | None = None
         self.acquired = False
@@ -230,16 +234,20 @@ class _ExecutorLock(AbstractContextManager["_ExecutorLock"]):
         dialect = engine.dialect.name
         if dialect == "postgresql":
             self._connection = engine.connect()
+            self._connection.execute(
+                text("SELECT set_config('application_name', :app_name, false)"),
+                {"app_name": f"oanda-practice-executor-{os.getpid()}"},
+            )
             if self._blocking:
                 self._connection.execute(
-                    text("SELECT pg_advisory_lock(:lock_key)"),
-                    {"lock_key": ADVISORY_LOCK_KEY},
+                    text("SELECT pg_advisory_lock(:key_one, :key_two)"),
+                    {"key_one": self._lock_key[0], "key_two": self._lock_key[1]},
                 )
                 self.acquired = True
             else:
                 acquired = self._connection.execute(
-                    text("SELECT pg_try_advisory_lock(:lock_key)"),
-                    {"lock_key": ADVISORY_LOCK_KEY},
+                    text("SELECT pg_try_advisory_lock(:key_one, :key_two)"),
+                    {"key_one": self._lock_key[0], "key_two": self._lock_key[1]},
                 ).scalar_one()
                 self.acquired = bool(acquired)
             return self
@@ -251,14 +259,48 @@ class _ExecutorLock(AbstractContextManager["_ExecutorLock"]):
             return self
         raise PracticeOrderError("Practice executor requires PostgreSQL")
 
+    def assert_held(self) -> None:
+        if not self.acquired:
+            raise PracticeOrderError("Practice execution coordinator is unavailable")
+        if self._connection is None:
+            if self._local_lock is None or not self._local_lock.locked():
+                raise PracticeOrderError("Practice execution coordinator is unavailable")
+            return
+        try:
+            held = self._connection.execute(
+                text(
+                    "SELECT EXISTS ("
+                    "SELECT 1 FROM pg_locks "
+                    "WHERE locktype = 'advisory' AND granted "
+                    "AND pid = pg_backend_pid() AND objsubid = 2 "
+                    "AND classid::bigint = (CAST(:key_one AS BIGINT) & 4294967295) "
+                    "AND objid::bigint = (CAST(:key_two AS BIGINT) & 4294967295)"
+                    ")"
+                ),
+                {"key_one": self._lock_key[0], "key_two": self._lock_key[1]},
+            ).scalar_one()
+        except Exception:
+            raise PracticeOrderError("Practice execution coordinator was lost") from None
+        if not held:
+            raise PracticeOrderError("Practice execution coordinator was lost")
+
     def __exit__(self, *_: object) -> None:
         if self._connection is not None:
             try:
-                self._connection.execute(
-                    text("SELECT pg_advisory_unlock(:lock_key)"),
-                    {"lock_key": ADVISORY_LOCK_KEY},
-                )
-                self._connection.commit()
+                if (
+                    self.acquired
+                    and not self._connection.closed
+                    and not self._connection.invalidated
+                ):
+                    self._connection.execute(
+                        text("SELECT pg_advisory_unlock(:key_one, :key_two)"),
+                        {"key_one": self._lock_key[0], "key_two": self._lock_key[1]},
+                    )
+                    self._connection.commit()
+            except Exception:
+                # A lost connection releases its session-level lock at PostgreSQL.
+                # Durable submitting intents remain unresolved and block new risk.
+                pass
             finally:
                 self._connection.close()
         if self.acquired and self._local_lock is not None:
@@ -278,6 +320,7 @@ class PracticeExecutionService:
         risk_engine: RiskEngine | None = None,
         clock: Any = _utc_now,
         allow_sqlite_for_tests: bool = False,
+        allow_test_submission: bool = False,
     ) -> None:
         self.settings = settings
         self.order_client = order_client
@@ -285,6 +328,18 @@ class PracticeExecutionService:
         self.risk_engine = risk_engine or RiskEngine()
         self.clock = clock
         self.allow_sqlite_for_tests = allow_sqlite_for_tests
+        self.allow_test_submission = allow_test_submission
+
+    def _executor_lock(self, session: Session, *, blocking: bool = False) -> _ExecutorLock:
+        # Control is a singleton per application. Until account identity is migrated,
+        # one shared Practice lock is safer than allowing different account configs
+        # to mutate that same singleton under separate locks.
+        return _ExecutorLock(
+            session,
+            allow_sqlite_for_tests=self.allow_sqlite_for_tests,
+            blocking=blocking,
+            scope_key="practice-singleton",
+        )
 
     def _persist_risk_snapshot(
         self,
@@ -357,8 +412,20 @@ class PracticeExecutionService:
             created_at=self.clock(),
         )
         session.add(record)
-        session.flush()
-        return record
+        try:
+            session.flush()
+            return record
+        except IntegrityError:
+            session.rollback()
+            existing = session.get(PracticeRiskSnapshotRecord, snapshot_id)
+            if (
+                existing is not None
+                and existing.snapshot_hash == snapshot_hash
+                and existing.account_hash == account_hash
+                and existing.scope_hash == context.risk_scope_hash
+            ):
+                return existing
+            raise
 
     def _audit(self, session: Session, event_type: str, context: dict[str, object]) -> None:
         session.add(
@@ -424,108 +491,120 @@ class PracticeExecutionService:
 
     def startup_pause(self, session: Session) -> int:
         """Every process start invalidates any previous arm and recovers before dispatch."""
-        control = self._lock_control(session)
-        # A process restart must never clear an emergency/unknown-order fault.
-        if control.state != "fault":
-            control.state = "paused"
-            control.latch_reason = "process_restart"
-        control.generation += 1
-        control.reconciliation_healthy = False
-        control.updated_at = self.clock()
-        self._audit(session, "practice.startup_paused", {"generation": control.generation})
-        session.commit()
-        return self.recover_incomplete_intents(session)
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            control = self._lock_control(session)
+            # A process restart must never clear an emergency/unknown-order fault.
+            if control.state != "fault":
+                control.state = "paused"
+                control.latch_reason = "process_restart"
+            control.generation += 1
+            control.reconciliation_healthy = False
+            control.updated_at = self.clock()
+            self._audit(session, "practice.startup_paused", {"generation": control.generation})
+            session.commit()
+            return self.recover_incomplete_intents(session)
 
     def pause(self, session: Session) -> PracticeRuntimeControl:
-        control = self._lock_control(session)
-        if control.state != "fault":
-            control.state = "paused"
-            control.latch_reason = "owner_paused"
-        control.generation += 1
-        control.reconciliation_healthy = False
-        control.updated_at = self.clock()
-        self._audit(session, "practice.paused", {"generation": control.generation})
-        session.commit()
-        return control
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            control = self._lock_control(session)
+            if control.state != "fault":
+                control.state = "paused"
+                control.latch_reason = "owner_paused"
+            control.generation += 1
+            control.reconciliation_healthy = False
+            control.updated_at = self.clock()
+            self._audit(session, "practice.paused", {"generation": control.generation})
+            session.commit()
+            return control
 
     def emergency_stop(self, session: Session) -> PracticeRuntimeControl:
-        control = self._lock_control(session)
-        control.state = "fault"
-        control.generation += 1
-        control.latch_reason = "owner_emergency_stop"
-        control.reconciliation_healthy = False
-        control.updated_at = self.clock()
-        self._audit(session, "practice.emergency_stop", {"generation": control.generation})
-        session.commit()
-        return control
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            control = self._lock_control(session)
+            control.state = "fault"
+            control.generation += 1
+            control.latch_reason = "owner_emergency_stop"
+            control.reconciliation_healthy = False
+            control.updated_at = self.clock()
+            self._audit(session, "practice.emergency_stop", {"generation": control.generation})
+            session.commit()
+            return control
 
     def arm(self, session: Session, *, confirmation: str) -> PracticeRuntimeControl:
-        self._require_submission_configuration(session)
-        if confirmation != "ARM PRACTICE":
-            raise PracticeOrderError("Explicit Practice arm confirmation is required")
-        control = self._lock_control(session)
-        if control.state == "fault":
-            raise PracticeOrderError("Fault latch requires explicit authenticated reset")
-        now = self.clock()
-        if (
-            control.last_reconciled_at is None
-            or _as_utc(control.last_reconciled_at) > now
-            or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
-            or not control.reconciliation_healthy
-        ):
-            raise PracticeOrderError("A fresh clean Practice reconciliation is required")
-        unresolved = session.scalar(
-            select(func.count())
-            .select_from(PracticeOrderIntent)
-            .where(
-                PracticeOrderIntent.account_hash == self._account_hash(),
-                PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled")),
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            self._require_submission_configuration(session)
+            if confirmation != "ARM PRACTICE":
+                raise PracticeOrderError("Explicit Practice arm confirmation is required")
+            control = self._lock_control(session)
+            if control.state == "fault":
+                raise PracticeOrderError("Fault latch requires explicit authenticated reset")
+            now = self.clock()
+            if (
+                control.last_reconciled_at is None
+                or _as_utc(control.last_reconciled_at) > now
+                or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
+                or not control.reconciliation_healthy
+            ):
+                raise PracticeOrderError("A fresh clean Practice reconciliation is required")
+            unresolved = session.scalar(
+                select(func.count())
+                .select_from(PracticeOrderIntent)
+                .where(
+                    PracticeOrderIntent.account_hash == self._account_hash(),
+                    PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled")),
+                )
             )
-        )
-        if unresolved:
-            raise PracticeOrderError("Unresolved Practice orders prevent arming")
-        if control.state == "armed":
+            if unresolved:
+                raise PracticeOrderError("Unresolved Practice orders prevent arming")
+            if control.state == "armed":
+                return control
+            control.state = "armed"
+            control.generation += 1
+            control.latch_reason = None
+            control.updated_at = now
+            self._audit(session, "practice.armed", {"generation": control.generation})
+            session.commit()
             return control
-        control.state = "armed"
-        control.generation += 1
-        control.latch_reason = None
-        control.updated_at = now
-        self._audit(session, "practice.armed", {"generation": control.generation})
-        session.commit()
-        return control
 
     def reset_fault(self, session: Session, *, confirmation: str) -> PracticeRuntimeControl:
         """Explicitly clear a fault only after independent clean reconciliation."""
-        if confirmation != "RESET PRACTICE FAULT":
-            raise PracticeOrderError("Explicit fault reset confirmation is required")
-        control = self._lock_control(session)
-        if control.state != "fault":
-            raise PracticeOrderError("Only a faulted Practice engine may be reset")
-        now = self.clock()
-        if (
-            control.last_reconciled_at is None
-            or _as_utc(control.last_reconciled_at) > now
-            or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
-            or not control.reconciliation_healthy
-        ):
-            raise PracticeOrderError("A fresh clean Practice reconciliation is required")
-        unresolved = session.scalar(
-            select(func.count())
-            .select_from(PracticeOrderIntent)
-            .where(
-                PracticeOrderIntent.account_hash == self._account_hash(),
-                PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled", "working")),
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            if confirmation != "RESET PRACTICE FAULT":
+                raise PracticeOrderError("Explicit fault reset confirmation is required")
+            control = self._lock_control(session)
+            if control.state != "fault":
+                raise PracticeOrderError("Only a faulted Practice engine may be reset")
+            now = self.clock()
+            if (
+                control.last_reconciled_at is None
+                or _as_utc(control.last_reconciled_at) > now
+                or now - _as_utc(control.last_reconciled_at) > RECONCILIATION_MAX_AGE
+                or not control.reconciliation_healthy
+            ):
+                raise PracticeOrderError("A fresh clean Practice reconciliation is required")
+            unresolved = session.scalar(
+                select(func.count())
+                .select_from(PracticeOrderIntent)
+                .where(
+                    PracticeOrderIntent.account_hash == self._account_hash(),
+                    PracticeOrderIntent.state.in_(
+                        ("unknown", "submitting", "part_filled", "working")
+                    ),
+                )
             )
-        )
-        if unresolved:
-            raise PracticeOrderError("Unresolved Practice orders prevent fault reset")
-        control.state = "paused"
-        control.generation += 1
-        control.latch_reason = "owner_fault_reset"
-        control.updated_at = now
-        self._audit(session, "practice.fault_reset", {"generation": control.generation})
-        session.commit()
-        return control
+            if unresolved:
+                raise PracticeOrderError("Unresolved Practice orders prevent fault reset")
+            control.state = "paused"
+            control.generation += 1
+            control.latch_reason = "owner_fault_reset"
+            control.updated_at = now
+            self._audit(session, "practice.fault_reset", {"generation": control.generation})
+            session.commit()
+            return control
 
     def submit(
         self,
@@ -620,7 +699,7 @@ class PracticeExecutionService:
                 reason="PRACTICE_ORDER_CLIENT_UNAVAILABLE",
             )
 
-        with _ExecutorLock(session, allow_sqlite_for_tests=self.allow_sqlite_for_tests) as lock:
+        with self._executor_lock(session) as lock:
             if not lock.acquired:
                 return self._persist_blocked(
                     session,
@@ -631,6 +710,7 @@ class PracticeExecutionService:
                     account_hash=account_hash,
                     reason="EXECUTOR_LOCK_UNAVAILABLE",
                 )
+            lock.assert_held()
             raced = session.scalar(
                 select(PracticeOrderIntent).where(PracticeOrderIntent.dedupe_key == dedupe_key)
             )
@@ -675,6 +755,7 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 control_generation=current_control.generation,
+                coordinator=lock,
             )
 
     def _reserve_and_send(
@@ -687,6 +768,7 @@ class PracticeExecutionService:
         dedupe_key: str,
         account_hash: str,
         control_generation: int,
+        coordinator: _ExecutorLock,
     ) -> PracticeOrderIntent:
         """Called with the single-executor lock held through reservation and POST."""
         if self.order_client is None:
@@ -888,6 +970,7 @@ class PracticeExecutionService:
             if raced is not None:
                 return raced
             raise
+        coordinator.assert_held()
         current_control = session.get(PracticeRuntimeControl, "practice", populate_existing=True)
         if (
             current_control is None
@@ -913,8 +996,11 @@ class PracticeExecutionService:
         self._audit(session, "practice.order_submitting", {"intent_id": intent.id})
         session.commit()
         try:
+            coordinator.assert_held()
             response = self.order_client.submit_market_order(instruction)
+            coordinator.assert_held()
         except PracticeOrderRejected as exc:
+            coordinator.assert_held()
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = f"BROKER_REJECTED_{exc.status_code}"
             intent.updated_at = self.clock()
@@ -931,13 +1017,28 @@ class PracticeExecutionService:
             )
             session.commit()
             return intent
+        except PracticeOrderError as exc:
+            if "coordinator" in str(exc).lower() or "lock" in str(exc).lower():
+                raise PracticeOrderError("Practice outcome requires reconciliation") from None
+            coordinator.assert_held()
+            self._mark_unknown(session, intent, current_control)
+            return intent
         except Exception:
+            coordinator.assert_held()
             self._mark_unknown(session, intent, current_control)
             return intent
         self._apply_order_response(session, intent, current_control, response)
         return intent
 
     def reconcile(self, session: Session) -> PracticeReconciliationRecord:
+        """Serialize read, replay, projection, and cursor advancement with admission."""
+        with self._executor_lock(session, blocking=True) as lock:
+            lock.assert_held()
+            result = self._reconcile_under_lock(session)
+            lock.assert_held()
+            return result
+
+    def _reconcile_under_lock(self, session: Session) -> PracticeReconciliationRecord:
         """Replay transactions and compare a stable broker snapshot before cursor advance."""
         self._require_read_configuration()
         if self.read_client is None:
@@ -1629,13 +1730,18 @@ class PracticeExecutionService:
             raise PracticeOrderError("Practice read configuration is unavailable")
 
     def _require_submission_configuration(self, session: Session) -> None:
-        # Until authoritative risk snapshots and external-send concurrency
-        # acceptance tests exist, real Practice transport must fail closed.
-        if not (
-            self.allow_sqlite_for_tests
-            and session.get_bind().dialect.name == "sqlite"
-            and self.settings.app_env == "test"
-        ):
+        # Only an explicit test-only injected transport may cross this code path.
+        # The production OANDA transport is never allowed to submit from this
+        # service, regardless of environment toggles or broker credentials.
+        dialect = session.get_bind().dialect.name
+        is_test_transport = (
+            self.settings.app_env == "test"
+            and getattr(self.order_client, "test_only_transport", False) is True
+        )
+        test_database_allowed = (dialect == "sqlite" and self.allow_sqlite_for_tests) or (
+            dialect == "postgresql" and self.allow_test_submission
+        )
+        if not is_test_transport or not test_database_allowed:
             raise PracticeOrderError("Practice submission disabled pending safety acceptance")
         if self.settings.execution_mode != "practice":
             raise PracticeOrderError("Practice orders require Practice mode")
@@ -1669,7 +1775,6 @@ class PracticeExecutionService:
             )
         ):
             raise PracticeOrderError("Practice order client is not configured")
-        dialect = session.get_bind().dialect.name
         if dialect != "postgresql" and not (dialect == "sqlite" and self.allow_sqlite_for_tests):
             raise PracticeOrderError("Practice order submission requires PostgreSQL")
 

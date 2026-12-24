@@ -45,6 +45,11 @@ def create_app(
         resolved_settings,
         order_client=order_client,
         read_client=read_client,
+        allow_sqlite_for_tests=(
+            resolved_settings.app_env == "test"
+            and engine is not None
+            and engine.dialect.name == "sqlite"
+        ),
     )
 
     @asynccontextmanager

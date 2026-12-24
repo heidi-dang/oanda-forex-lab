@@ -53,7 +53,9 @@ jobs:
         run: uv run --locked ruff format --check backend tests migrations scripts
       - name: Mypy
         run: uv run --locked mypy backend scripts/create_owner_hash.py scripts/test_migration_0004.py
-      - name: Offline tests
+      - name: Offline and PostgreSQL tests
+        env:
+          TEST_POSTGRES_URL: postgresql+psycopg://oanda_test:test_only_password@localhost:5432/oanda_test
         run: |
           uv run --locked pytest --cov-branch --cov=backend.core.config --cov=backend.core.status --cov=backend.api.auth --cov=backend.api.execution --cov=backend.brokers.oanda_read_only --cov=backend.brokers.oanda_practice_orders --cov=backend.brokers.oanda_schemas --cov=backend.market_data.calendar --cov=backend.market_data.ingest --cov=backend.market_data.schemas --cov=backend.storage.models --cov=backend.domain.signals --cov=backend.strategies.baselines --cov=backend.risk.engine --cov=backend.simulation.engine --cov=backend.backtesting.accounting --cov=backend.backtesting.experiments --cov=backend.backtesting.service --cov=backend.backtesting.metrics --cov=backend.backtesting.splits --cov=backend.backtesting.runner --cov=backend.backtesting.exports --cov=backend.execution.practice --cov=backend.execution.state --cov=backend.main --cov-report=term-missing --cov-report=json:/tmp/oanda-s1-coverage.json --cov-fail-under=80
           uv run --locked python -c 'import json; files = json.load(open("/tmp/oanda-s1-coverage.json"))["files"]; coverage = {name: files[name]["summary"]["percent_branches_covered"] for name in ("backend/core/config.py", "backend/risk/engine.py", "backend/execution/state.py")}; assert all(value > 90 for value in coverage.values()), f"config/risk/state branch coverage below 90%: {coverage}"'

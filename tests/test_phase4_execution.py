@@ -124,6 +124,8 @@ class FakeReadClient:
 
 
 class FakeOrderClient:
+    test_only_transport = True
+
     def __init__(
         self,
         response: object | Any | None = None,
@@ -280,6 +282,7 @@ def _service(
     settings: Settings | None = None,
     order_client: FakeOrderClient | None = None,
     read_client: FakeReadClient | None = None,
+    allow_test_submission: bool = False,
 ) -> PracticeExecutionService:
     return PracticeExecutionService(
         settings or _submission_settings(),
@@ -288,6 +291,7 @@ def _service(
         risk_engine=RiskEngine(RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})),
         clock=lambda: NOW,
         allow_sqlite_for_tests=True,
+        allow_test_submission=allow_test_submission,
     )
 
 

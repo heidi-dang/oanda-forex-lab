@@ -26,6 +26,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["postgres: requires the disposable PostgreSQL integration service"]
 
 [tool.ruff]
 target-version = "py312"
