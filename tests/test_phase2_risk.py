@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.domain.signals import Signal
+from backend.risk.context import RiskSnapshotSource, build_authoritative_practice_context
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy, RiskReason
 
 NOW = datetime(2026, 1, 5, 1, 0, tzinfo=UTC)
@@ -69,6 +70,44 @@ def make_context(**updates: object) -> RiskContext:
 
 def make_engine() -> RiskEngine:
     return RiskEngine(RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")}))
+
+
+def make_authoritative_context(
+    context: RiskContext,
+    *,
+    now: datetime = NOW,
+    control_state: str = "armed",
+    scope_hash: str = "a" * 64,
+    account_hash: str = "b" * 64,
+    expected_scope_hash: str | None = None,
+    expected_account_hash: str | None = None,
+    reconciliation_at: datetime = NOW,
+) -> RiskContext:
+    policy = make_engine().policy
+    snapshot = RiskSnapshotSource(
+        snapshot_id="snapshot-synthetic-1",
+        scope_hash=scope_hash,
+        account_hash=account_hash,
+        captured_at=NOW,
+        reconciled_at=reconciliation_at,
+        control_generation=7,
+        control_state=control_state,  # type: ignore[arg-type]
+        submission_authorized=True,
+        approved_instrument=context.signal.instrument,
+        strategy_id=context.signal.strategy_id,
+        strategy_version=context.signal.strategy_version,
+        parameter_hash=context.signal.parameter_hash,
+        risk_policy_hash=policy.policy_hash,
+        context_inputs=context,
+    )
+    return build_authoritative_practice_context(
+        snapshot,
+        signal=context.signal,
+        expected_scope_hash=expected_scope_hash or scope_hash,
+        expected_account_hash=expected_account_hash or account_hash,
+        policy=policy,
+        now=now,
+    )
 
 
 def test_approved_long_and_short_sizes_round_down_within_all_caps() -> None:
@@ -168,6 +207,51 @@ def test_daily_loss_and_drawdown_caps_use_adjusted_accounting() -> None:
     assert RiskReason.DRAWDOWN in drawdown_stop.reason_codes
 
 
+def test_audit_counterexample_daily_loss_and_future_signal_fail_closed() -> None:
+    engine = make_engine()
+    over_daily_cap = engine.evaluate(
+        make_context(nav=Decimal("9898.0001"), day_start_nav=Decimal("10000"))
+    )
+    future_signal = make_signal().model_copy(
+        update={"bar_end_utc": NOW + timedelta(minutes=15)}
+    )
+    future = engine.evaluate(make_context(signal=future_signal))
+
+    assert over_daily_cap.approved is False
+    assert RiskReason.DAILY_LOSS in over_daily_cap.reason_codes
+    assert future.approved is False
+    assert RiskReason.CLOCK_SKEW in future.reason_codes
+
+
+def test_approved_loss_never_exceeds_remaining_aggregate_daily_or_drawdown_caps() -> None:
+    for nav, start_nav, high_water, reserved in (
+        ("10000", "10000", "10000", "10"),
+        ("9900", "10000", "10000", "5"),
+        ("9800", "9800", "10000", "20"),
+    ):
+        context = make_context(
+            nav=Decimal(nav),
+            day_start_nav=Decimal(start_nav),
+            high_water_nav_adjusted=Decimal(high_water),
+            open_and_reserved_stop_risk=Decimal(reserved),
+        )
+        decision = make_engine().evaluate(context)
+        if decision.approved:
+            daily_loss = max(Decimal("0"), Decimal(start_nav) - Decimal(nav))
+            drawdown = max(Decimal("0"), Decimal(high_water) - Decimal(nav))
+            assert decision.estimated_total_loss <= decision.allowed_loss_budget
+            assert decision.allowed_loss_budget <= Decimal(nav) * Decimal("0.0025")
+            assert decision.allowed_loss_budget <= (
+                Decimal(nav) * Decimal("0.005") - Decimal(reserved)
+            )
+            assert decision.allowed_loss_budget <= (
+                Decimal(start_nav) * Decimal("0.01") - daily_loss - Decimal(reserved)
+            )
+            assert decision.allowed_loss_budget <= (
+                Decimal(high_water) * Decimal("0.05") - drawdown - Decimal(reserved)
+            )
+
+
 def test_notional_margin_and_minimum_size_caps_block_unsafe_units() -> None:
     engine = make_engine()
     notional_limit = engine.evaluate(make_context(gross_notional=Decimal("9999.90")))
@@ -195,6 +279,7 @@ def test_required_spread_calibration_fails_closed_when_absent() -> None:
 def test_risk_reducing_exit_is_allowed_while_paused_without_entry_dependencies() -> None:
     context = make_context(
         signal=make_signal("FLAT", stop_distance=None),
+        current_position_units=Decimal("150"),
         paused=True,
         quote_time=None,
         market_tradeable=False,
@@ -205,8 +290,22 @@ def test_risk_reducing_exit_is_allowed_while_paused_without_entry_dependencies()
     decision = make_engine().evaluate(context)
 
     assert decision.approved is True
+    assert decision.action == "REDUCE"
     assert decision.reason_codes == (RiskReason.RISK_REDUCING_EXIT,)
-    assert decision.signed_units == Decimal("0")
+    assert decision.signed_units == Decimal("-150")
+
+    no_position = make_engine().evaluate(
+        make_context(signal=make_signal("FLAT", stop_distance=None))
+    )
+    assert no_position.approved is False
+    assert RiskReason.STRATEGY_CONFLICT in no_position.reason_codes
+
+
+def test_entry_is_rejected_when_the_authoritative_position_is_nonzero() -> None:
+    decision = make_engine().evaluate(make_context(current_position_units=Decimal("-100")))
+
+    assert decision.approved is False
+    assert RiskReason.STRATEGY_CONFLICT in decision.reason_codes
 
 
 def test_local_research_context_does_not_bypass_practice_mode_denial() -> None:
@@ -223,17 +322,63 @@ def test_local_research_context_does_not_bypass_practice_mode_denial() -> None:
 
 
 def test_practice_risk_requires_an_explicit_positive_adverse_price_delta() -> None:
-    authorized = make_context(
-        execution_mode="practice",
-        practice_submission_authorized=True,
-        paused=False,
-    )
+    authorized = make_authoritative_context(make_context())
     decision = make_engine().evaluate(authorized)
     assert decision.approved is False
     assert decision.reason_codes == (RiskReason.INVALID_SIZE,)
 
-    bounded = authorized.model_copy(update={"max_adverse_price_delta": Decimal("0.0002")})
+    bounded = make_authoritative_context(
+        make_context(max_adverse_price_delta=Decimal("0.0002"))
+    )
     assert make_engine().evaluate(bounded).approved is True
+
+
+def test_authoritative_snapshot_binds_scope_strategy_policy_and_freshness() -> None:
+    base = make_context(max_adverse_price_delta=Decimal("0.0002"))
+    valid = make_authoritative_context(base)
+    assert valid.risk_snapshot_hash is not None
+    assert valid.account_matches is True
+    assert valid.control_generation == 7
+    assert make_engine().evaluate(valid).approved is True
+
+    wrong_scope = make_authoritative_context(
+        base,
+        expected_scope_hash="c" * 64,
+    )
+    assert RiskReason.ACCOUNT_MISMATCH in make_engine().evaluate(wrong_scope).reason_codes
+
+    stale = make_authoritative_context(base, now=NOW + timedelta(seconds=16))
+    assert RiskReason.STALE_RECONCILIATION in make_engine().evaluate(stale).reason_codes
+
+
+def test_authoritative_snapshot_blocks_changed_strategy_parameters() -> None:
+    base = make_context(max_adverse_price_delta=Decimal("0.0002"))
+    snapshot = RiskSnapshotSource(
+        snapshot_id="snapshot-synthetic-2",
+        scope_hash="a" * 64,
+        account_hash="b" * 64,
+        captured_at=NOW,
+        reconciled_at=NOW,
+        control_generation=1,
+        control_state="armed",
+        submission_authorized=True,
+        approved_instrument="EUR_USD",
+        strategy_id="TEST",
+        strategy_version="1.0.0",
+        parameter_hash="c" * 64,
+        risk_policy_hash=make_engine().policy.policy_hash,
+        context_inputs=base,
+    )
+    context = build_authoritative_practice_context(
+        snapshot,
+        signal=base.signal,
+        expected_scope_hash="a" * 64,
+        expected_account_hash="b" * 64,
+        policy=make_engine().policy,
+        now=NOW,
+    )
+
+    assert RiskReason.STRATEGY_CONFLICT in make_engine().evaluate(context).reason_codes
 
 
 def test_policy_caps_cannot_be_increased_above_plan_limits() -> None:

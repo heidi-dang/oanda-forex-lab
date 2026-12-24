@@ -7,6 +7,7 @@ import pytest
 
 from backend.domain.signals import PortfolioView
 from backend.market_data.schemas import CandleBatch, CandlePrice
+from backend.strategies import baselines
 from backend.strategies.baselines import (
     DonchianBreakoutStrategy,
     DonchianParams,
@@ -17,6 +18,7 @@ from backend.strategies.baselines import (
     RegimeFilterParams,
     RsiRevertParams,
     RsiRevertStrategy,
+    StrategyNoEntry,
     exponential_moving_average,
     relative_strength_index,
 )
@@ -79,6 +81,38 @@ def test_ema_cross_emits_symmetric_short_intent() -> None:
     assert signal.reason_codes == ("EMA_CROSS_DOWN",)
 
 
+def test_strategy_reports_nonpositive_atr_and_never_emits_an_unprotected_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = make_batch(["3", "2", "1", "2", "3"])
+    strategy = EmaCrossStrategy(EmaCrossParams(fast_period=2, slow_period=3, atr_period=2))
+    monkeypatch.setattr(baselines, "_atr", lambda candles, period: Decimal("0"))
+
+    result = strategy.on_bar(
+        batch,
+        PortfolioView(nav=Decimal("10000")),
+        as_of=batch.candles[-1].time + timedelta(minutes=15),
+    )
+
+    assert isinstance(result, StrategyNoEntry)
+    assert result.reason_codes == ("ATR_NOT_POSITIVE",)
+
+
+def test_strategy_parameters_cannot_be_replaced_or_drift_from_the_frozen_hash() -> None:
+    strategy = EmaCrossStrategy(EmaCrossParams(fast_period=2, slow_period=3, atr_period=2))
+    with pytest.raises(AttributeError):
+        strategy.params = EmaCrossParams(fast_period=3, slow_period=4, atr_period=2)  # type: ignore[misc]
+
+    strategy._params = EmaCrossParams(fast_period=3, slow_period=4, atr_period=2)
+    with pytest.raises(RuntimeError, match="changed after initialization"):
+        strategy.on_bar(
+            make_batch(["3", "2", "1", "2", "3"]),
+            PortfolioView(nav=Decimal("10000")),
+            as_of=make_batch(["3", "2", "1", "2", "3"]).candles[-1].time
+            + timedelta(minutes=15),
+        )
+
+
 def test_rsi_reversion_waits_for_recovery_and_exits_at_mean() -> None:
     batch = make_batch(["10", "9", "8", "9"])
     as_of = batch.candles[-1].time + timedelta(minutes=15)
@@ -108,6 +142,32 @@ def test_rsi_reversion_waits_for_recovery_and_exits_at_mean() -> None:
     assert entry.reason_codes == ("RSI_RECOVERED_FROM_OVERSOLD", "RANGE_REGIME")
     assert exit_signal is not None and exit_signal.side == "FLAT"
     assert exit_signal.reason_codes == ("RSI_MEAN_REACHED",)
+
+
+def test_rsi_reducing_exit_is_not_suppressed_by_a_changed_trend_regime() -> None:
+    batch = make_batch(["10", "9", "8", "9"])
+    as_of = batch.candles[-1].time + timedelta(minutes=15)
+    strategy = RsiRevertStrategy(
+        RsiRevertParams(
+            period=2,
+            lower_threshold=Decimal("30"),
+            upper_threshold=Decimal("70"),
+            trend_fast_period=2,
+            trend_slow_period=3,
+            atr_period=2,
+            max_trend_atr_multiple=Decimal("0.001"),
+        )
+    )
+
+    exit_signal = strategy.on_bar(
+        batch,
+        PortfolioView(position_units=Decimal("10"), nav=Decimal("10000")),
+        as_of=as_of,
+    )
+
+    assert exit_signal is not None
+    assert getattr(exit_signal, "side", None) == "FLAT"
+    assert getattr(exit_signal, "reason_codes", ()) == ("RSI_MEAN_REACHED",)
 
 
 def test_rsi_reversion_emits_symmetric_short_and_bounded_time_exit() -> None:
@@ -205,6 +265,24 @@ def test_donchian_breakout_emits_symmetric_short_and_bounded_time_exit() -> None
     assert entry.reason_codes == ("DONCHIAN_LOWER_BREAKOUT",)
     assert time_exit is not None and time_exit.side == "FLAT"
     assert time_exit.reason_codes == ("DONCHIAN_MAX_HOLD_EXIT",)
+
+
+def test_donchian_exit_remains_available_when_atr_is_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = make_batch(["10", "10", "10", "9"])
+    strategy = DonchianBreakoutStrategy(DonchianParams(channel_period=3, atr_period=2))
+    monkeypatch.setattr(baselines, "_atr", lambda candles, period: None)
+
+    exit_signal = strategy.on_bar(
+        batch,
+        PortfolioView(position_units=Decimal("10"), nav=Decimal("10000")),
+        as_of=batch.candles[-1].time + timedelta(minutes=15),
+    )
+
+    assert exit_signal is not None
+    assert getattr(exit_signal, "side", None) == "FLAT"
+    assert getattr(exit_signal, "reason_codes", ()) == ("DONCHIAN_LOWER_CHANNEL_EXIT",)
 
 
 def test_strategies_ignore_incomplete_bars_and_reset_warmup_after_data_gap() -> None:

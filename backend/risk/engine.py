@@ -17,6 +17,7 @@ from backend.market_data.schemas import InstrumentName
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
+RECONCILIATION_FRESHNESS_SECONDS = 15
 
 
 class RiskReason(StrEnum):
@@ -45,6 +46,7 @@ class RiskReason(StrEnum):
     MARKET_CLOSED = "MARKET_CLOSED"
     CONSECUTIVE_LOSSES = "CONSECUTIVE_LOSSES"
     RISK_REDUCING_EXIT = "RISK_REDUCING_EXIT"
+    STALE_RECONCILIATION = "STALE_RECONCILIATION"
 
 
 class RiskPolicy(BaseModel):
@@ -125,6 +127,7 @@ class RiskContext(BaseModel):
     open_positions: int = 0
     order_attempts_today: int = 0
     consecutive_losses: int = 0
+    current_position_units: Decimal = ZERO
     price: Decimal = ZERO
     spread: Decimal | None = None
     max_adverse_price_delta: Decimal | None = None
@@ -144,8 +147,12 @@ class RiskContext(BaseModel):
     strategy_conflict: bool = False
     unresolved_order: bool = False
     account_matches: bool = False
+    risk_snapshot_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    risk_snapshot_at: AwareDatetime | None = None
+    reconciliation_at: AwareDatetime | None = None
+    control_generation: int | None = Field(default=None, ge=0)
 
-    @field_validator("now", "quote_time")
+    @field_validator("now", "quote_time", "risk_snapshot_at", "reconciliation_at")
     @classmethod
     def normalize_times_to_utc(cls, value: datetime | None) -> datetime | None:
         return value.astimezone(UTC) if value is not None else None
@@ -169,12 +176,14 @@ class RiskDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     approved: bool
+    action: Literal["OPEN", "REDUCE"] = "OPEN"
     reason_codes: tuple[RiskReason, ...]
     signed_units: Decimal
     estimated_loss_per_unit: Decimal | None
     estimated_total_loss: Decimal
     allowed_loss_budget: Decimal
     policy_hash: str
+    risk_snapshot_hash: str | None = None
 
 
 class RiskEngine:
@@ -187,18 +196,40 @@ class RiskEngine:
         ):
             return self._blocked((RiskReason.MODE_DENIED,))
         if context.execution_mode == "practice" and (
+            context.risk_snapshot_hash is None
+            or context.risk_snapshot_at is None
+            or context.reconciliation_at is None
+            or context.control_generation is None
+        ):
+            return self._blocked((RiskReason.MODE_DENIED,))
+        if context.execution_mode == "practice" and (
             context.max_adverse_price_delta is None or context.max_adverse_price_delta <= ZERO
         ):
             return self._blocked((RiskReason.INVALID_SIZE,))
+        if context.execution_mode == "practice":
+            if context.now < context.risk_snapshot_at or context.now < context.reconciliation_at:
+                return self._blocked((RiskReason.CLOCK_SKEW,))
+            if (
+                context.now - context.reconciliation_at
+            ).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
+                return self._blocked((RiskReason.STALE_RECONCILIATION,))
+            if (
+                context.now - context.risk_snapshot_at
+            ).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
+                return self._blocked((RiskReason.STALE_RECONCILIATION,))
         if context.signal.side == "FLAT":
+            if context.current_position_units == ZERO:
+                return self._blocked((RiskReason.STRATEGY_CONFLICT,))
             return RiskDecision(
                 approved=True,
+                action="REDUCE",
                 reason_codes=(RiskReason.RISK_REDUCING_EXIT,),
-                signed_units=ZERO,
+                signed_units=-context.current_position_units,
                 estimated_loss_per_unit=None,
                 estimated_total_loss=ZERO,
                 allowed_loss_budget=ZERO,
                 policy_hash=self.policy.policy_hash,
+                risk_snapshot_hash=context.risk_snapshot_hash,
             )
         reasons: list[RiskReason] = []
         if context.paused:
@@ -229,6 +260,8 @@ class RiskEngine:
             reasons.append(RiskReason.EXPOSURE_LIMIT)
         if context.open_positions >= self.policy.max_positions:
             reasons.append(RiskReason.EXPOSURE_LIMIT)
+        if context.current_position_units != ZERO:
+            reasons.append(RiskReason.STRATEGY_CONFLICT)
         if context.open_and_reserved_stop_risk < ZERO or context.gross_notional < ZERO:
             reasons.append(RiskReason.INVALID_SIZE)
         if context.current_margin < ZERO:
@@ -347,12 +380,14 @@ class RiskEngine:
         signed_units = units if context.signal.side == "LONG" else -units
         return RiskDecision(
             approved=True,
+            action="OPEN",
             reason_codes=(),
             signed_units=signed_units,
             estimated_loss_per_unit=loss_per_unit,
             estimated_total_loss=estimated_loss,
             allowed_loss_budget=allowed_loss,
             policy_hash=self.policy.policy_hash,
+            risk_snapshot_hash=context.risk_snapshot_hash,
         )
 
     def _blocked(
@@ -363,12 +398,14 @@ class RiskEngine:
     ) -> RiskDecision:
         return RiskDecision(
             approved=False,
+            action="OPEN",
             reason_codes=reasons,
             signed_units=ZERO,
             estimated_loss_per_unit=None,
             estimated_total_loss=ZERO,
             allowed_loss_budget=allowed_loss,
             policy_hash=self.policy.policy_hash,
+            risk_snapshot_hash=None,
         )
 
 

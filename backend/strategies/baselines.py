@@ -32,7 +32,36 @@ class Strategy(Protocol):
         portfolio: PortfolioView,
         *,
         as_of: datetime,
-    ) -> Signal | None: ...
+    ) -> Signal | StrategyNoEntry | None: ...
+
+
+class StrategyNoEntry(BaseModel):
+    """An attempted entry that the strategy refuses for a specific reason."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    reason_codes: tuple[str, ...] = Field(min_length=1)
+
+
+class _FrozenParameterizedStrategy[P: BaseModel]:
+    _params: P
+    _parameter_hash: str
+
+    def _initialize_parameters(self, params: P) -> None:
+        self._params = params
+        self._parameter_hash = _parameter_hash(params)
+
+    @property
+    def params(self) -> P:
+        return self._params
+
+    @property
+    def parameter_hash(self) -> str:
+        return self._parameter_hash
+
+    def _assert_parameter_hash(self) -> None:
+        if _parameter_hash(self._params) != self._parameter_hash:
+            raise RuntimeError("Strategy parameters changed after initialization")
 
 
 class NoTradeStrategy:
@@ -47,7 +76,7 @@ class NoTradeStrategy:
         portfolio: PortfolioView,
         *,
         as_of: datetime,
-    ) -> Signal | None:
+    ) -> Signal | StrategyNoEntry | None:
         return None
 
 
@@ -165,17 +194,16 @@ class RegimeFilter:
         )
 
 
-class EmaCrossStrategy:
+class EmaCrossStrategy(_FrozenParameterizedStrategy[EmaCrossParams]):
     strategy_id = "EMA_CROSS"
     strategy_version = "1.0.0"
 
     def __init__(self, params: EmaCrossParams | None = None) -> None:
-        self.params = params or EmaCrossParams()
-        self.parameter_hash = _parameter_hash(self.params)
-        self.history_lookback = max(
-            self.params.slow_period * 5 + 1,
-            self.params.atr_period + 1,
-        )
+        self._initialize_parameters(params or EmaCrossParams())
+
+    @property
+    def history_lookback(self) -> int:
+        return max(self.params.slow_period * 5 + 1, self.params.atr_period + 1)
 
     def on_bar(
         self,
@@ -183,7 +211,8 @@ class EmaCrossStrategy:
         portfolio: PortfolioView,
         *,
         as_of: datetime,
-    ) -> Signal | None:
+    ) -> Signal | StrategyNoEntry | None:
+        self._assert_parameter_hash()
         candles = _eligible_candles(batch, as_of)
         closes = _mid_closes(candles)
         fast = exponential_moving_average(closes, self.params.fast_period)
@@ -209,14 +238,16 @@ class EmaCrossStrategy:
         )
 
 
-class RsiRevertStrategy:
+class RsiRevertStrategy(_FrozenParameterizedStrategy[RsiRevertParams]):
     strategy_id = "RSI_REVERT"
     strategy_version = "1.0.0"
 
     def __init__(self, params: RsiRevertParams | None = None) -> None:
-        self.params = params or RsiRevertParams()
-        self.parameter_hash = _parameter_hash(self.params)
-        self.history_lookback = max(
+        self._initialize_parameters(params or RsiRevertParams())
+
+    @property
+    def history_lookback(self) -> int:
+        return max(
             self.params.trend_slow_period * 5 + 1,
             self.params.period + 1,
             self.params.atr_period + 1,
@@ -228,7 +259,8 @@ class RsiRevertStrategy:
         portfolio: PortfolioView,
         *,
         as_of: datetime,
-    ) -> Signal | None:
+    ) -> Signal | StrategyNoEntry | None:
+        self._assert_parameter_hash()
         candles = _eligible_candles(batch, as_of)
         if not candles:
             return None
@@ -256,8 +288,6 @@ class RsiRevertStrategy:
             return None
         if trend_fast[-1] is None or trend_slow[-1] is None:
             return None
-        if abs(trend_fast[-1] - trend_slow[-1]) > (atr * self.params.max_trend_atr_multiple):
-            return None
         current = rsi[-1]
         previous = rsi[-2]
         reasons: tuple[str, ...]
@@ -266,14 +296,28 @@ class RsiRevertStrategy:
         ):
             side = "FLAT"
             reasons = ("RSI_MEAN_REACHED",)
-        elif portfolio.position_units == ZERO and previous < self.params.lower_threshold <= current:
-            side = "LONG"
-            reasons = ("RSI_RECOVERED_FROM_OVERSOLD", "RANGE_REGIME")
-        elif portfolio.position_units == ZERO and previous > self.params.upper_threshold >= current:
-            side = "SHORT"
-            reasons = ("RSI_REVERTED_FROM_OVERBOUGHT", "RANGE_REGIME")
         else:
-            return None
+            if (
+                abs(trend_fast[-1] - trend_slow[-1])
+                > (atr * self.params.max_trend_atr_multiple)
+            ):
+                return None
+            if (
+                portfolio.position_units == ZERO
+                and previous < self.params.lower_threshold <= current
+            ):
+                side = "LONG"
+                reasons = ("RSI_RECOVERED_FROM_OVERSOLD", "RANGE_REGIME")
+            elif (
+                portfolio.position_units == ZERO
+                and previous > self.params.upper_threshold >= current
+            ):
+                side = "SHORT"
+                reasons = ("RSI_REVERTED_FROM_OVERBOUGHT", "RANGE_REGIME")
+            else:
+                return None
+        if side != "FLAT" and atr <= ZERO:
+            return StrategyNoEntry(reason_codes=("ATR_NOT_POSITIVE",))
         stop = atr * self.params.stop_multiple if side != "FLAT" else None
         return _make_signal(
             batch,
@@ -288,17 +332,16 @@ class RsiRevertStrategy:
         )
 
 
-class DonchianBreakoutStrategy:
+class DonchianBreakoutStrategy(_FrozenParameterizedStrategy[DonchianParams]):
     strategy_id = "DONCHIAN"
     strategy_version = "1.0.0"
 
     def __init__(self, params: DonchianParams | None = None) -> None:
-        self.params = params or DonchianParams()
-        self.parameter_hash = _parameter_hash(self.params)
-        self.history_lookback = max(
-            self.params.channel_period + 1,
-            self.params.atr_period + 1,
-        )
+        self._initialize_parameters(params or DonchianParams())
+
+    @property
+    def history_lookback(self) -> int:
+        return max(self.params.channel_period + 1, self.params.atr_period + 1)
 
     def on_bar(
         self,
@@ -306,7 +349,8 @@ class DonchianBreakoutStrategy:
         portfolio: PortfolioView,
         *,
         as_of: datetime,
-    ) -> Signal | None:
+    ) -> Signal | StrategyNoEntry | None:
+        self._assert_parameter_hash()
         candles = _eligible_candles(batch, as_of)
         if not candles:
             return None
@@ -333,9 +377,6 @@ class DonchianBreakoutStrategy:
             return None
         prior_high = max(item.mid.high for item in prior if item.mid is not None)
         prior_low = min(item.mid.low for item in prior if item.mid is not None)
-        atr = _atr(candles, self.params.atr_period)
-        if atr is None:
-            return None
         close = current.mid.close
         if portfolio.position_units > ZERO and close < prior_low:
             side = "FLAT"
@@ -351,6 +392,9 @@ class DonchianBreakoutStrategy:
             reasons = ("DONCHIAN_LOWER_BREAKOUT",)
         else:
             return None
+        atr = _atr(candles, self.params.atr_period)
+        if side != "FLAT" and (atr is None or atr <= ZERO):
+            return StrategyNoEntry(reason_codes=("ATR_NOT_POSITIVE",))
         stop = atr * self.params.stop_multiple if side != "FLAT" else None
         return _make_signal(
             batch,
@@ -476,7 +520,7 @@ def _cross_signal(
     strategy_id: str,
     strategy_version: str,
     parameter_hash: str,
-) -> Signal | None:
+) -> Signal | StrategyNoEntry | None:
     if portfolio.position_units > ZERO and crossed_down:
         side = "FLAT"
         reasons = ("EMA_CROSS_DOWN_EXIT",)
@@ -491,9 +535,9 @@ def _cross_signal(
         reasons = ("EMA_CROSS_DOWN",)
     else:
         return None
+    if side != "FLAT" and (atr is None or atr <= ZERO):
+        return StrategyNoEntry(reason_codes=("ATR_NOT_POSITIVE",))
     stop = atr * stop_multiple if side != "FLAT" and atr is not None else None
-    if side != "FLAT" and stop is None:
-        return None
     return _make_signal(
         batch,
         candle,

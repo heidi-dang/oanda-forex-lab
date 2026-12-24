@@ -33,8 +33,10 @@ from backend.core.config import Settings
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import Signal
 from backend.execution.practice import (
-    PracticeExecutionService,
     _ExecutorLock,
+    PracticeExecutionService,
+    _adverse_price_bound,
+    _maximum_exposure_price,
 )
 from backend.execution.state import (
     IntentState,
@@ -42,6 +44,7 @@ from backend.execution.state import (
     transition_state,
 )
 from backend.main import create_app
+from backend.risk.context import RiskSnapshotSource, build_authoritative_practice_context
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
 from backend.storage.models import (
     AuditEvent,
@@ -197,7 +200,7 @@ def _instrument() -> InstrumentSpec:
 
 
 def _risk_context(signal: Signal) -> RiskContext:
-    return RiskContext(
+    context_inputs = RiskContext(
         signal=signal,
         now=NOW,
         quote_time=NOW,
@@ -219,6 +222,31 @@ def _risk_context(signal: Signal) -> RiskContext:
         data_gap=False,
         instrument_allowed=True,
         account_matches=True,
+    )
+    policy = RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})
+    snapshot = RiskSnapshotSource(
+        snapshot_id="synthetic-phase4-risk-snapshot",
+        scope_hash="a" * 64,
+        account_hash="b" * 64,
+        captured_at=NOW,
+        reconciled_at=NOW,
+        control_generation=3,
+        control_state="armed",
+        submission_authorized=True,
+        approved_instrument=signal.instrument,
+        strategy_id=signal.strategy_id,
+        strategy_version=signal.strategy_version,
+        parameter_hash=signal.parameter_hash,
+        risk_policy_hash=policy.policy_hash,
+        context_inputs=context_inputs,
+    )
+    return build_authoritative_practice_context(
+        snapshot,
+        signal=signal,
+        expected_scope_hash="a" * 64,
+        expected_account_hash="b" * 64,
+        policy=policy,
+        now=NOW,
     )
 
 
@@ -611,6 +639,71 @@ def test_default_disabled_configuration_never_calls_order_transport() -> None:
     finally:
         session.close()
         engine.dispose()
+
+
+def test_practice_submission_rejects_unattested_caller_risk_context() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(response=object())
+    service = _service(order_client=fake_order)
+    signal = _signal()
+    unattested = _risk_context(signal).model_copy(
+        update={
+            "risk_snapshot_hash": None,
+            "risk_snapshot_at": None,
+            "reconciliation_at": None,
+            "control_generation": None,
+        }
+    )
+    try:
+        intent = service.submit(
+            session,
+            signal=signal,
+            context=unattested,
+            instrument=_instrument(),
+        )
+
+        assert intent.state == "blocked"
+        assert intent.error_code == "AUTHORITATIVE_RISK_SNAPSHOT_REQUIRED"
+        assert fake_order.instructions == []
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_practice_reducing_signal_never_uses_the_entry_order_transport() -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(response=object())
+    service = _service(order_client=fake_order)
+    flat_signal = _signal().model_copy(
+        update={"side": "FLAT", "stop_distance": None, "reason_codes": ("EXIT",)}
+    )
+    try:
+        intent = service.submit(
+            session,
+            signal=flat_signal,
+            context=_risk_context(flat_signal),
+            instrument=_instrument(),
+        )
+
+        assert intent.state == "blocked"
+        assert intent.error_code == "RISK_REDUCING_EXIT_REQUIRES_SEPARATE_CLOSE_PATH"
+        assert fake_order.instructions == []
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_short_exposure_sizing_uses_higher_price_than_short_fill_bound() -> None:
+    signal = _signal().model_copy(update={"side": "SHORT"})
+    context = _risk_context(signal)
+    instrument = _instrument()
+
+    short_fill_bound = _adverse_price_bound(context, instrument, Decimal("-1000"))
+    conservative_exposure_price = _maximum_exposure_price(context, instrument)
+
+    assert short_fill_bound == Decimal("1.10000")
+    assert conservative_exposure_price == Decimal("1.10040")
+    assert conservative_exposure_price > short_fill_bound
 
 
 def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: Any) -> None:

@@ -25,6 +25,7 @@ from backend.strategies.baselines import (
     RegimeFilter,
     RegimeFilterParams,
     Strategy,
+    StrategyNoEntry,
 )
 
 ZERO = Decimal("0")
@@ -759,6 +760,10 @@ def run_simulation(
             maximum_history_bars=max(1, min(requested_history, config.maximum_history_bars)),
         )
         strategy_signal = strategy.on_bar(history, portfolio, as_of=bar_end)
+        if isinstance(strategy_signal, StrategyNoEntry):
+            rejections.append(_rejection(bar_end, strategy, strategy_signal.reason_codes))
+            previous_complete = candle
+            continue
         if strategy_signal is None:
             previous_complete = candle
             continue

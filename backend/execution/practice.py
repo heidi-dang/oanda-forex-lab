@@ -126,6 +126,17 @@ def _adverse_price_bound(
     return bound
 
 
+def _maximum_exposure_price(context: RiskContext, spec: InstrumentSpec) -> Decimal:
+    delta = context.max_adverse_price_delta
+    if delta is None or delta <= 0:
+        raise ValueError("Practice exposure sizing requires a positive adverse-price bound")
+    quantum = Decimal("1").scaleb(-spec.display_precision)
+    maximum = (context.price + delta).quantize(quantum, rounding=ROUND_CEILING)
+    if maximum <= 0:
+        raise ValueError("The conservative exposure price must be positive")
+    return maximum
+
+
 def _json_transaction(transaction: BrokerTransaction) -> str:
     # accountID is used only for an in-memory equality check and is never persisted.
     return _canonical_json(transaction.model_dump(mode="json", exclude={"account_id"}))
@@ -400,6 +411,26 @@ class PracticeExecutionService:
             return existing
 
         now = self.clock()
+        if signal.side == "FLAT":
+            return self._persist_blocked(
+                session,
+                signal=signal,
+                context=context,
+                instrument=instrument,
+                dedupe_key=dedupe_key,
+                account_hash=account_hash,
+                reason="RISK_REDUCING_EXIT_REQUIRES_SEPARATE_CLOSE_PATH",
+            )
+        if context.risk_snapshot_hash is None:
+            return self._persist_blocked(
+                session,
+                signal=signal,
+                context=context,
+                instrument=instrument,
+                dedupe_key=dedupe_key,
+                account_hash=account_hash,
+                reason="AUTHORITATIVE_RISK_SNAPSHOT_REQUIRED",
+            )
         self._require_submission_configuration(session)
         if context.signal != signal or instrument.name != signal.instrument:
             raise PracticeOrderError("Practice order inputs do not match the approved signal")
@@ -562,7 +593,19 @@ class PracticeExecutionService:
             )
         original_price = practice_context.price
         adjusted_signal = signal.model_copy(update={"stop_distance": worst_case_stop_distance})
-        price_ratio = price_bound / original_price
+        try:
+            maximum_exposure_price = _maximum_exposure_price(practice_context, instrument)
+        except ValueError:
+            return self._persist_blocked(
+                session,
+                signal=signal,
+                context=practice_context,
+                instrument=instrument,
+                dedupe_key=dedupe_key,
+                account_hash=account_hash,
+                reason="INVALID_EXPOSURE_PRICE",
+            )
+        price_ratio = maximum_exposure_price / original_price
         practice_context = practice_context.model_copy(
             update={
                 "signal": adjusted_signal,
@@ -634,6 +677,7 @@ class PracticeExecutionService:
                     "client_extension_id": instruction.client_extension_id,
                     "risk_reasons": [],
                     "risk_policy_hash": decision.policy_hash,
+                    "risk_snapshot_hash": decision.risk_snapshot_hash,
                 }
             ),
             created_at=now,
@@ -1319,6 +1363,7 @@ class PracticeExecutionService:
                     "blocked_reason": reason,
                     "price_observed": format(context.price, "f"),
                     "metadata_precision": instrument.display_precision,
+                    "risk_snapshot_hash": context.risk_snapshot_hash,
                 }
             ),
             error_code=_safe_error_code(reason),

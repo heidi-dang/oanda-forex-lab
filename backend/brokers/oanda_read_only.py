@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
+from hashlib import sha256
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -30,7 +35,45 @@ MAX_CANDLE_HISTORY = 100000
 MAX_CANDLE_PAGES = 20
 REST_REQUESTS_PER_SECOND = 5
 MAX_ATTEMPTS = 3
+REQUEST_DEADLINE_SECONDS = 15.0
 RESEARCH_INSTRUMENTS = frozenset({"EUR_USD", "AUD_USD", "USD_JPY"})
+_ACCOUNT_PATH_RE = re.compile(r"(/v3/accounts/)\d+(?:-\d+){3}")
+_BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*")
+
+
+@dataclass
+class _RequestBudget:
+    clock: Callable[[], float]
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    next_request_at: float = 0.0
+    backoff_until: float = 0.0
+
+
+_REQUEST_BUDGETS: dict[tuple[str, int], _RequestBudget] = {}
+_REQUEST_BUDGETS_LOCK = threading.Lock()
+
+
+class OandaHttpLogRedactionFilter(logging.Filter):
+    """Remove account path segments and bearer values from HTTPX log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        message = _ACCOUNT_PATH_RE.sub(r"\1<redacted>", message)
+        message = _BEARER_RE.sub(r"\1<redacted>", message)
+        record.msg = message
+        record.args = ()
+        return True
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _shared_request_budget(account_id: str, clock: Callable[[], float]) -> _RequestBudget:
+    # The account ID itself is never retained in the process-wide budget registry.
+    key = (sha256(account_id.encode("utf-8")).hexdigest(), id(clock))
+    with _REQUEST_BUDGETS_LOCK:
+        return _REQUEST_BUDGETS.setdefault(key, _RequestBudget(clock=clock))
 
 
 class PracticeAPIError(RuntimeError):
@@ -142,6 +185,7 @@ class PracticeReadOnlyClient:
         sleeper: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         random_value: Callable[[], float] = random.random,
+        utc_now: Callable[[], datetime] = _utc_now,
         candle_page_size: int = MAX_CANDLE_COUNT,
     ) -> None:
         if settings.execution_mode != "practice":
@@ -171,11 +215,15 @@ class PracticeReadOnlyClient:
         self._sleeper = sleeper
         self._monotonic = monotonic
         self._random_value: Callable[[], float] = random_value
+        self._utc_now = utc_now
         if type(candle_page_size) is not int or not 1 <= candle_page_size <= MAX_CANDLE_COUNT:
             raise ValueError("Candle page size must be within the fixed broker request limit")
         self._candle_page_size = candle_page_size
-        self._rate_lock = threading.Lock()
-        self._next_request_at = 0.0
+        self._request_budget = _shared_request_budget(self._account_id, monotonic)
+        for logger_name in ("httpx", "httpcore"):
+            logger = logging.getLogger(logger_name)
+            if not any(isinstance(item, OandaHttpLogRedactionFilter) for item in logger.filters):
+                logger.addFilter(OandaHttpLogRedactionFilter())
 
     def __repr__(self) -> str:
         return "PracticeReadOnlyClient(mode='practice', order_submission=False)"
@@ -339,27 +387,49 @@ class PracticeReadOnlyClient:
             calendar=calendar,
         )
 
-    def _wait_for_rate_slot(self) -> None:
+    def _wait_for_rate_slot(self, deadline: float) -> None:
         interval = 1.0 / REST_REQUESTS_PER_SECOND
-        with self._rate_lock:
+        with self._request_budget.lock:
             now = self._monotonic()
-            delay = max(0.0, self._next_request_at - now)
+            delay = max(
+                0.0,
+                self._request_budget.next_request_at - now,
+                self._request_budget.backoff_until - now,
+            )
+            if now + delay >= deadline:
+                raise PracticeAPIError("Practice API request budget was exhausted")
             if delay:
                 self._sleeper(delay)
                 now = self._monotonic()
-            self._next_request_at = now + interval
+            self._request_budget.next_request_at = now + interval
 
     def _retry_delay(self, attempt: int, response: httpx.Response | None) -> float:
         if response is not None:
             retry_after = response.headers.get("Retry-After")
             if retry_after is not None:
                 try:
-                    return min(max(float(retry_after), 0.0), 1.0)
+                    return max(float(retry_after), 0.0)
                 except ValueError:
-                    pass
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=UTC)
+                        seconds = (
+                            retry_at - self._utc_now().astimezone(UTC)
+                        ).total_seconds()
+                        return max(seconds, 0.0)
+                    except (TypeError, ValueError, OverflowError):
+                        pass
         jitter = self._random_value()
         delay = 0.25 * (2**attempt) + 0.1 * jitter
-        return 1.0 if delay > 1.0 else delay
+        return min(delay, 2.0)
+
+    def _defer_account_requests(self, delay: float) -> None:
+        with self._request_budget.lock:
+            self._request_budget.backoff_until = max(
+                self._request_budget.backoff_until,
+                self._monotonic() + delay,
+            )
 
     def _get_json(
         self,
@@ -369,18 +439,36 @@ class PracticeReadOnlyClient:
     ) -> dict[str, Any]:
         if not path.startswith("/v3/") or path.startswith("//"):
             raise ValueError("Only fixed v20 relative paths are allowed")
+        deadline = self._monotonic() + REQUEST_DEADLINE_SECONDS
         for attempt in range(MAX_ATTEMPTS):
-            self._wait_for_rate_slot()
+            self._wait_for_rate_slot(deadline)
+            remaining = deadline - self._monotonic()
+            if remaining <= 0:
+                raise PracticeAPIError("Practice API request budget was exhausted")
             try:
-                response = self._client.get(path, params=params)
+                response = self._client.get(
+                    path,
+                    params=params,
+                    timeout=min(10.0, remaining),
+                )
             except httpx.RequestError:
                 if attempt + 1 < MAX_ATTEMPTS:
-                    self._sleeper(self._retry_delay(attempt, None))
+                    delay = self._retry_delay(attempt, None)
+                    self._defer_account_requests(delay)
+                    if self._monotonic() + delay >= deadline:
+                        raise PracticeAPIError(
+                            "Practice API request budget was exhausted"
+                        ) from None
                     continue
                 raise PracticeAPIError("Practice API is unavailable") from None
             if response.status_code == 429 or response.status_code >= 500:
+                delay = self._retry_delay(attempt, response)
+                self._defer_account_requests(delay)
                 if attempt + 1 < MAX_ATTEMPTS:
-                    self._sleeper(self._retry_delay(attempt, response))
+                    if self._monotonic() + delay >= deadline:
+                        raise PracticeAPIError(
+                            "Practice API request budget was exhausted"
+                        ) from None
                     continue
                 raise PracticeAPIError(
                     f"Practice API returned HTTP {response.status_code}"

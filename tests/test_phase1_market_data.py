@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from backend.brokers.oanda_read_only import (
     MAX_CANDLE_COUNT,
     MAX_CANDLE_HISTORY,
     AccountReference,
+    OandaHttpLogRedactionFilter,
     PracticeAPIError,
     PracticeReadOnlyClient,
 )
@@ -43,6 +46,8 @@ def make_client(
     *,
     account_id: str = FAKE_ACCOUNT_ID,
     sleeper: Callable[[float], None] = lambda _: None,
+    monotonic: Callable[[], float] | None = None,
+    utc_now: Callable[[], datetime] | None = None,
     candle_page_size: int = MAX_CANDLE_COUNT,
 ) -> PracticeReadOnlyClient:
     settings = Settings(
@@ -51,12 +56,14 @@ def make_client(
         oanda_practice_token=FAKE_TOKEN,
         oanda_practice_account_id=account_id,
     )
+    monotonic_clock = monotonic or (lambda: 100.0)
     return PracticeReadOnlyClient(
         settings,
         transport=httpx.MockTransport(handler),
         sleeper=sleeper,
-        monotonic=lambda: 100.0,
+        monotonic=monotonic_clock,
         random_value=lambda: 0.0,
+        utc_now=utc_now or (lambda: datetime(2026, 1, 5, tzinfo=UTC)),
         candle_page_size=candle_page_size,
     )
 
@@ -176,8 +183,110 @@ def test_get_retries_are_bounded_and_never_retry_mutations(
 
     assert len(attempts) == 3
     assert all(request.method == "GET" for request in attempts)
-    assert [delay for delay in sleeps if delay > 0.01] == [0.1, 0.1]
+    assert [delay for delay in sleeps if delay > 0.01] == pytest.approx([0.1, 0.1])
     assert not hasattr(client, "submit_practice_order")
+
+
+def test_retry_after_http_date_is_honored_and_shared_across_clients() -> None:
+    wall_time = datetime(2026, 1, 5, tzinfo=UTC)
+    monotonic_time = [100.0]
+    sleeps: list[float] = []
+    attempts = 0
+
+    def sleeper(delay: float) -> None:
+        sleeps.append(delay)
+        monotonic_time[0] += delay
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                429,
+                headers={
+                    "Retry-After": format_datetime(
+                        wall_time + timedelta(seconds=3),
+                        usegmt=True,
+                    )
+                },
+            )
+        return httpx.Response(200, json=load_fixture("accounts.json"))
+
+    def clock() -> float:
+        return monotonic_time[0]
+
+    with make_client(
+        handler,
+        sleeper=sleeper,
+        monotonic=clock,
+        utc_now=lambda: wall_time,
+    ) as client:
+        assert client.verify_configured_account().id == FAKE_ACCOUNT_ID
+
+    assert attempts == 2
+    assert sleeps == [3.0]
+
+
+def test_retry_after_beyond_deadline_fails_closed_without_sleeping() -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(429, headers={"Retry-After": "30"})
+
+    with make_client(handler, sleeper=sleeps.append) as client, pytest.raises(
+        PracticeAPIError,
+        match="request budget",
+    ):
+        client.verify_configured_account()
+
+    assert attempts == 1
+    assert sleeps == []
+
+
+def test_account_request_budget_is_shared_by_clients_with_the_same_clock() -> None:
+    monotonic_time = [100.0]
+    sleeps: list[float] = []
+
+    def sleeper(delay: float) -> None:
+        sleeps.append(delay)
+        monotonic_time[0] += delay
+
+    def clock() -> float:
+        return monotonic_time[0]
+    with make_client(
+        lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
+        sleeper=sleeper,
+        monotonic=clock,
+    ) as first, make_client(
+        lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
+        sleeper=sleeper,
+        monotonic=clock,
+    ) as second:
+        first.verify_configured_account()
+        second.verify_configured_account()
+
+    assert sleeps == [pytest.approx(0.2)]
+
+
+def test_httpx_log_filter_redacts_account_paths_and_bearer_values() -> None:
+    record = logging.LogRecord(
+        "httpx",
+        logging.INFO,
+        __file__,
+        1,
+        "GET https://api-fxpractice.oanda.com/v3/accounts/%s Authorization: Bearer %s",
+        (FAKE_ACCOUNT_ID, FAKE_TOKEN),
+        None,
+    )
+
+    assert OandaHttpLogRedactionFilter().filter(record)
+    rendered = record.getMessage()
+    assert FAKE_ACCOUNT_ID not in rendered
+    assert FAKE_TOKEN not in rendered
+    assert "<redacted>" in rendered
 
 
 def test_client_respects_five_requests_per_second() -> None:
