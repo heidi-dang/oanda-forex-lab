@@ -119,10 +119,10 @@ No Practice credentials are required for development or offline tests.
   stress, determinism, holdout, uncertainty, and export tests pass.
 - `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
 - Targeted Gitleaks scans of backend and tests: PASS — no leaks found.
-- The report records the source implementation and dependency-lock hashes,
-  dataset hash/source, strategy and policy versions, explicit costs, splits,
-  stress settings, seed, and known trial count. The final holdout is omitted by
-  default and requires an explicit inspection flag.
+- The original Phase 3 report exposed an explicit holdout-inspection flag and
+  caller-supplied research metadata. S1 supersedes that interface: direct
+  reports always seal holdout results, trusted build metadata is used when
+  available, and registered trial counts come from persisted experiment state.
 - Known research limitations are documented: intrabar spread attribution can
   be unknown; broker financing schedules, tick replay, liquidity, partial fills,
   explicit cash flows, a naive exposure-matched control, and multiple-testing
@@ -214,7 +214,8 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | Stage | Scope | Gate status |
 |---|---|---|
 | S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | PASS — local checks and all Actions steps passed at `201e507192348ec7d0a537fe4bf05bb9cf82f482` |
-| S1–S8 | Data provenance through operational readiness, in roadmap order | Not started — S1 is eligible to begin |
+| S1 | Immutable provenance, sealed holdout, bounded history, market calendar | PASS — `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1`; Actions run 51615988701 passed |
+| S2–S8 | Simulation, risk, execution, API, durable jobs, UI, operations | Not started — S2 is now eligible |
 
 ### S0 evidence
 
@@ -243,7 +244,37 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 - No broker credentials, broker network requests, or broker orders were used.
 - One existing Starlette/httpx deprecation warning remains in pytest output.
 
-See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the scope, commands, exact
-commit and CI result, remaining limitations, and gate verdict. S1 may now
-begin; later stages remain blocked by their sequential acceptance gates.
+See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the S0 scope and evidence.
+
+### S1 evidence
+
+- Code commit: `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1`
+  (`fix(data): immutable research provenance`).
+- `bash scripts/verify.sh`: PASS — 174 tests, 84.35% combined statement/branch
+  coverage, Ruff lint/format, mypy, Python dependency audit, SQLite migration
+  upgrade/downgrade and prior-revision preservation drill, workspace/frontend
+  typechecks, and frontend production build.
+- Disposable PostgreSQL 16.16 migration drill: PASS — empty upgrade to
+  `0004_research_provenance`, downgrade to `0003_practice_execution`, and
+  legacy-data/immutability drill.
+- GitHub Actions
+  [51615988701](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51615988701):
+  PASS on the exact code commit. PostgreSQL migration, Chromium safety smoke,
+  both dependency audits, and full-history secret scan passed; no step was
+  skipped.
+- S1 regressions cover holdout-suffix invariance across visible results and
+  CSV exports, removal of caller-controlled holdout/trial/revision fields,
+  content-addressed immutable data, honest price-component labels, UTC
+  granularity alignment, cursor safety and page caps, DST/weekend/explicit
+  holiday gap classification, and persisted experiment/trial lifecycle.
+- No OANDA credentials, broker requests, broker orders, deployment, or main
+  merge were used. Simulation remains the default; Practice submissions remain
+  disabled.
+- Limitations: legacy datasets remain `legacy_unassessed`; historical holiday
+  closures require an explicitly supplied, versioned calendar; no holdout
+  result-access API/UI or durable research job exists yet; unregistered runs
+  have no authoritative trial count or multiple-testing correction. Later
+  roadmap stages remain open.
+- Gate result: PASS for S1's defined acceptance criteria. S2 may now begin;
+  S3–S8 remain blocked until their preceding gates pass.
 

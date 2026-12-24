@@ -1,6 +1,6 @@
 # Audit remediation status — 2026-12-25
 
-Base: `main` at `c5b8cf1d46845dca755ab52c2cc5956c9d1f79a1`. This branch addresses a **subset** of the 33 findings in the independent `AUDIT.md` and `PHASE5_FIX_PLAN.md` delivered separately to the owner. **This document is not a release certificate.**
+Original audit baseline: `c5b8cf1d46845dca755ab52c2cc5956c9d1f79a1`. The remediation branch now includes fetched `main` at `63e88dd30a8eeaaba513726d63a784b0a5879bda` and addresses findings in roadmap order. It still covers a **subset** of the 33 findings in the independent `AUDIT.md` and `PHASE5_FIX_PLAN.md`. **This document is not a release certificate.**
 
 ## Committed and checked
 - CI installs pnpm before setup-node caching. The previous source baseline CI failed before any tests executed.
@@ -12,15 +12,26 @@ Base: `main` at `c5b8cf1d46845dca755ab52c2cc5956c9d1f79a1`. This branch addresse
 - Validation errors omit sensitive submitted request content.
 - Execution startup/pause preserve fault latches, explicit recent-auth/CSRF fault-reset requires fresh reconciliation and no unresolved orders; acknowledgement direction/instrument validated.
 - Added synthetic regression tests with no broker credentials and no broker calls.
+- S1 adds immutable content-addressed candle versions, truthful component
+  coverage, a versioned DST-aware market calendar, bounded OANDA history
+  pagination, sealed direct backtest results, and persisted experiment/trial
+  provenance. D01–D05 pass the S1 tests; D06's release authorization and trial
+  registry are implemented, while durable job/report access and automatic gate
+  evidence remain open for S6.
 
-Most recent **passing CI run on this branch**: https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51605442898 (commit `f0438fb1`). It includes existing offline tests, lint, format, typing, frontend build, database migration drill, dependency audit and secret scan.
+Most recent **passing CI run on this branch**:
+https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51615988701
+(commit `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1`). It includes offline
+tests, lint, format, typing, frontend build, empty/prior-revision SQLite and
+PostgreSQL migration drills, Chromium safety smoke, dependency audits and
+full-history secret scan.
 
 ## Remaining mandatory blockers — NOT FIXED OR NOT VERIFIED
 1. **Concurrency linearizability**: database generation, owner emergency-stop and single executor POST can race between the final state check and broker acceptance. Refreshing ORM state mitigates stale cache but is not an atomic external-order cancellation guarantee. A PostgreSQL multi-process barrier/locking test is required.
 2. **Broker reconciliation**: durable history backfill, strict account mapping, missing stop/trade verification, gross vs net exposures, broker finance event coverage and edge-case recovery require independent verification with isolated synthetic fixtures. No live credential should be used for this work.
 3. **Risk context authority**: the practice engine presently accepts some caller-provided risk fields; an authoritative broker-and-ledger snapshot builder must replace client-controlled inputs before broker submission is permitted.
 4. **Financial model**: verified OANDA financing, actual execution cost, rollovers, conversion history, partial fills, liquidity, venue outages and currency-pair edge cases remain outside model fidelity.
-5. **Research correctness and forward validation**: trial registry, holdout research governance, historic market provenance and statistically meaningful out-of-sample and forward testing are not complete. Passing synthetic unit tests does not establish an edge.
+5. **Research correctness and forward validation**: S1 now seals direct holdout results and persists experiment/trial/release authorization records. Durable jobs, holdout result access/recovery, automatic gate evidence, legacy provenance review, licensed market history and statistically meaningful out-of-sample/forward testing remain incomplete. Passing synthetic unit tests does not establish an edge.
 6. **Phase 5 application**: authenticated account-summary, persistent/cancellable backtest jobs, activity/audit APIs, mobile responsive E2E and operational dashboard completeness remain incomplete.
 7. **Deployment**: Replit Reserved VM, PostgreSQL backup/restore, TLS, credentials rotation, monitoring and operational runbook are not production verified.
 8. **Full 33-finding audit closure**: every item in the audit requires independently traceable evidence, a test and reviewer signoff. Do not mark all issues closed based on this branch alone.
@@ -29,10 +40,12 @@ Most recent **passing CI run on this branch**: https://github.com/heidi-dang/oan
 Keep `EXECUTION_MODE=simulation`, `BROKER_ORDER_SUBMISSION_ENABLED=false`, `PRACTICE_ORDER_SUBMISSION_APPROVED=false` as deployment defaults. Do not set real credentials, place any orders, or allow real-money execution. Do not merge this branch into `main` until review and tests satisfy the owner. An emergency stop in this implementation is a local *new-submission blocker*; it does not guarantee flattening existing broker exposure.
 
 ## Next engineering gates
-1. Add deterministic multi-process PostgreSQL concurrency tests for owner emergency-stop and in-flight send. Define fail-safe behaviour and prevent arming while uncertain exposure exists.
-2. Build server-owned risk context exclusively from correlated OANDA Practice read-only account snapshots and persisted reservations. Fail closed on missing conversions, stale streams, unknown orders and missing stops.
-3. Add broker transaction/snapshot replay fixtures for wrong direction, account mismatch, unknown stop, netting, partial fills and cursor advancement.
-4. Implement the remaining Phase 5 APIs, persistence and responsive authenticated E2E; keep demo-only.
-5. Re-run full CI and repeat independent acceptance audit before declaring Phase 5 complete.
+1. Complete S2's independent simulation ledger, golden arithmetic, terminal marks, dated costs, stress and uncertainty checks.
+2. Complete S3's server-authoritative risk snapshots and cap-property tests.
+3. Complete S4's PostgreSQL concurrency, fault, replay and broker-egress-denial checks.
+4. Complete S5's secure scoped API and migration evidence.
+5. Complete S6's durable research jobs, report recovery and local-paper replay.
+6. Complete S7's responsive authenticated UI and browser acceptance.
+7. Complete S8's restore, monitoring, security and operational evidence; do not deploy or merge without approval.
 
 No external broker operations were performed in this remediation branch.
