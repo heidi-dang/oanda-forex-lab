@@ -646,9 +646,7 @@ class PracticeExecutionService:
             if raced is not None:
                 return raced
             raise
-        current_control = session.get(
-            PracticeRuntimeControl, "practice", populate_existing=True
-        )
+        current_control = session.get(PracticeRuntimeControl, "practice", populate_existing=True)
         if (
             current_control is None
             or current_control.state != "armed"
