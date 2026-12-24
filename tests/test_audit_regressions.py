@@ -27,9 +27,7 @@ class ShortIntoSyntheticGap:
     strategy_version = "1.0.0"
     parameter_hash = "b" * 64
 
-    def on_bar(
-        self, batch: CandleBatch, portfolio: PortfolioView, *, as_of
-    ) -> Signal | None:
+    def on_bar(self, batch: CandleBatch, portfolio: PortfolioView, *, as_of) -> Signal | None:
         if len(batch.candles) == 1 and portfolio.position_units == 0:
             return Signal(
                 strategy_id=self.strategy_id,
@@ -56,8 +54,7 @@ def test_holdout_never_enters_walk_forward_results() -> None:
     assert result.holdout_disclosure == "sealed"
     assert result.walk_forward_reports
     assert all(
-        window.window.evaluation_end_index <= cutoff
-        for window in result.walk_forward_reports
+        window.window.evaluation_end_index <= cutoff for window in result.walk_forward_reports
     )
     assert all(not case.visible for case in result.split_reports if case.window.name == "holdout")
 
@@ -103,12 +100,8 @@ def test_reserved_exposure_counts_against_remaining_daily_loss() -> None:
 
 def test_future_and_expired_signals_are_rejected() -> None:
     context = make_context()
-    future = context.signal.model_copy(
-        update={"bar_end_utc": NOW + timedelta(minutes=15)}
-    )
-    expired = context.signal.model_copy(
-        update={"bar_end_utc": NOW - timedelta(hours=2)}
-    )
+    future = context.signal.model_copy(update={"bar_end_utc": NOW + timedelta(minutes=15)})
+    expired = context.signal.model_copy(update={"bar_end_utc": NOW - timedelta(hours=2)})
     future_decision = make_engine().evaluate(context.model_copy(update={"signal": future}))
     expired_decision = make_engine().evaluate(context.model_copy(update={"signal": expired}))
     assert RiskReason.CLOCK_SKEW in future_decision.reason_codes
