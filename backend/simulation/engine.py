@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR, Decimal
 from typing import Literal
 
 from pydantic import (
@@ -30,6 +30,55 @@ from backend.strategies.baselines import (
 ZERO = Decimal("0")
 
 
+class ConversionObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    effective_at: AwareDatetime
+    published_at: AwareDatetime
+    rate: Decimal = Field(gt=ZERO)
+    source_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("effective_at", "published_at")
+    @classmethod
+    def normalize_observation_time(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def validate_publication_time(self) -> ConversionObservation:
+        if self.published_at > self.effective_at:
+            raise ValueError("A conversion rate cannot be used before it was published")
+        return self
+
+
+class ScheduledFinancing(BaseModel):
+    """A dated per-unit rollover cost in quote currency; negative rates are credits."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    effective_at: AwareDatetime
+    published_at: AwareDatetime
+    long_cost_per_unit_quote: Decimal
+    short_cost_per_unit_quote: Decimal
+    multiplier: Decimal = Field(default=Decimal("1"), ge=ZERO, le=Decimal("10"))
+    source_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("effective_at", "published_at")
+    @classmethod
+    def normalize_financing_time(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def validate_financing_values(self) -> ScheduledFinancing:
+        if self.published_at > self.effective_at:
+            raise ValueError("Financing schedule cannot be used before publication")
+        if (
+            not self.long_cost_per_unit_quote.is_finite()
+            or not self.short_cost_per_unit_quote.is_finite()
+        ):
+            raise ValueError("Financing schedule amounts must be finite")
+        return self
+
+
 class SimulationCosts(BaseModel):
     """All cost terms are explicit, including test-only zero assumptions."""
 
@@ -37,10 +86,73 @@ class SimulationCosts(BaseModel):
 
     account_currency: str = Field(min_length=3, max_length=3)
     quote_to_account_rate: Decimal | None = Field(default=None, gt=ZERO)
+    conversion_observations: tuple[ConversionObservation, ...] = ()
+    maximum_conversion_age_seconds: int = Field(default=259200, ge=1, le=604800)
     commission_per_unit: Decimal = Field(ge=ZERO)
     slippage_price: Decimal = Field(ge=ZERO)
     financing_per_unit_per_bar: Decimal = Field(ge=ZERO)
+    financing_schedule: tuple[ScheduledFinancing, ...] = ()
+    conversion_stress_factor: Decimal = Field(default=Decimal("1"), ge=1, le=Decimal("2"))
     assumption_label: str = Field(min_length=8, max_length=240)
+
+    @model_validator(mode="after")
+    def validate_dated_assumptions(self) -> SimulationCosts:
+        observation_times = [item.effective_at for item in self.conversion_observations]
+        if observation_times != sorted(set(observation_times)):
+            raise ValueError("Conversion observations must be strictly time-ordered")
+        financing_times = [item.effective_at for item in self.financing_schedule]
+        if financing_times != sorted(set(financing_times)):
+            raise ValueError("Financing events must be strictly time-ordered")
+        if self.financing_schedule and self.financing_per_unit_per_bar != ZERO:
+            raise ValueError("Use either a dated financing schedule or a per-bar proxy, not both")
+        return self
+
+
+class SimulatedFinancingEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    time: AwareDatetime
+    signed_units: Decimal
+    account_amount: Decimal
+    per_unit_cost_quote: Decimal | None
+    per_unit_cost_account: Decimal | None
+    multiplier: Decimal
+    conversion_rate: Decimal | None
+    source_id: str
+
+    @field_validator("time")
+    @classmethod
+    def normalize_financing_event_time(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
+def conversion_rate_at(costs: SimulationCosts, at: datetime) -> Decimal:
+    """Return a published, fresh conversion observation without future lookup."""
+    if at.tzinfo is None or at.utcoffset() is None:
+        raise ValueError("Conversion lookup time must be timezone-aware")
+    instant = at.astimezone(UTC)
+    if costs.conversion_observations:
+        eligible = [
+            item
+            for item in costs.conversion_observations
+            if item.effective_at <= instant and item.published_at <= instant
+        ]
+        if not eligible:
+            raise ValueError("No published quote-to-account conversion exists at this time")
+        observation = eligible[-1]
+        age = (instant - observation.effective_at).total_seconds()
+        if age > costs.maximum_conversion_age_seconds:
+            raise ValueError("Quote-to-account conversion observation is stale")
+        return observation.rate
+    if costs.quote_to_account_rate is None:
+        raise ValueError("Quote-to-account conversion is required for simulation")
+    return costs.quote_to_account_rate
+
+
+def _conversion_for_pnl(costs: SimulationCosts, rate: Decimal, quote_amount: Decimal) -> Decimal:
+    if quote_amount < ZERO:
+        return rate * costs.conversion_stress_factor
+    return rate
 
 
 class SimulationConfig(BaseModel):
@@ -85,6 +197,14 @@ class SimulatedFill(BaseModel):
     slippage_cost: Decimal
     gap_stress_cost: Decimal
     spread_cost_estimate: Decimal | None
+    raw_price: Decimal
+    slippage_delta: Decimal
+    gap_stress_price_delta: Decimal
+    protective_stop_price: Decimal = Field(gt=ZERO)
+    spread_reference_price: Decimal | None
+    spread_reference_mid: Decimal | None
+    quote_to_account_rate: Decimal = Field(gt=ZERO)
+    conversion_stress_factor: Decimal = Field(ge=1, le=Decimal("2"))
     source: Literal["simulation"] = "simulation"
 
     @field_validator("time")
@@ -137,6 +257,8 @@ class EquitySnapshot(BaseModel):
     high_water_nav: Decimal
     gross_notional: Decimal
     signed_units: Decimal
+    quote_to_account_rate: Decimal = Field(gt=ZERO)
+    conversion_stress_factor: Decimal = Field(ge=1, le=Decimal("2"))
 
 
 class SimulationRejection(BaseModel):
@@ -157,6 +279,10 @@ class SimulationResult(BaseModel):
     dataset_hash: str
     account_currency: str
     assumption_label: str
+    display_precision: int = Field(ge=0, le=10)
+    commission_per_unit: Decimal = Field(ge=ZERO)
+    slippage_price: Decimal = Field(ge=ZERO)
+    gap_stress_price_buffer: Decimal = Field(ge=ZERO)
     quote_to_account_rate: Decimal = Field(gt=ZERO)
     starting_balance: Decimal
     ending_balance: Decimal
@@ -171,10 +297,13 @@ class SimulationResult(BaseModel):
     data_gap_count: int
     scheduled_closure_count: int
     fills: tuple[SimulatedFill, ...]
+    financing_events: tuple[SimulatedFinancingEvent, ...]
     trades: tuple[SimulatedTrade, ...]
     rejected_signals: tuple[SimulationRejection, ...]
     equity_curve: tuple[EquitySnapshot, ...]
     open_position: SimulatedPosition | None
+    termination_reason: Literal["completed", "insolvent"]
+    conversion_stress_factor: Decimal = Field(ge=1, le=Decimal("2"))
     assumptions: tuple[str, ...]
 
 
@@ -213,10 +342,19 @@ def run_simulation(
     """Run deterministic local simulation; this function never calls a broker."""
     if instrument_spec.name != batch.instrument:
         raise ValueError("Instrument metadata does not match the candle batch")
-    if costs.quote_to_account_rate is None:
-        raise ValueError("Quote-to-account conversion is required for simulation")
-    conversion = costs.quote_to_account_rate
-    if costs.financing_per_unit_per_bar > ZERO and config.maximum_holding_bars is None:
+    conversion = conversion_rate_at(costs, batch.candles[0].time)
+    scheduled_times = {event.effective_at for event in costs.financing_schedule}
+    batch_times = {candle.time for candle in batch.candles}
+    if not scheduled_times.issubset(batch_times):
+        raise ValueError("Financing schedule events must align to source candle opens")
+    _validate_price_assumptions(batch, costs, config, instrument_spec)
+    has_scheduled_cost = any(
+        event.long_cost_per_unit_quote != ZERO or event.short_cost_per_unit_quote != ZERO
+        for event in costs.financing_schedule
+    )
+    if (
+        costs.financing_per_unit_per_bar > ZERO or has_scheduled_cost
+    ) and config.maximum_holding_bars is None:
         raise ValueError("A maximum holding period is required when financing is modeled")
     duration = TIMEFRAME_DURATION[batch.granularity]
     risk_engine = RiskEngine(config.risk_policy)
@@ -233,6 +371,7 @@ def run_simulation(
     attempted_dates: list[date] = []
     consecutive_losses = 0
     fills: list[SimulatedFill] = []
+    financing_events: list[SimulatedFinancingEvent] = []
     trades: list[SimulatedTrade] = []
     rejections: list[SimulationRejection] = []
     gross_realized = ZERO
@@ -249,6 +388,9 @@ def run_simulation(
     current_utc_day: date | None = None
     daily_anchor_nav = config.starting_balance
     entry_blocked_this_bar = False
+    termination_reason: Literal["completed", "insolvent"] = "completed"
+    financing_by_time = {event.effective_at: event for event in costs.financing_schedule}
+    last_conversion_rate = conversion
 
     for candle_index, candle in enumerate(batch.candles):
         bar_end = candle.time + duration
@@ -303,11 +445,20 @@ def run_simulation(
             current_utc_day = candle.time.date()
         elif candle.time.date() != current_utc_day:
             if previous_complete is not None:
-                daily_anchor_nav = _mark_nav(cash, position, previous_complete, costs)
+                daily_anchor_nav = _mark_nav(
+                    cash,
+                    position,
+                    previous_complete,
+                    costs,
+                    at_time=previous_complete.time + duration,
+                )
             current_utc_day = candle.time.date()
-        # An adverse gap can make NAV negative *before* the protective stop is
-        # processed. Never discard that bar or its loss before settlement.
-        current_nav = _mark_nav(cash, position, candle, costs)
+        # Do not short-circuit on a close mark until executable protective exits
+        # for this candle have been processed.
+        bar_end = candle.time + duration
+        current_nav = _mark_nav(cash, position, candle, costs, at_time=bar_end)
+        last_conversion_rate = conversion_rate_at(costs, bar_end)
+        position_at_bar_open = position
 
         if pending_entry is not None:
             pending = pending_entry
@@ -337,6 +488,7 @@ def run_simulation(
                         instrument_spec=instrument_spec,
                         costs=costs,
                         config=config,
+                        granularity=batch.granularity,
                         data_gap=False,
                     )
                 )
@@ -351,34 +503,56 @@ def run_simulation(
                     )
                     entry_blocked_this_bar = True
                 else:
-                    signed_units = decision.signed_units
-                    raw_entry = _entry_quote_price(signed_units_side(signed_units), candle)
+                    proposed_units = decision.signed_units
+                    raw_entry = _entry_quote_price(signed_units_side(proposed_units), candle)
                     signed_slippage = (
-                        costs.slippage_price if signed_units > ZERO else -costs.slippage_price
+                        costs.slippage_price if proposed_units > ZERO else -costs.slippage_price
                     )
-                    entry_price = raw_entry + signed_slippage
+                    entry_price = _round_executable_price(
+                        raw_entry + signed_slippage,
+                        is_buy=proposed_units > ZERO,
+                        display_precision=instrument_spec.display_precision,
+                    )
+                    signed_slippage = entry_price - raw_entry
+                    entry_conversion = conversion_rate_at(costs, open_time)
+                    bounded = _executable_position(
+                        proposed_units=proposed_units,
+                        entry_price=entry_price,
+                        stop_distance=pending.signal.stop_distance,
+                        conversion_rate=entry_conversion,
+                        nav=current_nav,
+                        allowed_loss_budget=decision.allowed_loss_budget,
+                        costs=costs,
+                        instrument_spec=instrument_spec,
+                        config=config,
+                        at_time=open_time,
+                        granularity=batch.granularity,
+                    )
+                    if bounded is None or not entry_price.is_finite() or entry_price <= ZERO:
+                        raise ValueError(
+                            "Approved entry cannot satisfy executable price, size, or risk bounds"
+                        )
+                    signed_units, stop_price = bounded
                     entry_fee = abs(signed_units) * costs.commission_per_unit
-                    slippage_cost = (
-                        abs(signed_units) * costs.slippage_price * costs.quote_to_account_rate
+                    effective_conversion = entry_conversion * costs.conversion_stress_factor
+                    slippage_cost = abs(signed_units) * abs(signed_slippage) * effective_conversion
+                    spread_cost = _spread_cost_at_open(
+                        signed_units,
+                        raw_entry,
+                        candle,
+                        costs,
+                        at_time=open_time,
                     )
-                    spread_cost = _spread_cost_at_open(signed_units, raw_entry, candle, costs)
                     cash -= entry_fee
                     commission_total += entry_fee
                     slippage_total += slippage_cost
-                    stop_distance = pending.signal.stop_distance
-                    if stop_distance is None:
-                        raise RuntimeError("Approved entry does not have a stop distance")
                     pending_signal = pending.signal
                     position = _OpenPosition(
                         signal=pending_signal,
                         signed_units=signed_units,
                         entry_time=open_time,
                         entry_price=entry_price,
-                        stop_price=(
-                            entry_price - stop_distance
-                            if signed_units > ZERO
-                            else entry_price + stop_distance
-                        ),
+                        stop_price=stop_price,
                         entry_commission=entry_fee,
                     )
                     pending_entry = None
@@ -392,6 +566,14 @@ def run_simulation(
                             slippage_cost=slippage_cost,
                             gap_stress_cost=ZERO,
                             spread_cost_estimate=spread_cost,
+                            raw_price=raw_entry,
+                            slippage_delta=signed_slippage,
+                            gap_stress_price_delta=ZERO,
+                            protective_stop_price=stop_price,
+                            spread_reference_price=raw_entry,
+                            spread_reference_mid=candle.mid.open,
+                            quote_to_account_rate=entry_conversion,
+                            conversion_stress_factor=costs.conversion_stress_factor,
                         )
                     )
 
@@ -407,7 +589,7 @@ def run_simulation(
                     raw_price=_exit_open_price(position.signed_units, candle),
                     spread_reference_mid=candle.mid.open,
                     spread_reference_price=_exit_open_price(position.signed_units, candle),
-                    gap_stress_cost=ZERO,
+                    instrument_spec=instrument_spec,
                 )
                 fills.append(fill)
                 trades.append(trade)
@@ -425,13 +607,6 @@ def run_simulation(
                     gap_stress_price_buffer=config.gap_stress_price_buffer,
                 )
                 if stop_fill is not None:
-                    gap_stress_cost = (
-                        abs(position.signed_units)
-                        * config.gap_stress_price_buffer
-                        * costs.quote_to_account_rate
-                        if stop_fill.opening_gap
-                        else ZERO
-                    )
                     reference_price = (
                         _exit_open_price(position.signed_units, candle)
                         if stop_fill.opening_gap
@@ -446,7 +621,7 @@ def run_simulation(
                         raw_price=stop_fill.price,
                         spread_reference_mid=candle.mid.open if stop_fill.opening_gap else None,
                         spread_reference_price=reference_price,
-                        gap_stress_cost=gap_stress_cost,
+                        instrument_spec=instrument_spec,
                     )
                     fills.append(fill)
                     trades.append(trade)
@@ -459,7 +634,56 @@ def run_simulation(
                     closed_this_bar = True
 
         if position is not None and not closed_this_bar:
-            financing = abs(position.signed_units) * costs.financing_per_unit_per_bar
+            scheduled_financing = financing_by_time.get(candle.time)
+            if (
+                scheduled_financing is not None
+                and position_at_bar_open is not None
+                and position is position_at_bar_open
+            ):
+                quote_cost_per_unit = (
+                    scheduled_financing.long_cost_per_unit_quote
+                    if position.signed_units > ZERO
+                    else scheduled_financing.short_cost_per_unit_quote
+                )
+                conversion_at_event = conversion_rate_at(costs, candle.time)
+                conversion_multiplier = (
+                    costs.conversion_stress_factor if quote_cost_per_unit > ZERO else Decimal("1")
+                )
+                financing = (
+                    abs(position.signed_units)
+                    * quote_cost_per_unit
+                    * scheduled_financing.multiplier
+                    * conversion_at_event
+                    * conversion_multiplier
+                )
+                financing_events.append(
+                    SimulatedFinancingEvent(
+                        time=candle.time,
+                        signed_units=position.signed_units,
+                        account_amount=financing,
+                        per_unit_cost_quote=quote_cost_per_unit,
+                        per_unit_cost_account=None,
+                        multiplier=scheduled_financing.multiplier,
+                        conversion_rate=conversion_at_event,
+                        source_id=scheduled_financing.source_id,
+                    )
+                )
+            elif not costs.financing_schedule and costs.financing_per_unit_per_bar > ZERO:
+                financing = abs(position.signed_units) * costs.financing_per_unit_per_bar
+                financing_events.append(
+                    SimulatedFinancingEvent(
+                        time=candle.time,
+                        signed_units=position.signed_units,
+                        account_amount=financing,
+                        per_unit_cost_quote=None,
+                        per_unit_cost_account=costs.financing_per_unit_per_bar,
+                        multiplier=Decimal("1"),
+                        conversion_rate=None,
+                        source_id="per_bar_proxy",
+                    )
+                )
+            else:
+                financing = ZERO
             cash -= financing
             position.financing += financing
             financing_total += financing
@@ -470,7 +694,16 @@ def run_simulation(
             ):
                 pending_exit = True
 
-        current_nav = _mark_nav(cash, position, candle, costs)
+        current_conversion_rate = conversion_rate_at(costs, bar_end)
+        last_conversion_rate = current_conversion_rate
+        current_nav = _mark_nav(
+            cash,
+            position,
+            candle,
+            costs,
+            at_time=bar_end,
+            conversion_rate=current_conversion_rate,
+        )
         high_water_nav = max(high_water_nav, current_nav)
         last_complete = candle
         unrealized = current_nav - cash
@@ -479,7 +712,8 @@ def run_simulation(
             gross_notional = (
                 abs(position.signed_units)
                 * _exit_close_price(position.signed_units, candle)
-                * costs.quote_to_account_rate
+                * current_conversion_rate
+                * costs.conversion_stress_factor
             )
         equity_curve.append(
             EquitySnapshot(
@@ -490,6 +724,8 @@ def run_simulation(
                 high_water_nav=high_water_nav,
                 gross_notional=gross_notional,
                 signed_units=position.signed_units if position is not None else ZERO,
+                quote_to_account_rate=current_conversion_rate,
+                conversion_stress_factor=costs.conversion_stress_factor,
             )
         )
 
@@ -497,6 +733,7 @@ def run_simulation(
         # balance/NAV is derived from the loss-making bar, not the preceding one.
         if current_nav <= ZERO:
             rejections.append(_rejection(bar_end, strategy, ("INSOLVENCY",)))
+            termination_reason = "insolvent"
             break
 
         if closed_this_bar or entry_blocked_this_bar or pending_entry is not None:
@@ -570,6 +807,7 @@ def run_simulation(
                 instrument_spec=instrument_spec,
                 costs=costs,
                 config=config,
+                granularity=batch.granularity,
                 data_gap=False,
             )
         )
@@ -606,11 +844,14 @@ def run_simulation(
     ending_nav_time: datetime | None = None
     if position is not None and last_complete is not None:
         mark = _exit_close_price(position.signed_units, last_complete)
-        unrealized = (
-            position.signed_units * (mark - position.entry_price) * costs.quote_to_account_rate
+        ending_nav_time = last_complete.time + duration
+        ending_conversion = conversion_rate_at(costs, ending_nav_time)
+        last_conversion_rate = ending_conversion
+        unrealized_quote = position.signed_units * (mark - position.entry_price)
+        unrealized = unrealized_quote * _conversion_for_pnl(
+            costs, ending_conversion, unrealized_quote
         )
         ending_nav += unrealized
-        ending_nav_time = last_complete.time + duration
         open_position = SimulatedPosition(
             instrument=batch.instrument,
             signed_units=position.signed_units,
@@ -630,7 +871,11 @@ def run_simulation(
         dataset_hash=batch.dataset_hash,
         account_currency=costs.account_currency,
         assumption_label=costs.assumption_label,
-        quote_to_account_rate=conversion,
+        display_precision=instrument_spec.display_precision,
+        commission_per_unit=costs.commission_per_unit,
+        slippage_price=costs.slippage_price,
+        gap_stress_price_buffer=config.gap_stress_price_buffer,
+        quote_to_account_rate=last_conversion_rate,
         starting_balance=config.starting_balance,
         ending_balance=cash,
         ending_nav=ending_nav,
@@ -652,10 +897,13 @@ def run_simulation(
         data_gap_count=data_gap_count,
         scheduled_closure_count=scheduled_closure_count,
         fills=tuple(fills),
+        financing_events=tuple(financing_events),
         trades=tuple(trades),
         rejected_signals=tuple(rejections),
         equity_curve=tuple(equity_curve),
         open_position=open_position,
+        termination_reason=termination_reason,
+        conversion_stress_factor=costs.conversion_stress_factor,
         assumptions=(
             "Only complete bars are eligible for strategy signals.",
             "Signals are evaluated after close and entries fill no earlier than the next bar open.",
@@ -671,6 +919,16 @@ def run_simulation(
             ),
             "Only this explicitly labeled local simulation source produced these fills.",
             "No partial fills, liquidity cap, or explicit external cash flows are modeled.",
+            "Daily returns use UTC bar-end dates; first and last observations may be partial days.",
+            (
+                "Quote conversion uses only published as-of observations; a fixed rate "
+                "is a synthetic proxy."
+            ),
+            (
+                "Dated financing applies to positions carried into the aligned candle; "
+                "otherwise a per-bar proxy is used."
+            ),
+            f"Adverse conversion stress factor: {costs.conversion_stress_factor}.",
             f"Maximum holding bars: {config.maximum_holding_bars or 'not configured'}.",
             f"Execution latency bars: {config.execution_latency_bars}.",
             f"Quote age stress seconds: {config.quote_age_stress_seconds}.",
@@ -684,6 +942,39 @@ def run_simulation(
             costs.assumption_label,
         ),
     )
+
+
+def _validate_price_assumptions(
+    batch: CandleBatch,
+    costs: SimulationCosts,
+    config: SimulationConfig,
+    instrument_spec: InstrumentSpec,
+) -> None:
+    quote_values = [
+        value
+        for candle in batch.candles
+        for component in (candle.bid, candle.ask)
+        if component is not None
+        for value in (component.open, component.high, component.low, component.close)
+    ]
+    tick = Decimal("1").scaleb(-instrument_spec.display_precision)
+    if any(value != value.quantize(tick) for value in quote_values):
+        raise ValueError("Source executable prices exceed instrument display precision")
+    if costs.slippage_price >= min(quote_values):
+        raise ValueError("Slippage assumption could create a nonpositive executable price")
+    lowest_bid_open = min(candle.bid.open for candle in batch.candles if candle.bid is not None)
+    if config.gap_stress_price_buffer + costs.slippage_price >= lowest_bid_open:
+        raise ValueError("Gap stress assumption could create a nonpositive executable price")
+
+
+def _round_executable_price(
+    price: Decimal,
+    *,
+    is_buy: bool,
+    display_precision: int,
+) -> Decimal:
+    tick = Decimal("1").scaleb(-display_precision)
+    return price.quantize(tick, rounding=ROUND_CEILING if is_buy else ROUND_FLOOR)
 
 
 def _risk_context(
@@ -702,19 +993,37 @@ def _risk_context(
     instrument_spec: InstrumentSpec,
     costs: SimulationCosts,
     config: SimulationConfig,
+    granularity: str,
     data_gap: bool,
 ) -> RiskContext:
-    conversion = costs.quote_to_account_rate
-    notional_per_unit = quote_price * conversion if conversion is not None else None
-    margin_per_unit = (
-        notional_per_unit * instrument_spec.margin_rate if notional_per_unit is not None else None
-    )
+    conversion = conversion_rate_at(costs, quote_time)
+    conservative_conversion = conversion * costs.conversion_stress_factor
+    notional_per_unit = quote_price * conservative_conversion
+    margin_per_unit = notional_per_unit * instrument_spec.margin_rate
     additional_cost = costs.commission_per_unit * Decimal("2")
-    if conversion is not None:
-        additional_cost += costs.slippage_price * conversion * Decimal("2")
-        additional_cost += config.gap_stress_price_buffer * conversion
-    if config.maximum_holding_bars is not None:
+    slippage_buffer = costs.slippage_price.quantize(
+        Decimal("1").scaleb(-instrument_spec.display_precision),
+        rounding=ROUND_CEILING,
+    ) + (
+        Decimal("1").scaleb(-instrument_spec.display_precision)
+        if costs.slippage_price > ZERO
+        else ZERO
+    )
+    additional_cost += slippage_buffer * conservative_conversion * Decimal("2")
+    additional_cost += config.gap_stress_price_buffer * conservative_conversion
+    if config.maximum_holding_bars is not None and not costs.financing_schedule:
         additional_cost += costs.financing_per_unit_per_bar * config.maximum_holding_bars
+    elif config.maximum_holding_bars is not None:
+        hold_end = quote_time + TIMEFRAME_DURATION[granularity] * config.maximum_holding_bars
+        for event in costs.financing_schedule:
+            if event.published_at <= quote_time and quote_time < event.effective_at <= hold_end:
+                quote_cost = (
+                    event.long_cost_per_unit_quote
+                    if signal.side == "LONG"
+                    else event.short_cost_per_unit_quote
+                )
+                if quote_cost > ZERO:
+                    additional_cost += quote_cost * event.multiplier * conservative_conversion
     observed_quote_time = quote_time - timedelta(seconds=config.quote_age_stress_seconds)
     return RiskContext(
         signal=signal,
@@ -733,7 +1042,7 @@ def _risk_context(
         consecutive_losses=consecutive_losses,
         price=quote_price,
         spread=ask_price - bid_price,
-        quote_to_account_rate=conversion,
+        quote_to_account_rate=conservative_conversion,
         additional_cost_per_unit=additional_cost,
         notional_per_unit_account=notional_per_unit,
         margin_per_unit_account=margin_per_unit,
@@ -750,6 +1059,92 @@ def _risk_context(
         unresolved_order=False,
         account_matches=True,
     )
+
+
+def _executable_position(
+    *,
+    proposed_units: Decimal,
+    entry_price: Decimal,
+    stop_distance: Decimal | None,
+    conversion_rate: Decimal,
+    nav: Decimal,
+    allowed_loss_budget: Decimal,
+    costs: SimulationCosts,
+    instrument_spec: InstrumentSpec,
+    config: SimulationConfig,
+    at_time: datetime,
+    granularity: str,
+) -> tuple[Decimal, Decimal] | None:
+    if stop_distance is None or entry_price <= ZERO or conversion_rate <= ZERO:
+        return None
+    is_long = proposed_units > ZERO
+    tick = Decimal("1").scaleb(-instrument_spec.display_precision)
+    raw_stop = entry_price - stop_distance if is_long else entry_price + stop_distance
+    stop_price = raw_stop.quantize(tick, rounding=ROUND_FLOOR if is_long else ROUND_CEILING)
+    if stop_price <= ZERO:
+        return None
+
+    conversion = conversion_rate * costs.conversion_stress_factor
+    additional_cost = (
+        costs.commission_per_unit * Decimal("2")
+        + (
+            costs.slippage_price.quantize(
+                Decimal("1").scaleb(-instrument_spec.display_precision),
+                rounding=ROUND_CEILING,
+            )
+            + (
+                Decimal("1").scaleb(-instrument_spec.display_precision)
+                if costs.slippage_price > ZERO
+                else ZERO
+            )
+        )
+        * conversion
+        * Decimal("2")
+        + config.gap_stress_price_buffer * conversion
+    )
+    if config.maximum_holding_bars is not None and not costs.financing_schedule:
+        additional_cost += costs.financing_per_unit_per_bar * config.maximum_holding_bars
+    elif config.maximum_holding_bars is not None:
+        horizon = at_time + TIMEFRAME_DURATION[granularity] * config.maximum_holding_bars
+        side = "long_cost_per_unit_quote" if is_long else "short_cost_per_unit_quote"
+        additional_cost += sum(
+            (
+                max(getattr(event, side), ZERO) * event.multiplier * conversion
+                for event in costs.financing_schedule
+                if event.published_at <= at_time and at_time < event.effective_at <= horizon
+            ),
+            ZERO,
+        )
+    unit_risk = abs(entry_price - stop_price) * conversion + additional_cost
+    if unit_risk <= ZERO:
+        return None
+
+    quantum = Decimal("1").scaleb(-instrument_spec.trade_units_precision)
+    unit_limit = abs(proposed_units)
+    if instrument_spec.maximum_order_units is not None:
+        unit_limit = min(unit_limit, instrument_spec.maximum_order_units)
+    if instrument_spec.maximum_position_size is not None:
+        unit_limit = min(unit_limit, instrument_spec.maximum_position_size)
+    unit_limit = min(unit_limit, allowed_loss_budget / unit_risk)
+
+    conservative_notional_price = max(entry_price, stop_price)
+    notional_per_unit = conservative_notional_price * conversion
+    notional_budget = nav * config.risk_policy.max_gross_notional_fraction
+    margin_budget = nav * config.risk_policy.max_margin_utilization_fraction
+    unit_limit = min(
+        unit_limit,
+        notional_budget / notional_per_unit,
+        margin_budget / (notional_per_unit * instrument_spec.margin_rate),
+    )
+    units = unit_limit.quantize(quantum, rounding=ROUND_DOWN)
+    if (
+        units < instrument_spec.minimum_trade_size
+        or units * unit_risk > allowed_loss_budget
+        or units * notional_per_unit > notional_budget
+        or units * notional_per_unit * instrument_spec.margin_rate > margin_budget
+    ):
+        return None
+    return (units if is_long else -units), stop_price
 
 
 def _history_as_of(
@@ -850,25 +1245,38 @@ def _close_position(
     raw_price: Decimal,
     spread_reference_mid: Decimal | None,
     spread_reference_price: Decimal | None,
-    gap_stress_cost: Decimal,
+    instrument_spec: InstrumentSpec,
 ) -> tuple[Decimal, SimulatedFill, SimulatedTrade]:
-    conversion = costs.quote_to_account_rate
-    if conversion is None:
-        raise ValueError("Quote-to-account conversion is required for simulation")
+    conversion = conversion_rate_at(costs, candle.time)
+    effective_cost_conversion = conversion * costs.conversion_stress_factor
     signed_slippage = (
         -costs.slippage_price if position.signed_units > ZERO else costs.slippage_price
     )
-    exit_price = raw_price + signed_slippage
+    exit_price = _round_executable_price(
+        raw_price + signed_slippage,
+        is_buy=position.signed_units < ZERO,
+        display_precision=instrument_spec.display_precision,
+    )
+    signed_slippage = exit_price - raw_price
     if not exit_price.is_finite() or exit_price <= ZERO:
         raise ValueError("A simulated fill must have a positive finite executable price")
     exit_fee = abs(position.signed_units) * costs.commission_per_unit
-    slippage_cost = abs(position.signed_units) * costs.slippage_price * conversion
+    slippage_cost = abs(position.signed_units) * abs(signed_slippage) * effective_cost_conversion
+    gap_stress_price_delta = (
+        raw_price - spread_reference_price if spread_reference_price is not None else ZERO
+    )
+    gap_stress_cost = (
+        abs(position.signed_units) * abs(gap_stress_price_delta) * effective_cost_conversion
+    )
     spread_cost = (
-        abs(position.signed_units) * abs(spread_reference_price - spread_reference_mid) * conversion
+        abs(position.signed_units)
+        * abs(spread_reference_price - spread_reference_mid)
+        * effective_cost_conversion
         if spread_reference_price is not None and spread_reference_mid is not None
         else None
     )
-    gross = position.signed_units * (exit_price - position.entry_price) * conversion
+    gross_quote = position.signed_units * (exit_price - position.entry_price)
+    gross = gross_quote * _conversion_for_pnl(costs, conversion, gross_quote)
     net = gross - position.entry_commission - exit_fee - position.financing
     fill = SimulatedFill(
         time=candle.time,
@@ -879,6 +1287,14 @@ def _close_position(
         slippage_cost=slippage_cost,
         gap_stress_cost=gap_stress_cost,
         spread_cost_estimate=spread_cost,
+        raw_price=raw_price,
+        slippage_delta=signed_slippage,
+        gap_stress_price_delta=gap_stress_price_delta,
+        protective_stop_price=position.stop_price,
+        spread_reference_price=spread_reference_price,
+        spread_reference_mid=spread_reference_mid,
+        quote_to_account_rate=conversion,
+        conversion_stress_factor=costs.conversion_stress_factor,
     )
     trade = SimulatedTrade(
         instrument=position.signal.instrument,
@@ -904,10 +1320,13 @@ def _spread_cost_at_open(
     raw_price: Decimal,
     candle: Candle,
     costs: SimulationCosts,
+    *,
+    at_time: datetime,
 ) -> Decimal | None:
-    if candle.mid is None or costs.quote_to_account_rate is None:
+    if candle.mid is None:
         return None
-    return abs(signed_units) * abs(raw_price - candle.mid.open) * costs.quote_to_account_rate
+    conversion = conversion_rate_at(costs, at_time) * costs.conversion_stress_factor
+    return abs(signed_units) * abs(raw_price - candle.mid.open) * conversion
 
 
 def _mark_nav(
@@ -915,14 +1334,16 @@ def _mark_nav(
     position: _OpenPosition | None,
     candle: Candle,
     costs: SimulationCosts,
+    *,
+    at_time: datetime,
+    conversion_rate: Decimal | None = None,
 ) -> Decimal:
     if position is None or candle.bid is None or candle.ask is None:
         return cash
-    conversion = costs.quote_to_account_rate
-    if conversion is None:
-        return cash
+    conversion = conversion_rate or conversion_rate_at(costs, at_time)
     mark = _exit_close_price(position.signed_units, candle)
-    return cash + position.signed_units * (mark - position.entry_price) * conversion
+    unrealized_quote = position.signed_units * (mark - position.entry_price)
+    return cash + unrealized_quote * _conversion_for_pnl(costs, conversion, unrealized_quote)
 
 
 def _rejection(

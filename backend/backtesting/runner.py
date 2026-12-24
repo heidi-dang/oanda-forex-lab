@@ -25,7 +25,7 @@ from backend.backtesting.splits import (
     build_walk_forward_windows,
 )
 from backend.domain.instruments import InstrumentSpec
-from backend.market_data.schemas import CandleBatch
+from backend.market_data.schemas import CandleBatch, CandlePrice
 from backend.risk.engine import RiskPolicy
 from backend.simulation.engine import (
     SimulationConfig,
@@ -66,11 +66,13 @@ class ScenarioDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
-    variable_cost_factor: Decimal
-    gap_stress_price_buffer: Decimal
-    quote_age_stress_seconds: int
-    execution_latency_bars: int
-    description: str
+    variable_cost_factor: Decimal = Field(ge=ONE, le=Decimal("2"))
+    spread_stress_factor: Decimal = Field(ge=ONE, le=Decimal("2"))
+    conversion_stress_factor: Decimal = Field(ge=ONE, le=Decimal("2"))
+    gap_stress_price_buffer: Decimal = Field(ge=ZERO)
+    quote_age_stress_seconds: int = Field(ge=0, le=86400)
+    execution_latency_bars: int = Field(ge=0, le=10)
+    description: str = Field(min_length=12, max_length=240)
 
 
 class BacktestCase(BaseModel):
@@ -478,6 +480,8 @@ def _scenario_definitions(
         ScenarioDefinition(
             name="base",
             variable_cost_factor=ONE,
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=ZERO,
             quote_age_stress_seconds=0,
             execution_latency_bars=0,
@@ -486,6 +490,8 @@ def _scenario_definitions(
         ScenarioDefinition(
             name="variable_costs_1_5x",
             variable_cost_factor=Decimal("1.5"),
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=ZERO,
             quote_age_stress_seconds=0,
             execution_latency_bars=0,
@@ -494,14 +500,51 @@ def _scenario_definitions(
         ScenarioDefinition(
             name="variable_costs_2x",
             variable_cost_factor=Decimal("2"),
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=ZERO,
             quote_age_stress_seconds=0,
             execution_latency_bars=0,
             description="Commission, slippage, and financing at 2x; observed spread unchanged.",
         ),
         ScenarioDefinition(
+            name="spread_1_5x",
+            variable_cost_factor=ONE,
+            spread_stress_factor=Decimal("1.5"),
+            conversion_stress_factor=ONE,
+            gap_stress_price_buffer=ZERO,
+            quote_age_stress_seconds=0,
+            execution_latency_bars=0,
+            description="Bid/ask distance from mid widened to 1.5x; all other inputs unchanged.",
+        ),
+        ScenarioDefinition(
+            name="spread_2x",
+            variable_cost_factor=ONE,
+            spread_stress_factor=Decimal("2"),
+            conversion_stress_factor=ONE,
+            gap_stress_price_buffer=ZERO,
+            quote_age_stress_seconds=0,
+            execution_latency_bars=0,
+            description="Bid/ask distance from mid widened to 2x; all other inputs unchanged.",
+        ),
+        ScenarioDefinition(
+            name="adverse_conversion_1_1x",
+            variable_cost_factor=ONE,
+            spread_stress_factor=ONE,
+            conversion_stress_factor=Decimal("1.1"),
+            gap_stress_price_buffer=ZERO,
+            quote_age_stress_seconds=0,
+            execution_latency_bars=0,
+            description=(
+                "Quote-currency losses and conversion-based costs are stressed 10%; "
+                "gains are not increased."
+            ),
+        ),
+        ScenarioDefinition(
             name="adverse_gap",
             variable_cost_factor=ONE,
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=request.gap_stress_price_buffer,
             quote_age_stress_seconds=0,
             execution_latency_bars=0,
@@ -513,6 +556,8 @@ def _scenario_definitions(
         ScenarioDefinition(
             name="stale_quote",
             variable_cost_factor=ONE,
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=ZERO,
             quote_age_stress_seconds=request.risk_policy.max_quote_age_seconds + 1,
             execution_latency_bars=0,
@@ -521,13 +566,15 @@ def _scenario_definitions(
         ScenarioDefinition(
             name="latency_one_bar",
             variable_cost_factor=ONE,
+            spread_stress_factor=ONE,
+            conversion_stress_factor=ONE,
             gap_stress_price_buffer=ZERO,
             quote_age_stress_seconds=0,
             execution_latency_bars=1,
             description="Delays entry eligibility by one additional bar and rechecks risk at fill.",
         ),
     ]
-    if costs.financing_per_unit_per_bar == ZERO:
+    if costs.financing_per_unit_per_bar == ZERO and not costs.financing_schedule:
         scenarios[1] = scenarios[1].model_copy(
             update={
                 "description": (
@@ -558,6 +605,7 @@ def _run_case(
     seed_offset: int,
 ) -> BacktestCase:
     costs = _scaled_costs(base_costs, scenario)
+    scenario_batch = _spread_stressed_batch(batch, scenario.spread_stress_factor)
     config = SimulationConfig(
         starting_balance=request.starting_balance,
         market_tradeable=True,
@@ -570,10 +618,16 @@ def _run_case(
         risk_policy=request.risk_policy,
         maximum_holding_bars=request.maximum_holding_bars,
     )
-    strategy_result = run_simulation(batch, strategy, instrument_spec, costs, config)
-    no_trade_result = run_simulation(batch, NoTradeStrategy(), instrument_spec, costs, config)
-    strategy_accounting = reconcile_simulation_accounting(strategy_result)
-    no_trade_accounting = reconcile_simulation_accounting(no_trade_result)
+    strategy_result = run_simulation(scenario_batch, strategy, instrument_spec, costs, config)
+    no_trade_result = run_simulation(
+        scenario_batch, NoTradeStrategy(), instrument_spec, costs, config
+    )
+    strategy_accounting = reconcile_simulation_accounting(
+        strategy_result, scenario_batch, costs, instrument_spec
+    )
+    no_trade_accounting = reconcile_simulation_accounting(
+        no_trade_result, scenario_batch, costs, instrument_spec
+    )
     strategy_metrics = calculate_metrics(
         strategy_result,
         costs,
@@ -602,16 +656,82 @@ def _scaled_costs(
     scenario: ScenarioDefinition,
 ) -> SimulationCosts:
     factor = scenario.variable_cost_factor
-    return base.model_copy(
-        update={
+    if base.conversion_stress_factor * scenario.conversion_stress_factor > Decimal("2"):
+        raise ValueError("Combined conversion stress exceeds the supported limit")
+    updated = base.model_dump()
+    updated.update(
+        {
             "commission_per_unit": base.commission_per_unit * factor,
             "slippage_price": base.slippage_price * factor,
             "financing_per_unit_per_bar": base.financing_per_unit_per_bar * factor,
+            "financing_schedule": tuple(
+                event.model_copy(
+                    update={
+                        "long_cost_per_unit_quote": (
+                            max(event.long_cost_per_unit_quote, ZERO) * factor
+                            + min(event.long_cost_per_unit_quote, ZERO)
+                        ),
+                        "short_cost_per_unit_quote": (
+                            max(event.short_cost_per_unit_quote, ZERO) * factor
+                            + min(event.short_cost_per_unit_quote, ZERO)
+                        ),
+                    }
+                )
+                for event in base.financing_schedule
+            ),
+            "conversion_stress_factor": (
+                base.conversion_stress_factor * scenario.conversion_stress_factor
+            ),
             "assumption_label": (
                 f"{base.assumption_label} Scenario={scenario.name}; "
-                f"variable_cost_factor={factor}; observed_bid_ask_spread_unchanged."
+                f"variable_cost_factor={factor}; "
+                f"spread_stress_factor={scenario.spread_stress_factor}; "
+                f"adverse_conversion_factor={scenario.conversion_stress_factor}."
             ),
         }
+    )
+    return SimulationCosts.model_validate(updated)
+
+
+def _spread_stressed_batch(batch: CandleBatch, factor: Decimal) -> CandleBatch:
+    if factor == ONE:
+        return batch
+
+    def widen(
+        component: CandlePrice | None,
+        mid: CandlePrice | None,
+        *,
+        is_bid: bool,
+    ) -> CandlePrice | None:
+        if component is None or mid is None:
+            return None
+        values: dict[str, Decimal] = {}
+        for field in ("open", "high", "low", "close"):
+            distance = abs(getattr(component, field) - getattr(mid, field))
+            values[field] = (
+                getattr(mid, field) - distance * factor
+                if is_bid
+                else getattr(mid, field) + distance * factor
+            )
+        values["high"] = max(values.values())
+        values["low"] = min(values.values())
+        return CandlePrice.model_validate(values)
+
+    candles = tuple(
+        candle.model_copy(
+            update={
+                "bid": widen(candle.bid, candle.mid, is_bid=True),
+                "ask": widen(candle.ask, candle.mid, is_bid=False),
+            }
+        )
+        for candle in batch.candles
+    )
+    return CandleBatch.build(
+        instrument=batch.instrument,
+        granularity=batch.granularity,
+        source=batch.source,
+        candles=candles,
+        calendar=batch.market_calendar,
     )
 
 

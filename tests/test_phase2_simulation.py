@@ -10,6 +10,8 @@ from backend.domain.signals import PortfolioView, Signal
 from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
 from backend.risk.engine import RiskPolicy
 from backend.simulation.engine import (
+    ConversionObservation,
+    ScheduledFinancing,
     SimulationConfig,
     SimulationCosts,
     run_simulation,
@@ -286,12 +288,12 @@ def test_golden_short_and_synthetic_currency_conversion() -> None:
         make_config(risk_policy=policy),
     )
 
-    assert result.fills[0].signed_units == Decimal("-1000")
+    assert result.fills[0].signed_units == Decimal("-999")
     assert result.fills[0].price == Decimal("1.1000")
-    assert result.fills[1].signed_units == Decimal("1000")
+    assert result.fills[1].signed_units == Decimal("999")
     assert result.fills[1].price == Decimal("1.0992")
-    assert result.trades[0].gross_pnl == Decimal("1.20000")
-    assert result.trades[0].net_pnl == Decimal("1.10000")
+    assert result.trades[0].gross_pnl == Decimal("1.1988000")
+    assert result.trades[0].net_pnl == Decimal("1.0989000")
     assert result.account_currency == "AUD"
 
 
@@ -547,10 +549,193 @@ def test_slippage_and_financing_are_explicit_costs_with_a_bounded_horizon() -> N
     )
 
     assert result.fills[0].price == Decimal("1.1003")
-    assert result.slippage_cost_total == Decimal("0.20000")
-    assert result.financing_total == Decimal("0.02000")
-    assert result.trades[0].net_pnl == Decimal("0.48000")
+    assert result.slippage_cost_total == Decimal("0.1998")
+    assert result.financing_total == Decimal("0.01998")
+    assert result.trades[0].net_pnl == Decimal("0.47952")
     assert result.trades[0].exit_reason == "STRATEGY_EXIT"
+
+
+def test_dated_jpy_conversion_and_side_specific_rollover_use_asof_inputs() -> None:
+    batch = make_batch_from_candles(
+        [
+            make_bar(
+                index,
+                bid_open="1.1000",
+                bid_close="1.1000",
+                ask_open="1.1002",
+                ask_close="1.1002",
+            )
+            for index in range(4)
+        ]
+    )
+    first_rollover = batch.candles[2].time
+    costs = make_costs(
+        account_currency="JPY",
+        quote_to_account_rate=None,
+        conversion_observations=(
+            ConversionObservation(
+                effective_at=batch.candles[0].time,
+                published_at=batch.candles[0].time,
+                rate=Decimal("150"),
+                source_id="synthetic_usd_jpy_0",
+            ),
+            ConversionObservation(
+                effective_at=first_rollover,
+                published_at=batch.candles[1].time,
+                rate=Decimal("151"),
+                source_id="synthetic_usd_jpy_1",
+            ),
+            ConversionObservation(
+                effective_at=batch.candles[3].time,
+                published_at=batch.candles[3].time,
+                rate=Decimal("152"),
+                source_id="synthetic_usd_jpy_2",
+            ),
+        ),
+        financing_schedule=(
+            ScheduledFinancing(
+                effective_at=first_rollover,
+                published_at=batch.candles[1].time,
+                long_cost_per_unit_quote=Decimal("0.0001"),
+                short_cost_per_unit_quote=Decimal("-0.00002"),
+                multiplier=Decimal("3"),
+                source_id="synthetic_weekly_rollover",
+            ),
+        ),
+    )
+    config = make_config(maximum_holding_bars=2)
+    long_result = run_simulation(
+        batch,
+        ScriptedStrategy(entry_on=1, exit_on=3, entry_side="LONG"),
+        make_instrument_spec(),
+        costs,
+        config,
+    )
+    long_units = abs(long_result.fills[0].signed_units)
+    assert long_result.account_currency == "JPY"
+    assert long_result.fills[0].quote_to_account_rate == Decimal("150")
+    assert long_result.fills[-1].quote_to_account_rate == Decimal("152")
+    assert long_result.financing_events[0].conversion_rate == Decimal("151")
+    assert long_result.financing_total == long_units * Decimal("0.0001") * 3 * 151
+
+    short_result = run_simulation(
+        batch,
+        ScriptedStrategy(entry_on=1, exit_on=3, entry_side="SHORT"),
+        make_instrument_spec(),
+        costs,
+        config,
+    )
+    short_units = abs(short_result.fills[0].signed_units)
+    assert short_result.financing_total == short_units * Decimal("-0.00002") * 3 * 151
+    assert short_result.financing_total < Decimal("0")
+
+
+def test_conversion_lookup_fails_closed_when_stale_or_time_is_naive() -> None:
+    batch = golden_batch()
+    stale_costs = make_costs(
+        quote_to_account_rate=None,
+        conversion_observations=(
+            ConversionObservation(
+                effective_at=batch.candles[0].time,
+                published_at=batch.candles[0].time,
+                rate=Decimal("1"),
+                source_id="synthetic_rate",
+            ),
+        ),
+        maximum_conversion_age_seconds=60,
+    )
+    with pytest.raises(ValueError, match="stale"):
+        run_simulation(
+            batch,
+            NoTradeStrategy(),
+            make_instrument_spec(),
+            stale_costs,
+            make_config(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("maximum_order", "maximum_position", "expected_bound"),
+    (
+        ("3", "8", Decimal("3")),
+        ("8", "4", Decimal("4")),
+    ),
+)
+@pytest.mark.parametrize(
+    ("side", "expected_stop"),
+    (("LONG", Decimal("1.09922")), ("SHORT", Decimal("1.10098"))),
+)
+def test_executable_stop_rounding_and_order_caps_are_enforced(
+    maximum_order: str,
+    maximum_position: str,
+    expected_bound: Decimal,
+    side: str,
+    expected_stop: Decimal,
+) -> None:
+    spec = make_instrument_spec().model_copy(
+        update={
+            "maximum_order_units": Decimal(maximum_order),
+            "maximum_position_size": Decimal(maximum_position),
+        }
+    )
+
+    class FractionalStopStrategy(OneShotLongStrategy):
+        def __init__(self) -> None:
+            super().__init__()
+            self.entry_side = side
+
+        def on_bar(self, batch, portfolio, *, as_of):
+            signal = super().on_bar(batch, portfolio, as_of=as_of)
+            if signal is not None:
+                return signal.model_copy(update={"stop_distance": Decimal("0.000973")})
+            return None
+
+    costs = make_costs()
+    config = make_config()
+    result = run_simulation(
+        golden_batch(),
+        FractionalStopStrategy(),
+        spec,
+        costs,
+        config,
+    )
+    assert result.fills
+    entry_fill = result.fills[0]
+    assert abs(entry_fill.signed_units) <= expected_bound
+    assert entry_fill.protective_stop_price == expected_stop
+    estimated_stop_loss = abs(entry_fill.signed_units) * (
+        abs(entry_fill.price - entry_fill.protective_stop_price)
+        * entry_fill.quote_to_account_rate
+        * entry_fill.conversion_stress_factor
+        + costs.commission_per_unit * 2
+        + costs.slippage_price * 2 * entry_fill.quote_to_account_rate
+    )
+    assert estimated_stop_loss <= (
+        config.starting_balance * config.risk_policy.max_trade_risk_fraction
+    )
+
+
+def test_nonpositive_executable_prices_fail_before_simulation() -> None:
+    with pytest.raises(ValueError, match="nonpositive"):
+        run_simulation(
+            golden_batch(),
+            OneShotLongStrategy(),
+            make_instrument_spec(),
+            make_costs(slippage_price=Decimal("1.2")),
+            make_config(),
+        )
+
+
+def test_executable_quotes_must_match_instrument_price_precision() -> None:
+    coarse_precision_spec = make_instrument_spec().model_copy(update={"display_precision": 3})
+    with pytest.raises(ValueError, match="display precision"):
+        run_simulation(
+            golden_batch(),
+            OneShotLongStrategy(),
+            coarse_precision_spec,
+            make_costs(),
+            make_config(),
+        )
 
 
 def test_final_bar_signal_is_not_filled_without_a_future_quote() -> None:

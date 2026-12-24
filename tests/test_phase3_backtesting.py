@@ -7,8 +7,12 @@ import pytest
 from pydantic import ValidationError
 
 from backend.backtesting.exports import export_backtest_report
-from backend.backtesting.metrics import _block_bootstrap_mean_ci
-from backend.backtesting.runner import BacktestRequest, run_backtest
+from backend.backtesting.metrics import _block_bootstrap_mean_ci, calculate_metrics
+from backend.backtesting.runner import (
+    BacktestRequest,
+    _spread_stressed_batch,
+    run_backtest,
+)
 from backend.backtesting.splits import (
     build_chronological_splits,
     build_walk_forward_windows,
@@ -17,7 +21,13 @@ from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import PortfolioView, Signal
 from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
 from backend.risk.engine import RiskPolicy
-from backend.simulation.engine import SimulationCosts
+from backend.simulation.engine import (
+    SimulatedTrade,
+    SimulationConfig,
+    SimulationCosts,
+    run_simulation,
+)
+from backend.strategies.baselines import NoTradeStrategy
 
 START = datetime(2026, 1, 5, tzinfo=UTC)
 
@@ -204,6 +214,10 @@ def test_backtest_report_is_deterministic_and_holdout_is_sealed_by_default() -> 
     assert first.split_reports[0].cases[0].no_trade_accounting.passed is True
     assert first.split_reports[0].cases[0].no_trade_metrics.trade_count == 0
     assert first.split_reports[0].cases[0].no_trade_result.fills == ()
+    assert (
+        "UTC bar-end date"
+        in first.split_reports[0].cases[0].strategy_metrics.daily_boundary_convention
+    )
     assert first.walk_forward_reports
     base_comparison = next(
         comparison
@@ -216,6 +230,9 @@ def test_backtest_report_is_deterministic_and_holdout_is_sealed_by_default() -> 
         "base",
         "variable_costs_1_5x",
         "variable_costs_2x",
+        "spread_1_5x",
+        "spread_2x",
+        "adverse_conversion_1_1x",
         "adverse_gap",
         "stale_quote",
         "latency_one_bar",
@@ -357,6 +374,21 @@ def test_stale_quote_stress_blocks_entries_and_no_trade_costs_remain_zero() -> N
     assert stale.no_trade_result.financing_total == 0
 
 
+def test_spread_stress_rebuilds_bid_ask_around_the_unchanged_mid() -> None:
+    base = make_batch(30)
+    stressed = _spread_stressed_batch(base, Decimal("2"))
+    base_bar = base.candles[10]
+    stressed_bar = stressed.candles[10]
+
+    assert stressed_bar.mid == base_bar.mid
+    assert stressed_bar.ask is not None and stressed_bar.bid is not None
+    assert base_bar.ask is not None and base_bar.bid is not None
+    base_open_spread = base_bar.ask.open - base_bar.bid.open
+    stressed_open_spread = stressed_bar.ask.open - stressed_bar.bid.open
+    assert stressed_open_spread == base_open_spread * 2
+    assert stressed.dataset_hash != base.dataset_hash
+
+
 def test_block_bootstrap_is_seeded_and_short_samples_are_inconclusive() -> None:
     values = [Decimal(index - 15) / Decimal("10000") for index in range(40)]
 
@@ -365,6 +397,66 @@ def test_block_bootstrap_is_seeded_and_short_samples_are_inconclusive() -> None:
         seed=42,
     )
     assert _block_bootstrap_mean_ci(values[:29], seed=42) is None
+
+
+def test_gross_and_net_profit_factors_and_trade_block_interval_are_explicit() -> None:
+    source_result = run_simulation(
+        make_batch(80),
+        NoTradeStrategy(),
+        make_spec(),
+        make_costs(),
+        SimulationConfig(
+            starting_balance=Decimal("10000"),
+            maximum_holding_bars=2,
+        ),
+    )
+    trades = tuple(
+        SimulatedTrade(
+            instrument="EUR_USD",
+            strategy_id="SYNTHETIC_METRICS_TEST",
+            strategy_version="1.0.0",
+            signed_units=Decimal("1"),
+            entry_time=START + timedelta(minutes=15 * index),
+            exit_time=START + timedelta(minutes=15 * (index + 1)),
+            entry_price=Decimal("1.1"),
+            exit_price=Decimal("1.1"),
+            gross_pnl=Decimal("10") if index < 15 else Decimal("-10"),
+            entry_commission=Decimal("0"),
+            exit_commission=Decimal("0"),
+            financing=Decimal("0"),
+            net_pnl=Decimal("5") if index < 15 else Decimal("-10"),
+            exit_reason="STRATEGY_EXIT",
+        )
+        for index in range(30)
+    )
+    result = source_result.model_copy(update={"trades": trades})
+    metrics = calculate_metrics(result, make_costs(), bootstrap_seed=17, known_trial_count=None)
+    repeated = calculate_metrics(
+        result,
+        make_costs(),
+        bootstrap_seed=17,
+        known_trial_count=None,
+    )
+
+    assert metrics.gross_profit_factor == Decimal("1")
+    assert metrics.net_profit_factor == Decimal("0.5")
+    assert metrics.bootstrap_closed_trade_count == 30
+    assert metrics.bootstrap_mean_net_trade_pnl_ci_95 is not None
+    assert metrics.bootstrap_mean_net_trade_pnl_ci_95 == (
+        repeated.bootstrap_mean_net_trade_pnl_ci_95
+    )
+    assert metrics.bootstrap_trade_replicates == 1000
+    assert metrics.trade_uncertainty_status == "estimated"
+
+    short_sample = calculate_metrics(
+        source_result.model_copy(update={"trades": trades[:29]}),
+        make_costs(),
+        bootstrap_seed=17,
+        known_trial_count=None,
+    )
+    assert short_sample.bootstrap_closed_trade_count == 29
+    assert short_sample.bootstrap_mean_net_trade_pnl_ci_95 is None
+    assert short_sample.trade_uncertainty_status == "inconclusive"
 
 
 def test_backtest_rejects_missing_spread_limit_or_unaligned_gap_buffer() -> None:

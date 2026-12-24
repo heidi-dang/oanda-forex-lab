@@ -21,6 +21,7 @@ ZERO = Decimal("0")
 BOOTSTRAP_BLOCK_LENGTH = 5
 BOOTSTRAP_REPLICATES = 1000
 MINIMUM_DAILY_OBSERVATIONS = 30
+MINIMUM_CLOSED_TRADES_FOR_TRADE_CI = 30
 
 
 class DailyReturn(BaseModel):
@@ -73,7 +74,10 @@ class BacktestMetrics(BaseModel):
     expectancy_net_per_closed_trade: Decimal | None
     gross_profit: Decimal
     gross_loss: Decimal
-    profit_factor: Decimal | None
+    gross_profit_factor: Decimal | None
+    net_profit: Decimal
+    net_loss: Decimal
+    net_profit_factor: Decimal | None
     maximum_drawdown: Decimal
     maximum_drawdown_fraction: Decimal
     maximum_gross_exposure: Decimal
@@ -92,6 +96,13 @@ class BacktestMetrics(BaseModel):
     bootstrap_replicates: int
     bootstrap_seed: int
     uncertainty_status: Literal["estimated", "inconclusive"]
+    bootstrap_mean_net_trade_pnl_ci_95: tuple[Decimal, Decimal] | None
+    bootstrap_closed_trade_count: int
+    bootstrap_trade_block_length: int
+    bootstrap_trade_replicates: int
+    bootstrap_trade_seed: int
+    trade_uncertainty_status: Literal["estimated", "inconclusive"]
+    daily_boundary_convention: str
     monthly_net_pnl: tuple[PeriodNetPnl, ...]
     sample_status: Literal["sufficient_for_summary", "insufficient_sample"]
     multiple_testing_note: str
@@ -113,7 +124,10 @@ def calculate_metrics(
     losses = [value for value in net_values if value < ZERO]
     gross_profit = sum((value for value in gross_values if value > ZERO), ZERO)
     gross_loss = abs(sum((value for value in gross_values if value < ZERO), ZERO))
-    profit_factor = gross_profit / gross_loss if gross_loss > ZERO else None
+    gross_profit_factor = gross_profit / gross_loss if gross_loss > ZERO else None
+    net_profit = sum((value for value in net_values if value > ZERO), ZERO)
+    net_loss = abs(sum((value for value in net_values if value < ZERO), ZERO))
+    net_profit_factor = net_profit / net_loss if net_loss > ZERO else None
     realized_net = sum(net_values, ZERO)
     unrealized = result.ending_nav - result.ending_balance
     net_pnl = result.ending_nav - result.starting_balance
@@ -138,6 +152,13 @@ def calculate_metrics(
     nonzero_daily_values = [value for value in daily_values if value != ZERO]
     sharpe = _daily_sharpe(daily_values) if len(nonzero_daily_values) >= 30 else None
     bootstrap_interval = _block_bootstrap_mean_ci(daily_values, seed=bootstrap_seed)
+    bootstrap_trade_seed = bootstrap_seed ^ 0x5A17C3
+    trade_values = [trade.net_pnl for trade in sorted(trades, key=lambda item: item.exit_time)]
+    bootstrap_trade_interval = _block_bootstrap_mean_ci(
+        trade_values,
+        seed=bootstrap_trade_seed,
+        minimum_observations=MINIMUM_CLOSED_TRADES_FOR_TRADE_CI,
+    )
 
     rejection_counts: dict[str, int] = defaultdict(int)
     for rejection in result.rejected_signals:
@@ -155,11 +176,14 @@ def calculate_metrics(
         )
         for month, grouped in sorted(monthly.items())
     )
-    conversion = costs.quote_to_account_rate
-    if conversion is None:
-        raise ValueError("Quote-to-account conversion is required for turnover")
     turnover = sum(
-        (abs(fill.signed_units) * fill.price * conversion for fill in result.fills),
+        (
+            abs(fill.signed_units)
+            * fill.price
+            * fill.quote_to_account_rate
+            * fill.conversion_stress_factor
+            for fill in result.fills
+        ),
         ZERO,
     )
     exposures = [snapshot.gross_notional for snapshot in result.equity_curve]
@@ -188,7 +212,10 @@ def calculate_metrics(
         expectancy_net_per_closed_trade=(realized_net / len(trades) if trades else None),
         gross_profit=gross_profit,
         gross_loss=gross_loss,
-        profit_factor=profit_factor,
+        gross_profit_factor=gross_profit_factor,
+        net_profit=net_profit,
+        net_loss=net_loss,
+        net_profit_factor=net_profit_factor,
         maximum_drawdown=maximum_drawdown,
         maximum_drawdown_fraction=maximum_drawdown_fraction,
         maximum_gross_exposure=max(exposures, default=ZERO),
@@ -213,6 +240,21 @@ def calculate_metrics(
         bootstrap_replicates=(BOOTSTRAP_REPLICATES if bootstrap_interval is not None else 0),
         bootstrap_seed=bootstrap_seed,
         uncertainty_status="estimated" if bootstrap_interval is not None else "inconclusive",
+        bootstrap_mean_net_trade_pnl_ci_95=bootstrap_trade_interval,
+        bootstrap_closed_trade_count=len(trade_values),
+        bootstrap_trade_block_length=BOOTSTRAP_BLOCK_LENGTH,
+        bootstrap_trade_replicates=(
+            BOOTSTRAP_REPLICATES if bootstrap_trade_interval is not None else 0
+        ),
+        bootstrap_trade_seed=bootstrap_trade_seed,
+        trade_uncertainty_status=(
+            "estimated" if bootstrap_trade_interval is not None else "inconclusive"
+        ),
+        daily_boundary_convention=(
+            "Group each equity snapshot by its UTC bar-end date and use that date's "
+            "last snapshot. The first partial day is measured from starting balance; "
+            "missing dates are omitted; the final partial day ends at its last observed bar."
+        ),
         monthly_net_pnl=monthly_net_pnl,
         sample_status=(
             "sufficient_for_summary"
@@ -266,8 +308,9 @@ def _block_bootstrap_mean_ci(
     values: list[Decimal],
     *,
     seed: int,
+    minimum_observations: int = MINIMUM_DAILY_OBSERVATIONS,
 ) -> tuple[Decimal, Decimal] | None:
-    if len(values) < MINIMUM_DAILY_OBSERVATIONS:
+    if len(values) < minimum_observations:
         return None
     generator = Random(seed)
     block_length = min(BOOTSTRAP_BLOCK_LENGTH, len(values))

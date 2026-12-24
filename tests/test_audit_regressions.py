@@ -74,8 +74,9 @@ def test_insolvent_short_gap_settled_and_accounted_for() -> None:
         market_tradeable=True,
         risk_policy=RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")}),
     )
+    batch = make_simple_batch(["1.1", "1.1", "10", "10"])
     result = run_simulation(
-        make_simple_batch(["1.1", "1.1", "10"]),
+        batch,
         ShortIntoSyntheticGap(),
         make_spec(),
         costs,
@@ -85,14 +86,34 @@ def test_insolvent_short_gap_settled_and_accounted_for() -> None:
     assert result.trades[0].exit_reason == "STOP_LOSS"
     assert result.ending_nav < Decimal("0")
     assert result.equity_curve[-1].nav == result.ending_nav
-    assert reconcile_simulation_accounting(result).passed
+    assert result.ending_nav_time == batch.candles[2].time + timedelta(minutes=15)
+    assert len(result.equity_curve) == 3
+    assert reconcile_simulation_accounting(result, batch, costs, make_spec()).passed
     assert result.open_position is None
     corrupted_trade = result.trades[0].model_copy(
         update={"gross_pnl": result.trades[0].gross_pnl + Decimal("1")}
     )
     corrupted_result = result.model_copy(update={"trades": (corrupted_trade,)})
     with pytest.raises(ValueError, match="trade P&L"):
-        reconcile_simulation_accounting(corrupted_result)
+        reconcile_simulation_accounting(corrupted_result, batch, costs, make_spec())
+    corrupted_fill = result.fills[0].model_copy(
+        update={"raw_price": result.fills[0].raw_price + Decimal("0.0001")}
+    )
+    with pytest.raises(ValueError, match="fill"):
+        reconcile_simulation_accounting(
+            result.model_copy(update={"fills": (corrupted_fill, *result.fills[1:])}),
+            batch,
+            costs,
+            make_spec(),
+        )
+    incomplete_curve = (result.equity_curve[0], result.equity_curve[-1])
+    with pytest.raises(ValueError, match="missing a complete-bar"):
+        reconcile_simulation_accounting(
+            result.model_copy(update={"equity_curve": incomplete_curve}),
+            batch,
+            costs,
+            make_spec(),
+        )
 
 
 def test_reserved_exposure_counts_against_remaining_daily_loss() -> None:
