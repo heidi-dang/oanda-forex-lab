@@ -355,9 +355,7 @@ class PracticeExecutionService:
             .select_from(PracticeOrderIntent)
             .where(
                 PracticeOrderIntent.account_hash == self._account_hash(),
-                PracticeOrderIntent.state.in_(
-                    ("unknown", "submitting", "part_filled", "working")
-                ),
+                PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled", "working")),
             )
         )
         if unresolved:
