@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -401,7 +401,7 @@ def test_block_bootstrap_is_seeded_and_short_samples_are_inconclusive() -> None:
 
 def test_gross_and_net_profit_factors_and_trade_block_interval_are_explicit() -> None:
     source_result = run_simulation(
-        make_batch(80),
+        make_batch(120),
         NoTradeStrategy(),
         make_spec(),
         make_costs(),
@@ -447,6 +447,13 @@ def test_gross_and_net_profit_factors_and_trade_block_interval_are_explicit() ->
     )
     assert metrics.bootstrap_trade_replicates == 1000
     assert metrics.trade_uncertainty_status == "estimated"
+    assert [item.day_utc for item in metrics.daily_returns] == [
+        date(2026, 1, 5),
+        date(2026, 1, 6),
+    ]
+    assert metrics.daily_returns[0].start_nav == Decimal("10000")
+    assert metrics.daily_returns[1].start_nav == metrics.daily_returns[0].end_nav
+    assert metrics.daily_returns[-1].end_nav == source_result.ending_nav
 
     short_sample = calculate_metrics(
         source_result.model_copy(update={"trades": trades[:29]}),
