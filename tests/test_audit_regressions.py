@@ -1,0 +1,153 @@
+"""Offline regressions for the P0 audit counterexamples.
+
+All fixtures are synthetic. No broker token, HTTP transport or order is used.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from pydantic import ValidationError
+
+from backend.backtesting.accounting import reconcile_simulation_accounting
+from backend.backtesting.runner import run_backtest
+from backend.domain.signals import PortfolioView, Signal
+from backend.market_data.schemas import Candle, CandleBatch
+from backend.risk.engine import RiskReason
+from backend.simulation.engine import SimulationConfig, SimulationCosts, run_simulation
+from backend.strategies.baselines import NoTradeStrategy
+from tests.phase2_helpers import make_batch as make_simple_batch
+from tests.test_phase2_risk import NOW, make_context, make_engine
+from tests.test_phase3_backtesting import make_batch, make_costs, make_request, make_spec
+
+
+class ShortIntoSyntheticGap:
+    strategy_id = "AUDIT_SHORT"
+    strategy_version = "1.0.0"
+    parameter_hash = "b" * 64
+
+    def on_bar(
+        self, batch: CandleBatch, portfolio: PortfolioView, *, as_of
+    ) -> Signal | None:
+        if len(batch.candles) == 1 and portfolio.position_units == 0:
+            return Signal(
+                strategy_id=self.strategy_id,
+                strategy_version=self.strategy_version,
+                parameter_hash=self.parameter_hash,
+                instrument=batch.instrument,
+                bar_end_utc=as_of,
+                side="SHORT",
+                reason_codes=("SYNTHETIC_ENTRY",),
+                stop_distance=Decimal("0.01"),
+            )
+        return None
+
+
+def test_holdout_never_enters_walk_forward_results() -> None:
+    result = run_backtest(
+        make_batch(300),
+        NoTradeStrategy(),
+        make_spec(),
+        make_costs(),
+        make_request(),
+    )
+    cutoff = result.chronological_splits.holdout.start_index
+    assert result.holdout_disclosure == "sealed"
+    assert result.walk_forward_reports
+    assert all(
+        window.window.evaluation_end_index <= cutoff
+        for window in result.walk_forward_reports
+    )
+    assert all(not case.visible for case in result.split_reports if case.window.name == "holdout")
+
+
+def test_insolvent_short_gap_settled_and_accounted_for() -> None:
+    costs = SimulationCosts(
+        account_currency="USD",
+        quote_to_account_rate=Decimal("1"),
+        commission_per_unit=Decimal("0"),
+        slippage_price=Decimal("0"),
+        financing_per_unit_per_bar=Decimal("0"),
+        assumption_label="Synthetic extreme-gap regression only.",
+    )
+    config = SimulationConfig(
+        starting_balance=Decimal("1000"),
+        market_tradeable=True,
+        risk_policy=make_request().risk_policy,
+    )
+    result = run_simulation(
+        make_simple_batch(["1.1", "1.1", "10"]),
+        ShortIntoSyntheticGap(),
+        make_spec(),
+        costs,
+        config,
+    )
+    assert len(result.trades) == 1
+    assert result.trades[0].exit_reason == "STOP_LOSS"
+    assert result.ending_nav < Decimal("0")
+    assert result.equity_curve[-1].nav == result.ending_nav
+    assert reconcile_simulation_accounting(result).passed
+    assert result.open_position is None
+
+
+def test_reserved_exposure_counts_against_remaining_daily_loss() -> None:
+    context = make_context(
+        nav=Decimal("9901"),
+        open_and_reserved_stop_risk=Decimal("2"),
+    )
+    decision = make_engine().evaluate(context)
+    assert not decision.approved
+    assert decision.signed_units == Decimal("0")
+
+
+def test_future_and_expired_signals_are_rejected() -> None:
+    context = make_context()
+    future = context.signal.model_copy(
+        update={"bar_end_utc": NOW + timedelta(minutes=15)}
+    )
+    expired = context.signal.model_copy(
+        update={"bar_end_utc": NOW - timedelta(hours=2)}
+    )
+    future_decision = make_engine().evaluate(context.model_copy(update={"signal": future}))
+    expired_decision = make_engine().evaluate(context.model_copy(update={"signal": expired}))
+    assert RiskReason.CLOCK_SKEW in future_decision.reason_codes
+    assert RiskReason.STALE_SIGNAL in expired_decision.reason_codes
+
+
+def test_forged_candle_hash_and_crossed_quotes_are_rejected() -> None:
+    batch = make_simple_batch(["1.1", "1.1", "1.1"])
+    corrupted = batch.model_dump()
+    corrupted["dataset_hash"] = "f" * 64
+    with pytest.raises(ValidationError):
+        CandleBatch.model_validate(corrupted)
+
+    candle = batch.candles[0]
+    with pytest.raises(ValidationError):
+        Candle(
+            time=candle.time,
+            bid=candle.ask,
+            ask=candle.bid,
+            mid=candle.mid,
+            volume=candle.volume,
+            complete=True,
+        )
+
+
+def test_historical_research_rejects_incomplete_mba_candles() -> None:
+    batch = make_batch(120)
+    bad_first = batch.candles[0].model_copy(update={"bid": None})
+    partial = CandleBatch.build(
+        instrument=batch.instrument,
+        granularity=batch.granularity,
+        source=batch.source,
+        candles=(bad_first, *batch.candles[1:]),
+    )
+    with pytest.raises(ValueError, match="complete MBA"):
+        run_backtest(
+            partial,
+            NoTradeStrategy(),
+            make_spec(),
+            make_costs(),
+            make_request(),
+        )
