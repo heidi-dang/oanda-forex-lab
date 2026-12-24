@@ -87,6 +87,12 @@ def test_insolvent_short_gap_settled_and_accounted_for() -> None:
     assert result.equity_curve[-1].nav == result.ending_nav
     assert reconcile_simulation_accounting(result).passed
     assert result.open_position is None
+    corrupted_trade = result.trades[0].model_copy(
+        update={"gross_pnl": result.trades[0].gross_pnl + Decimal("1")}
+    )
+    corrupted_result = result.model_copy(update={"trades": (corrupted_trade,)})
+    with pytest.raises(ValueError, match="trade P&L"):
+        reconcile_simulation_accounting(corrupted_result)
 
 
 def test_reserved_exposure_counts_against_remaining_daily_loss() -> None:
