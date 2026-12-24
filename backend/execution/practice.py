@@ -434,7 +434,9 @@ class PracticeExecutionService:
             )
             if raced is not None:
                 return raced
-            current_control = session.get(PracticeRuntimeControl, "practice")
+            current_control = session.get(
+                PracticeRuntimeControl, "practice", populate_existing=True
+            )
             if (
                 current_control is None
                 or current_control.state != "armed"
@@ -646,7 +648,9 @@ class PracticeExecutionService:
             if raced is not None:
                 return raced
             raise
-        current_control = session.get(PracticeRuntimeControl, "practice")
+        current_control = session.get(
+            PracticeRuntimeControl, "practice", populate_existing=True
+        )
         if (
             current_control is None
             or current_control.state != "armed"
@@ -675,10 +679,11 @@ class PracticeExecutionService:
             _set_intent_state(intent, IntentState.REJECTED)
             intent.error_code = f"BROKER_REJECTED_{exc.status_code}"
             intent.updated_at = self.clock()
-            current_control.state = "paused"
+            if current_control.state != "fault":
+                current_control.state = "paused"
+                current_control.latch_reason = "reconciliation_required"
             current_control.generation += 1
             current_control.reconciliation_healthy = False
-            current_control.latch_reason = "reconciliation_required"
             current_control.updated_at = self.clock()
             self._audit(
                 session,
