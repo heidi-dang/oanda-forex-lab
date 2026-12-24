@@ -82,6 +82,8 @@ def make_authoritative_context(
     expected_scope_hash: str | None = None,
     expected_account_hash: str | None = None,
     reconciliation_at: datetime = NOW,
+    strategy_frozen: bool = True,
+    risk_policy_approved: bool = True,
 ) -> RiskContext:
     policy = make_engine().policy
     snapshot = RiskSnapshotSource(
@@ -98,6 +100,8 @@ def make_authoritative_context(
         strategy_version=context.signal.strategy_version,
         parameter_hash=context.signal.parameter_hash,
         risk_policy_hash=policy.policy_hash,
+        strategy_frozen=strategy_frozen,
+        risk_policy_approved=risk_policy_approved,
         context_inputs=context,
     )
     return build_authoritative_practice_context(
@@ -212,9 +216,7 @@ def test_audit_counterexample_daily_loss_and_future_signal_fail_closed() -> None
     over_daily_cap = engine.evaluate(
         make_context(nav=Decimal("9898.0001"), day_start_nav=Decimal("10000"))
     )
-    future_signal = make_signal().model_copy(
-        update={"bar_end_utc": NOW + timedelta(minutes=15)}
-    )
+    future_signal = make_signal().model_copy(update={"bar_end_utc": NOW + timedelta(minutes=15)})
     future = engine.evaluate(make_context(signal=future_signal))
 
     assert over_daily_cap.approved is False
@@ -280,6 +282,7 @@ def test_risk_reducing_exit_is_allowed_while_paused_without_entry_dependencies()
     context = make_context(
         signal=make_signal("FLAT", stop_distance=None),
         current_position_units=Decimal("150"),
+        current_position_instrument="EUR_USD",
         paused=True,
         quote_time=None,
         market_tradeable=False,
@@ -299,6 +302,16 @@ def test_risk_reducing_exit_is_allowed_while_paused_without_entry_dependencies()
     )
     assert no_position.approved is False
     assert RiskReason.STRATEGY_CONFLICT in no_position.reason_codes
+
+    wrong_instrument = make_engine().evaluate(
+        make_context(
+            signal=make_signal("FLAT", stop_distance=None),
+            current_position_units=Decimal("150"),
+            current_position_instrument="AUD_USD",
+        )
+    )
+    assert wrong_instrument.approved is False
+    assert RiskReason.STRATEGY_CONFLICT in wrong_instrument.reason_codes
 
 
 def test_entry_is_rejected_when_the_authoritative_position_is_nonzero() -> None:
@@ -327,9 +340,7 @@ def test_practice_risk_requires_an_explicit_positive_adverse_price_delta() -> No
     assert decision.approved is False
     assert decision.reason_codes == (RiskReason.INVALID_SIZE,)
 
-    bounded = make_authoritative_context(
-        make_context(max_adverse_price_delta=Decimal("0.0002"))
-    )
+    bounded = make_authoritative_context(make_context(max_adverse_price_delta=Decimal("0.0002")))
     assert make_engine().evaluate(bounded).approved is True
 
 
@@ -367,6 +378,8 @@ def test_authoritative_snapshot_blocks_changed_strategy_parameters() -> None:
         strategy_version="1.0.0",
         parameter_hash="c" * 64,
         risk_policy_hash=make_engine().policy.policy_hash,
+        strategy_frozen=True,
+        risk_policy_approved=True,
         context_inputs=base,
     )
     context = build_authoritative_practice_context(
@@ -377,6 +390,16 @@ def test_authoritative_snapshot_blocks_changed_strategy_parameters() -> None:
         policy=make_engine().policy,
         now=NOW,
     )
+
+    assert RiskReason.STRATEGY_CONFLICT in make_engine().evaluate(context).reason_codes
+
+
+@pytest.mark.parametrize("approval_flag", ("strategy_frozen", "risk_policy_approved"))
+def test_authoritative_snapshot_requires_frozen_strategy_and_approved_policy(
+    approval_flag: str,
+) -> None:
+    base = make_context(max_adverse_price_delta=Decimal("0.0002"))
+    context = make_authoritative_context(base, **{approval_flag: False})
 
     assert RiskReason.STRATEGY_CONFLICT in make_engine().evaluate(context).reason_codes
 

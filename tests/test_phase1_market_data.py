@@ -227,18 +227,24 @@ def test_retry_after_http_date_is_honored_and_shared_across_clients() -> None:
     assert sleeps == [3.0]
 
 
-def test_retry_after_beyond_deadline_fails_closed_without_sleeping() -> None:
+@pytest.mark.parametrize("retry_after", ("30", "NaN", "Infinity", "-1"))
+def test_retry_after_beyond_deadline_fails_closed_without_sleeping(
+    retry_after: str,
+) -> None:
     attempts = 0
     sleeps: list[float] = []
 
     def handler(_: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
-        return httpx.Response(429, headers={"Retry-After": "30"})
+        return httpx.Response(429, headers={"Retry-After": retry_after})
 
-    with make_client(handler, sleeper=sleeps.append) as client, pytest.raises(
-        PracticeAPIError,
-        match="request budget",
+    with (
+        make_client(handler, sleeper=sleeps.append) as client,
+        pytest.raises(
+            PracticeAPIError,
+            match="request budget",
+        ),
     ):
         client.verify_configured_account()
 
@@ -256,15 +262,19 @@ def test_account_request_budget_is_shared_by_clients_with_the_same_clock() -> No
 
     def clock() -> float:
         return monotonic_time[0]
-    with make_client(
-        lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
-        sleeper=sleeper,
-        monotonic=clock,
-    ) as first, make_client(
-        lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
-        sleeper=sleeper,
-        monotonic=clock,
-    ) as second:
+
+    with (
+        make_client(
+            lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
+            sleeper=sleeper,
+            monotonic=clock,
+        ) as first,
+        make_client(
+            lambda _: httpx.Response(200, json=load_fixture("accounts.json")),
+            sleeper=sleeper,
+            monotonic=clock,
+        ) as second,
+    ):
         first.verify_configured_account()
         second.verify_configured_account()
 

@@ -34,12 +34,18 @@ from backend.core.config import Settings
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import Signal
 from backend.execution.state import IntentState, transition_state
-from backend.risk.engine import RiskContext, RiskEngine
+from backend.risk.context import (
+    RiskSnapshotSource,
+    build_authoritative_practice_context,
+    risk_context_binding_hash,
+)
+from backend.risk.engine import RiskContext, RiskDecision, RiskEngine
 from backend.storage.models import (
     AuditEvent,
     PracticeBrokerTransaction,
     PracticeOrderIntent,
     PracticeReconciliationRecord,
+    PracticeRiskSnapshotRecord,
     PracticeRuntimeControl,
     PracticeTradeProjection,
 )
@@ -67,6 +73,22 @@ def _utc_now() -> datetime:
 
 def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _risk_decision_hash(decision: RiskDecision) -> str:
+    return hashlib.sha256(_canonical_json(decision.model_dump(mode="json")).encode()).hexdigest()
+
+
+def _blocked_decision_hash(context: RiskContext, reason: str) -> str:
+    return hashlib.sha256(
+        _canonical_json(
+            {
+                "approved": False,
+                "reason": _safe_error_code(reason),
+                "risk_snapshot_hash": context.risk_snapshot_hash,
+            }
+        ).encode()
+    ).hexdigest()
 
 
 def _account_hash(account_id: str, session_secret: str) -> str:
@@ -224,6 +246,80 @@ class PracticeExecutionService:
         self.risk_engine = risk_engine or RiskEngine()
         self.clock = clock
         self.allow_sqlite_for_tests = allow_sqlite_for_tests
+
+    def _persist_risk_snapshot(
+        self,
+        session: Session,
+        *,
+        account_hash: str,
+        context: RiskContext,
+    ) -> PracticeRiskSnapshotRecord:
+        snapshot_id = context.risk_snapshot_id
+        snapshot_hash = context.risk_snapshot_hash
+        payload = context.risk_snapshot_payload
+        if (
+            snapshot_id is None
+            or snapshot_hash is None
+            or payload is None
+            or context.risk_scope_hash is None
+            or context.risk_account_hash != account_hash
+            or context.risk_snapshot_at is None
+            or context.reconciliation_at is None
+            or context.risk_control_state is None
+            or context.control_generation is None
+            or context.risk_context_binding_hash != risk_context_binding_hash(context)
+            or hashlib.sha256(payload.encode("utf-8")).hexdigest() != snapshot_hash
+        ):
+            raise PracticeOrderError("Authoritative risk snapshot evidence is incomplete")
+        existing = session.get(PracticeRiskSnapshotRecord, snapshot_id)
+        if existing is not None:
+            if (
+                existing.snapshot_hash != snapshot_hash
+                or existing.account_hash != account_hash
+                or existing.scope_hash != context.risk_scope_hash
+            ):
+                raise PracticeOrderError("Risk snapshot identifier conflicts with stored evidence")
+            return existing
+        record = PracticeRiskSnapshotRecord(
+            id=snapshot_id,
+            execution_mode="practice",
+            scope_hash=context.risk_scope_hash,
+            account_hash=account_hash,
+            snapshot_hash=snapshot_hash,
+            control_generation=context.control_generation,
+            control_state=context.risk_control_state,
+            captured_at=context.risk_snapshot_at,
+            reconciled_at=context.reconciliation_at,
+            instrument=context.signal.instrument,
+            strategy_id=context.signal.strategy_id,
+            strategy_version=context.signal.strategy_version,
+            parameter_hash=context.signal.parameter_hash,
+            risk_policy_hash=self.risk_engine.policy.policy_hash,
+            strategy_frozen=context.strategy_frozen,
+            risk_policy_approved=context.risk_policy_approved,
+            nav=context.nav,
+            day_start_nav=context.day_start_nav,
+            high_water_nav_adjusted=context.high_water_nav_adjusted,
+            cumulative_external_flows=context.cumulative_external_flows,
+            daily_external_flows=context.daily_external_flows,
+            open_and_reserved_stop_risk=context.open_and_reserved_stop_risk,
+            gross_notional=context.gross_notional,
+            current_margin=context.current_margin,
+            current_position_units=context.current_position_units,
+            current_position_instrument=context.current_position_instrument,
+            open_positions=context.open_positions,
+            order_attempts_today=context.order_attempts_today,
+            consecutive_losses=context.consecutive_losses,
+            quote_time=context.quote_time,
+            price=context.price,
+            spread=context.spread,
+            quote_to_account_rate=context.quote_to_account_rate,
+            source_context_json=payload,
+            created_at=self.clock(),
+        )
+        session.add(record)
+        session.flush()
+        return record
 
     def _audit(self, session: Session, event_type: str, context: dict[str, object]) -> None:
         session.add(
@@ -397,7 +493,7 @@ class PracticeExecutionService:
         session: Session,
         *,
         signal: Signal,
-        context: RiskContext,
+        risk_snapshot: RiskSnapshotSource,
         instrument: InstrumentSpec,
     ) -> PracticeOrderIntent:
         """Serialize each risk check, reservation, and single broker submission."""
@@ -411,6 +507,16 @@ class PracticeExecutionService:
             return existing
 
         now = self.clock()
+        context = build_authoritative_practice_context(
+            risk_snapshot,
+            signal=signal,
+            expected_scope_hash=account_hash,
+            expected_account_hash=account_hash,
+            policy=self.risk_engine.policy,
+            now=now,
+        )
+        if context.risk_snapshot_hash is not None and context.risk_account_hash == account_hash:
+            self._persist_risk_snapshot(session, account_hash=account_hash, context=context)
         if signal.side == "FLAT":
             return self._persist_blocked(
                 session,
@@ -421,7 +527,11 @@ class PracticeExecutionService:
                 account_hash=account_hash,
                 reason="RISK_REDUCING_EXIT_REQUIRES_SEPARATE_CLOSE_PATH",
             )
-        if context.risk_snapshot_hash is None:
+        if (
+            context.risk_snapshot_hash is None
+            or context.risk_snapshot_id is None
+            or context.risk_snapshot_payload is None
+        ):
             return self._persist_blocked(
                 session,
                 signal=signal,
@@ -430,6 +540,16 @@ class PracticeExecutionService:
                 dedupe_key=dedupe_key,
                 account_hash=account_hash,
                 reason="AUTHORITATIVE_RISK_SNAPSHOT_REQUIRED",
+            )
+        if context.risk_account_hash != account_hash:
+            return self._persist_blocked(
+                session,
+                signal=signal,
+                context=context,
+                instrument=instrument,
+                dedupe_key=dedupe_key,
+                account_hash=account_hash,
+                reason="RISK_SNAPSHOT_ACCOUNT_MISMATCH",
             )
         self._require_submission_configuration(session)
         if context.signal != signal or instrument.name != signal.instrument:
@@ -497,6 +617,16 @@ class PracticeExecutionService:
                     dedupe_key=dedupe_key,
                     account_hash=account_hash,
                     reason="PRACTICE_NOT_READY",
+                )
+            if context.control_generation != current_control.generation:
+                return self._persist_blocked(
+                    session,
+                    signal=signal,
+                    context=context,
+                    instrument=instrument,
+                    dedupe_key=dedupe_key,
+                    account_hash=account_hash,
+                    reason="RISK_SNAPSHOT_CONTROL_GENERATION_MISMATCH",
                 )
             return self._reserve_and_send(
                 session,
@@ -635,6 +765,7 @@ class PracticeExecutionService:
             )
         stop = _stop_price(practice_context, instrument, decision.signed_units)
         client_id = hashlib.sha256(dedupe_key.encode()).hexdigest()[:32]
+        risk_decision_hash = _risk_decision_hash(decision)
         instruction = MarketOrderInstruction(
             instrument=signal.instrument,
             signed_units=decision.signed_units,
@@ -661,6 +792,8 @@ class PracticeExecutionService:
             estimated_margin=abs(decision.signed_units)
             * (practice_context.margin_per_unit_account or Decimal("0")),
             risk_policy_hash=decision.policy_hash,
+            risk_snapshot_id=context.risk_snapshot_id,
+            risk_decision_hash=risk_decision_hash,
             state="created",
             client_extension_id=client_id,
             request_json=_canonical_json(
@@ -678,6 +811,8 @@ class PracticeExecutionService:
                     "risk_reasons": [],
                     "risk_policy_hash": decision.policy_hash,
                     "risk_snapshot_hash": decision.risk_snapshot_hash,
+                    "risk_snapshot_id": context.risk_snapshot_id,
+                    "risk_decision_hash": risk_decision_hash,
                 }
             ),
             created_at=now,
@@ -693,6 +828,8 @@ class PracticeExecutionService:
                 "strategy_id": signal.strategy_id,
                 "instrument": signal.instrument,
                 "state": intent.state,
+                "risk_snapshot_id": context.risk_snapshot_id,
+                "risk_decision_hash": risk_decision_hash,
             },
         )
         try:
@@ -1336,6 +1473,10 @@ class PracticeExecutionService:
         reason: str,
     ) -> PracticeOrderIntent:
         now = self.clock()
+        snapshot_id = context.risk_snapshot_id
+        if snapshot_id is not None and session.get(PracticeRiskSnapshotRecord, snapshot_id) is None:
+            snapshot_id = None
+        decision_hash = _blocked_decision_hash(context, reason)
         intent = PracticeOrderIntent(
             id=str(uuid.uuid4()),
             dedupe_key=dedupe_key,
@@ -1352,6 +1493,8 @@ class PracticeExecutionService:
             estimated_notional=Decimal("0"),
             estimated_margin=Decimal("0"),
             risk_policy_hash=self.risk_engine.policy.policy_hash,
+            risk_snapshot_id=snapshot_id,
+            risk_decision_hash=decision_hash,
             state="created",
             client_extension_id=hashlib.sha256(dedupe_key.encode()).hexdigest()[:32],
             request_json=_canonical_json(
@@ -1364,6 +1507,8 @@ class PracticeExecutionService:
                     "price_observed": format(context.price, "f"),
                     "metadata_precision": instrument.display_precision,
                     "risk_snapshot_hash": context.risk_snapshot_hash,
+                    "risk_snapshot_id": snapshot_id,
+                    "risk_decision_hash": decision_hash,
                 }
             ),
             error_code=_safe_error_code(reason),
@@ -1380,6 +1525,8 @@ class PracticeExecutionService:
                 "strategy_id": signal.strategy_id,
                 "instrument": signal.instrument,
                 "reason": _safe_error_code(reason),
+                "risk_snapshot_id": snapshot_id,
+                "risk_decision_hash": decision_hash,
             },
         )
         try:

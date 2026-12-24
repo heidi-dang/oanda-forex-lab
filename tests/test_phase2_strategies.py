@@ -81,6 +81,31 @@ def test_ema_cross_emits_symmetric_short_intent() -> None:
     assert signal.reason_codes == ("EMA_CROSS_DOWN",)
 
 
+def test_ema_opposite_cross_reduces_existing_position(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = make_batch(["3", "3", "3", "2"])
+    strategy = EmaCrossStrategy(EmaCrossParams(fast_period=2, slow_period=3, atr_period=2))
+
+    def fake_ema(values, period):
+        if period == 2:
+            return (None, Decimal("3"), Decimal("3"), Decimal("2"))
+        return (None, Decimal("2"), Decimal("2"), Decimal("3"))
+
+    monkeypatch.setattr(baselines, "exponential_moving_average", fake_ema)
+    monkeypatch.setattr(baselines, "_atr", lambda candles, period: None)
+
+    result = strategy.on_bar(
+        batch,
+        PortfolioView(position_units=Decimal("10"), nav=Decimal("10000")),
+        as_of=batch.candles[-1].time + timedelta(minutes=15),
+    )
+
+    assert result is not None
+    assert getattr(result, "side", None) == "FLAT"
+    assert getattr(result, "reason_codes", ()) == ("EMA_CROSS_DOWN_EXIT",)
+
+
 def test_strategy_reports_nonpositive_atr_and_never_emits_an_unprotected_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -108,8 +133,7 @@ def test_strategy_parameters_cannot_be_replaced_or_drift_from_the_frozen_hash() 
         strategy.on_bar(
             make_batch(["3", "2", "1", "2", "3"]),
             PortfolioView(nav=Decimal("10000")),
-            as_of=make_batch(["3", "2", "1", "2", "3"]).candles[-1].time
-            + timedelta(minutes=15),
+            as_of=make_batch(["3", "2", "1", "2", "3"]).candles[-1].time + timedelta(minutes=15),
         )
 
 
@@ -142,6 +166,47 @@ def test_rsi_reversion_waits_for_recovery_and_exits_at_mean() -> None:
     assert entry.reason_codes == ("RSI_RECOVERED_FROM_OVERSOLD", "RANGE_REGIME")
     assert exit_signal is not None and exit_signal.side == "FLAT"
     assert exit_signal.reason_codes == ("RSI_MEAN_REACHED",)
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected_side"),
+    (
+        (Decimal("29"), Decimal("30"), "LONG"),
+        (Decimal("71"), Decimal("70"), "SHORT"),
+    ),
+)
+def test_rsi_entry_threshold_equality_is_inclusive(
+    monkeypatch: pytest.MonkeyPatch,
+    previous: Decimal,
+    current: Decimal,
+    expected_side: str,
+) -> None:
+    batch = make_batch(["10", "10", "10", "10"])
+    strategy = RsiRevertStrategy(
+        RsiRevertParams(
+            period=2,
+            lower_threshold=Decimal("30"),
+            upper_threshold=Decimal("70"),
+            trend_fast_period=2,
+            trend_slow_period=3,
+            atr_period=2,
+        )
+    )
+    monkeypatch.setattr(
+        baselines,
+        "relative_strength_index",
+        lambda values, period: (None, None, previous, current),
+    )
+    monkeypatch.setattr(baselines, "_atr", lambda candles, period: Decimal("0.001"))
+
+    result = strategy.on_bar(
+        batch,
+        PortfolioView(nav=Decimal("10000")),
+        as_of=batch.candles[-1].time + timedelta(minutes=15),
+    )
+
+    assert result is not None
+    assert getattr(result, "side", None) == expected_side
 
 
 def test_rsi_reducing_exit_is_not_suppressed_by_a_changed_trend_regime() -> None:

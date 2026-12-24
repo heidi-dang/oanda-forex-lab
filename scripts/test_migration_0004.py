@@ -54,6 +54,7 @@ def main() -> None:
 
     config = Config("alembic.ini")
     command.upgrade(config, "head")
+    _verify_practice_risk_snapshot(engine)
     with engine.connect() as connection:
         manifest = connection.execute(
             text(
@@ -220,6 +221,51 @@ def main() -> None:
         expected_message="immutable research record",
     )
     engine.dispose()
+
+
+def _verify_practice_risk_snapshot(engine: Engine) -> None:
+    snapshot_id = "synthetic-risk-snapshot-migration-drill"
+    snapshot_hash = "9" * 64
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO practice_risk_snapshots "
+                "(id, execution_mode, scope_hash, account_hash, snapshot_hash, "
+                "control_generation, control_state, captured_at, reconciled_at, instrument, "
+                "strategy_id, strategy_version, parameter_hash, risk_policy_hash, nav, "
+                "strategy_frozen, risk_policy_approved, "
+                "day_start_nav, high_water_nav_adjusted, cumulative_external_flows, "
+                "daily_external_flows, open_and_reserved_stop_risk, gross_notional, "
+                "current_margin, current_position_units, current_position_instrument, "
+                "open_positions, order_attempts_today, consecutive_losses, quote_time, price, "
+                "spread, quote_to_account_rate, source_context_json, created_at) "
+                "VALUES (:id, 'practice', :scope_hash, :account_hash, :snapshot_hash, 3, "
+                "'armed', :time, :time, 'EUR_USD', 'SYNTHETIC', '1.0.0', :parameter_hash, "
+                ":policy_hash, 10000, true, true, 10000, 10000, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, "
+                ":time, 1.1, 0.0001, 1, '{}', :time)"
+            ),
+            {
+                "id": snapshot_id,
+                "scope_hash": "7" * 64,
+                "account_hash": "8" * 64,
+                "snapshot_hash": snapshot_hash,
+                "parameter_hash": "5" * 64,
+                "policy_hash": "6" * 64,
+                "time": LEGACY_TIME,
+            },
+        )
+    _expect_blocked(
+        engine,
+        "UPDATE practice_risk_snapshots SET nav = 999999 WHERE id = :id",
+        {"id": snapshot_id},
+        expected_message="immutable risk snapshot",
+    )
+    _expect_blocked(
+        engine,
+        "DELETE FROM practice_risk_snapshots WHERE id = :id",
+        {"id": snapshot_id},
+        expected_message="immutable risk snapshot",
+    )
 
 
 def _expect_blocked(

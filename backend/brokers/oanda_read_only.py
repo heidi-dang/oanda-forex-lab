@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import random
 import re
 import threading
@@ -38,7 +39,7 @@ MAX_ATTEMPTS = 3
 REQUEST_DEADLINE_SECONDS = 15.0
 RESEARCH_INSTRUMENTS = frozenset({"EUR_USD", "AUD_USD", "USD_JPY"})
 _ACCOUNT_PATH_RE = re.compile(r"(/v3/accounts/)\d+(?:-\d+){3}")
-_BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*")
+_BEARER_RE = re.compile(r"(?i)(bearer\s+)[^\s,'\"<>]+")
 
 
 @dataclass
@@ -49,7 +50,7 @@ class _RequestBudget:
     backoff_until: float = 0.0
 
 
-_REQUEST_BUDGETS: dict[tuple[str, int], _RequestBudget] = {}
+_REQUEST_BUDGETS: dict[tuple[str, Callable[[], float]], _RequestBudget] = {}
 _REQUEST_BUDGETS_LOCK = threading.Lock()
 
 
@@ -71,7 +72,7 @@ def _utc_now() -> datetime:
 
 def _shared_request_budget(account_id: str, clock: Callable[[], float]) -> _RequestBudget:
     # The account ID itself is never retained in the process-wide budget registry.
-    key = (sha256(account_id.encode("utf-8")).hexdigest(), id(clock))
+    key = (sha256(account_id.encode("utf-8")).hexdigest(), clock)
     with _REQUEST_BUDGETS_LOCK:
         return _REQUEST_BUDGETS.setdefault(key, _RequestBudget(clock=clock))
 
@@ -408,21 +409,25 @@ class PracticeReadOnlyClient:
             retry_after = response.headers.get("Retry-After")
             if retry_after is not None:
                 try:
-                    return max(float(retry_after), 0.0)
+                    server_delay = float(retry_after)
+                    if not math.isfinite(server_delay) or server_delay < 0:
+                        return REQUEST_DEADLINE_SECONDS + 1
+                    return server_delay
                 except ValueError:
                     try:
                         retry_at = parsedate_to_datetime(retry_after)
                         if retry_at.tzinfo is None:
                             retry_at = retry_at.replace(tzinfo=UTC)
-                        seconds = (
-                            retry_at - self._utc_now().astimezone(UTC)
-                        ).total_seconds()
+                        seconds = (retry_at - self._utc_now().astimezone(UTC)).total_seconds()
                         return max(seconds, 0.0)
                     except (TypeError, ValueError, OverflowError):
                         pass
-        jitter = self._random_value()
+        jitter = float(self._random_value())
+        if not math.isfinite(jitter):
+            jitter = 0.0
+        jitter = min(max(jitter, 0.0), 1.0)
         delay = 0.25 * (2**attempt) + 0.1 * jitter
-        return min(delay, 2.0)
+        return min(float(delay), 2.0)
 
     def _defer_account_requests(self, delay: float) -> None:
         with self._request_budget.lock:

@@ -39,6 +39,8 @@ class RiskSnapshotSource(BaseModel):
     strategy_version: str
     parameter_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     risk_policy_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    strategy_frozen: bool
+    risk_policy_approved: bool
     context_inputs: RiskContext
 
     @field_validator("captured_at", "reconciled_at")
@@ -69,18 +71,21 @@ def build_authoritative_practice_context(
         snapshot.model_dump(mode="json"),
         sort_keys=True,
         separators=(",", ":"),
-    ).encode("utf-8")
-    snapshot_hash = sha256(canonical).hexdigest()
+    )
+    canonical_bytes = canonical.encode("utf-8")
+    snapshot_hash = sha256(canonical_bytes).hexdigest()
     strategy_conflict = (
         snapshot.strategy_id != signal.strategy_id
         or snapshot.strategy_version != signal.strategy_version
         or snapshot.parameter_hash != signal.parameter_hash
         or snapshot.approved_instrument != signal.instrument
         or snapshot.risk_policy_hash != policy.policy_hash
+        or not snapshot.strategy_frozen
+        or not snapshot.risk_policy_approved
         or snapshot.context_inputs.signal != signal
     )
     context_inputs = snapshot.context_inputs
-    return context_inputs.model_copy(
+    bound_context = context_inputs.model_copy(
         update={
             "signal": signal,
             "execution_mode": "practice",
@@ -97,9 +102,29 @@ def build_authoritative_practice_context(
                 and snapshot.approved_instrument == signal.instrument
             ),
             "strategy_conflict": context_inputs.strategy_conflict or strategy_conflict,
+            "risk_snapshot_id": snapshot.snapshot_id,
+            "risk_scope_hash": snapshot.scope_hash,
+            "risk_account_hash": snapshot.account_hash,
             "risk_snapshot_hash": snapshot_hash,
+            "risk_snapshot_payload": canonical,
+            "risk_control_state": snapshot.control_state,
+            "strategy_frozen": snapshot.strategy_frozen,
+            "risk_policy_approved": snapshot.risk_policy_approved,
             "risk_snapshot_at": snapshot.captured_at,
             "reconciliation_at": snapshot.reconciled_at,
             "control_generation": snapshot.control_generation,
         }
     )
+    return bound_context.model_copy(
+        update={"risk_context_binding_hash": risk_context_binding_hash(bound_context)}
+    )
+
+
+def risk_context_binding_hash(context: RiskContext) -> str:
+    """Hash every evaluated context field so later caller mutation is detectable."""
+    canonical = json.dumps(
+        context.model_dump(mode="json", exclude={"risk_context_binding_hash"}),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return sha256(canonical.encode("utf-8")).hexdigest()

@@ -128,6 +128,7 @@ class RiskContext(BaseModel):
     order_attempts_today: int = 0
     consecutive_losses: int = 0
     current_position_units: Decimal = ZERO
+    current_position_instrument: InstrumentName | None = None
     price: Decimal = ZERO
     spread: Decimal | None = None
     max_adverse_price_delta: Decimal | None = None
@@ -147,7 +148,15 @@ class RiskContext(BaseModel):
     strategy_conflict: bool = False
     unresolved_order: bool = False
     account_matches: bool = False
+    risk_snapshot_id: str | None = Field(default=None, min_length=1, max_length=64)
+    risk_scope_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    risk_account_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     risk_snapshot_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    risk_snapshot_payload: str | None = Field(default=None, max_length=200_000)
+    risk_context_binding_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    risk_control_state: Literal["paused", "armed", "fault"] | None = None
+    strategy_frozen: bool = False
+    risk_policy_approved: bool = False
     risk_snapshot_at: AwareDatetime | None = None
     reconciliation_at: AwareDatetime | None = None
     control_generation: int | None = Field(default=None, ge=0)
@@ -207,18 +216,20 @@ class RiskEngine:
         ):
             return self._blocked((RiskReason.INVALID_SIZE,))
         if context.execution_mode == "practice":
-            if context.now < context.risk_snapshot_at or context.now < context.reconciliation_at:
+            snapshot_at = context.risk_snapshot_at
+            reconciliation_at = context.reconciliation_at
+            assert snapshot_at is not None and reconciliation_at is not None
+            if context.now < snapshot_at or context.now < reconciliation_at:
                 return self._blocked((RiskReason.CLOCK_SKEW,))
-            if (
-                context.now - context.reconciliation_at
-            ).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
+            if (context.now - reconciliation_at).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
                 return self._blocked((RiskReason.STALE_RECONCILIATION,))
-            if (
-                context.now - context.risk_snapshot_at
-            ).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
+            if (context.now - snapshot_at).total_seconds() > RECONCILIATION_FRESHNESS_SECONDS:
                 return self._blocked((RiskReason.STALE_RECONCILIATION,))
         if context.signal.side == "FLAT":
-            if context.current_position_units == ZERO:
+            if (
+                context.current_position_units == ZERO
+                or context.current_position_instrument != context.signal.instrument
+            ):
                 return self._blocked((RiskReason.STRATEGY_CONFLICT,))
             return RiskDecision(
                 approved=True,

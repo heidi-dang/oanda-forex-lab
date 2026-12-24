@@ -297,10 +297,7 @@ class RsiRevertStrategy(_FrozenParameterizedStrategy[RsiRevertParams]):
             side = "FLAT"
             reasons = ("RSI_MEAN_REACHED",)
         else:
-            if (
-                abs(trend_fast[-1] - trend_slow[-1])
-                > (atr * self.params.max_trend_atr_multiple)
-            ):
+            if abs(trend_fast[-1] - trend_slow[-1]) > (atr * self.params.max_trend_atr_multiple):
                 return None
             if (
                 portfolio.position_units == ZERO
@@ -393,9 +390,12 @@ class DonchianBreakoutStrategy(_FrozenParameterizedStrategy[DonchianParams]):
         else:
             return None
         atr = _atr(candles, self.params.atr_period)
-        if side != "FLAT" and (atr is None or atr <= ZERO):
+        if side == "FLAT":
+            stop = None
+        elif atr is None or atr <= ZERO:
             return StrategyNoEntry(reason_codes=("ATR_NOT_POSITIVE",))
-        stop = atr * self.params.stop_multiple if side != "FLAT" else None
+        else:
+            stop = atr * self.params.stop_multiple
         return _make_signal(
             batch,
             current,

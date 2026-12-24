@@ -234,6 +234,54 @@ class PracticeRuntimeControl(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class PracticeRiskSnapshotRecord(Base):
+    __tablename__ = "practice_risk_snapshots"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_risk_snapshot_mode"),
+        CheckConstraint(
+            "control_state IN ('paused', 'armed', 'fault')",
+            name="ck_practice_risk_snapshot_control_state",
+        ),
+        Index("ix_practice_risk_snapshots_account_time", "account_hash", "captured_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    scope_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    control_generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    control_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reconciled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(16), nullable=False)
+    strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameter_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_policy_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_frozen: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    risk_policy_approved: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    nav: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    day_start_nav: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    high_water_nav_adjusted: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    cumulative_external_flows: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    daily_external_flows: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    open_and_reserved_stop_risk: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    gross_notional: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    current_margin: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    current_position_units: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    current_position_instrument: Mapped[str | None] = mapped_column(String(16))
+    open_positions: Mapped[int] = mapped_column(Integer, nullable=False)
+    order_attempts_today: Mapped[int] = mapped_column(Integer, nullable=False)
+    consecutive_losses: Mapped[int] = mapped_column(Integer, nullable=False)
+    quote_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    spread: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    quote_to_account_rate: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    source_context_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class PracticeOrderIntent(Base):
     __tablename__ = "practice_order_intents"
     __table_args__ = (
@@ -268,6 +316,11 @@ class PracticeOrderIntent(Base):
     broker_trade_id: Mapped[str | None] = mapped_column(String(64))
     broker_request_id: Mapped[str | None] = mapped_column(String(64))
     last_transaction_id: Mapped[str | None] = mapped_column(String(64))
+    risk_snapshot_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("practice_risk_snapshots.id", ondelete="RESTRICT"),
+    )
+    risk_decision_hash: Mapped[str | None] = mapped_column(String(64))
     request_json: Mapped[str] = mapped_column(Text, nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

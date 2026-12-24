@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -33,9 +34,10 @@ from backend.core.config import Settings
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import Signal
 from backend.execution.practice import (
-    _ExecutorLock,
     PracticeExecutionService,
+    _account_hash,
     _adverse_price_bound,
+    _ExecutorLock,
     _maximum_exposure_price,
 )
 from backend.execution.state import (
@@ -44,7 +46,11 @@ from backend.execution.state import (
     transition_state,
 )
 from backend.main import create_app
-from backend.risk.context import RiskSnapshotSource, build_authoritative_practice_context
+from backend.risk.context import (
+    RiskSnapshotSource,
+    build_authoritative_practice_context,
+    risk_context_binding_hash,
+)
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
 from backend.storage.models import (
     AuditEvent,
@@ -52,6 +58,7 @@ from backend.storage.models import (
     PracticeBrokerTransaction,
     PracticeOrderIntent,
     PracticeReconciliationRecord,
+    PracticeRiskSnapshotRecord,
     PracticeRuntimeControl,
     PracticeTradeProjection,
 )
@@ -199,7 +206,11 @@ def _instrument() -> InstrumentSpec:
     )
 
 
-def _risk_context(signal: Signal) -> RiskContext:
+def _risk_snapshot(
+    signal: Signal,
+    *,
+    control_generation: int = 3,
+) -> RiskSnapshotSource:
     context_inputs = RiskContext(
         signal=signal,
         now=NOW,
@@ -224,13 +235,14 @@ def _risk_context(signal: Signal) -> RiskContext:
         account_matches=True,
     )
     policy = RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})
-    snapshot = RiskSnapshotSource(
-        snapshot_id="synthetic-phase4-risk-snapshot",
-        scope_hash="a" * 64,
-        account_hash="b" * 64,
+    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    return RiskSnapshotSource(
+        snapshot_id=hashlib.sha256(signal.model_dump_json().encode()).hexdigest(),
+        scope_hash=account_hash,
+        account_hash=account_hash,
         captured_at=NOW,
         reconciled_at=NOW,
-        control_generation=3,
+        control_generation=control_generation,
         control_state="armed",
         submission_authorized=True,
         approved_instrument=signal.instrument,
@@ -238,13 +250,20 @@ def _risk_context(signal: Signal) -> RiskContext:
         strategy_version=signal.strategy_version,
         parameter_hash=signal.parameter_hash,
         risk_policy_hash=policy.policy_hash,
+        strategy_frozen=True,
+        risk_policy_approved=True,
         context_inputs=context_inputs,
     )
+
+
+def _risk_context(signal: Signal, *, control_generation: int = 3) -> RiskContext:
+    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    policy = RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})
     return build_authoritative_practice_context(
-        snapshot,
+        _risk_snapshot(signal, control_generation=control_generation),
         signal=signal,
-        expected_scope_hash="a" * 64,
-        expected_account_hash="b" * 64,
+        expected_scope_hash=account_hash,
+        expected_account_hash=account_hash,
         policy=policy,
         now=NOW,
     )
@@ -629,7 +648,7 @@ def test_default_disabled_configuration_never_calls_order_transport() -> None:
             service.submit(
                 session,
                 signal=signal,
-                context=_risk_context(signal),
+                risk_snapshot=_risk_snapshot(signal),
                 instrument=_instrument(),
             )
         assert fake_order.instructions == []
@@ -641,33 +660,32 @@ def test_default_disabled_configuration_never_calls_order_transport() -> None:
         engine.dispose()
 
 
-def test_practice_submission_rejects_unattested_caller_risk_context() -> None:
+def test_practice_submission_does_not_accept_caller_risk_context() -> None:
     engine, session = _db_session()
     fake_order = FakeOrderClient(response=object())
     service = _service(order_client=fake_order)
     signal = _signal()
-    unattested = _risk_context(signal).model_copy(
-        update={
-            "risk_snapshot_hash": None,
-            "risk_snapshot_at": None,
-            "reconciliation_at": None,
-            "control_generation": None,
-        }
-    )
     try:
-        intent = service.submit(
-            session,
-            signal=signal,
-            context=unattested,
-            instrument=_instrument(),
-        )
-
-        assert intent.state == "blocked"
-        assert intent.error_code == "AUTHORITATIVE_RISK_SNAPSHOT_REQUIRED"
+        with pytest.raises(TypeError, match="unexpected keyword argument 'context'"):
+            service.submit(
+                session,
+                signal=signal,
+                context=_risk_context(signal),  # type: ignore[call-arg]
+                instrument=_instrument(),
+            )
         assert fake_order.instructions == []
+        assert session.scalar(select(func.count()).select_from(PracticeOrderIntent)) == 0
     finally:
         session.close()
         engine.dispose()
+
+
+def test_risk_context_binding_detects_post_build_account_state_changes() -> None:
+    signal = _signal()
+    bound = _risk_context(signal)
+    fabricated = bound.model_copy(update={"nav": Decimal("999999999")})
+    assert bound.risk_context_binding_hash == risk_context_binding_hash(bound)
+    assert fabricated.risk_context_binding_hash != risk_context_binding_hash(fabricated)
 
 
 def test_practice_reducing_signal_never_uses_the_entry_order_transport() -> None:
@@ -681,7 +699,7 @@ def test_practice_reducing_signal_never_uses_the_entry_order_transport() -> None
         intent = service.submit(
             session,
             signal=flat_signal,
-            context=_risk_context(flat_signal),
+            risk_snapshot=_risk_snapshot(flat_signal),
             instrument=_instrument(),
         )
 
@@ -736,7 +754,7 @@ def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: A
     with Session(engine, expire_on_commit=False) as setup_session:
         service_a.startup_pause(setup_session)
         assert service_a.reconcile(setup_session).status == "clean"
-        service_a.arm(setup_session, confirmation="ARM PRACTICE")
+        armed_control = service_a.arm(setup_session, confirmation="ARM PRACTICE")
 
     first_signal = _signal()
     second_signal = first_signal.model_copy(update={"bar_end_utc": NOW + timedelta(minutes=5)})
@@ -746,7 +764,10 @@ def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: A
             return service_a.submit(
                 worker_session,
                 signal=first_signal,
-                context=_risk_context(first_signal),
+                risk_snapshot=_risk_snapshot(
+                    first_signal,
+                    control_generation=armed_control.generation,
+                ),
                 instrument=_instrument(),
             )
 
@@ -758,7 +779,10 @@ def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: A
                 second = service_b.submit(
                     second_session,
                     signal=second_signal,
-                    context=_risk_context(second_signal),
+                    risk_snapshot=_risk_snapshot(
+                        second_signal,
+                        control_generation=armed_control.generation,
+                    ),
                     instrument=_instrument(),
                 )
             assert second.state == "blocked"
@@ -794,10 +818,11 @@ def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() ->
         assert record.status == "clean"
         armed = service.arm(session, confirmation="ARM PRACTICE")
         assert armed.state == "armed"
+        signal = _signal()
         intent = service.submit(
             session,
-            signal=_signal(),
-            context=_risk_context(_signal()),
+            signal=signal,
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed.generation),
             instrument=_instrument(),
         )
         assert intent.state == "unknown"
@@ -806,8 +831,8 @@ def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() ->
         assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
         replay = service.submit(
             session,
-            signal=_signal(),
-            context=_risk_context(_signal()),
+            signal=signal,
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed.generation),
             instrument=_instrument(),
         )
         assert replay.id == intent.id
@@ -909,15 +934,25 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
     )
     service = _service(order_client=fake_order, read_client=read_client)
     try:
-        _seed_clean_and_arm(session, service)
+        armed_control = _seed_clean_and_arm(session, service)
         signal = _signal()
         intent = service.submit(
             session,
             signal=signal,
-            context=_risk_context(signal),
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed_control.generation),
             instrument=_instrument(),
         )
         assert intent.state == "filled"
+        assert intent.risk_snapshot_id is not None
+        assert intent.risk_decision_hash is not None
+        assert len(intent.risk_decision_hash) == 64
+        snapshots = list(session.scalars(select(PracticeRiskSnapshotRecord)))
+        assert len(snapshots) == 1
+        assert snapshots[0].id == intent.risk_snapshot_id
+        assert snapshots[0].nav == Decimal("10000")
+        assert snapshots[0].order_attempts_today == 0
+        assert FAKE_ACCOUNT_ID not in snapshots[0].source_context_json
+        assert FAKE_TOKEN not in snapshots[0].source_context_json
         assert len(fake_order.instructions) == 1
         assert fake_order.instructions[0].price_bound == Decimal("1.1004")
         assert fake_order.instructions[0].stop_loss_price == Decimal("1.09920")
@@ -927,7 +962,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
         duplicate = service.submit(
             session,
             signal=signal,
-            context=_risk_context(signal),
+            risk_snapshot=_risk_snapshot(signal),
             instrument=_instrument(),
         )
         assert duplicate.id == intent.id
@@ -1157,12 +1192,12 @@ def test_filled_trade_without_verified_stop_faults_and_keeps_old_cursor() -> Non
     try:
         service.startup_pause(session)
         assert service.reconcile(session).status == "clean"
-        service.arm(session, confirmation="ARM PRACTICE")
+        armed_control = service.arm(session, confirmation="ARM PRACTICE")
         signal = _signal()
         intent = service.submit(
             session,
             signal=signal,
-            context=_risk_context(signal),
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed_control.generation),
             instrument=_instrument(),
         )
         assert intent.state == "filled"
@@ -1193,11 +1228,11 @@ def test_short_market_order_uses_signed_units_and_adverse_lower_price_bound() ->
     service = _service(order_client=fake_order, read_client=read_client)
     signal = _signal().model_copy(update={"side": "SHORT"})
     try:
-        _seed_clean_and_arm(session, service)
+        armed_control = _seed_clean_and_arm(session, service)
         intent = service.submit(
             session,
             signal=signal,
-            context=_risk_context(signal),
+            risk_snapshot=_risk_snapshot(signal, control_generation=armed_control.generation),
             instrument=_instrument(),
         )
 

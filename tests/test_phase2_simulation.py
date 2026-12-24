@@ -17,7 +17,7 @@ from backend.simulation.engine import (
     SimulationCosts,
     run_simulation,
 )
-from backend.strategies.baselines import NoTradeStrategy, RegimeFilterParams
+from backend.strategies.baselines import NoTradeStrategy, RegimeFilterParams, StrategyNoEntry
 from tests.phase2_helpers import make_batch_from_candles
 
 START = datetime(2026, 1, 5, tzinfo=UTC)
@@ -182,6 +182,34 @@ class FutureThresholdStrategy:
             reason_codes=("THRESHOLD_CROSSED",),
             stop_distance=Decimal("0.001"),
         )
+
+
+def test_strategy_no_entry_reason_is_kept_in_simulation_results() -> None:
+    class FlatAtrStrategy:
+        strategy_id = "SYNTHETIC_FLAT_ATR"
+        strategy_version = "1.0.0"
+        parameter_hash = "c" * 64
+        history_lookback = 1
+
+        def on_bar(self, batch, portfolio, *, as_of):
+            complete = [
+                candle
+                for candle in batch.candles
+                if candle.complete and candle.time + timedelta(minutes=15) <= as_of
+            ]
+            if len(complete) == 1:
+                return StrategyNoEntry(reason_codes=("ATR_NOT_POSITIVE",))
+            return None
+
+    result = run_simulation(
+        golden_batch(),
+        FlatAtrStrategy(),
+        make_instrument_spec(),
+        make_costs(),
+        make_config(),
+    )
+
+    assert any("ATR_NOT_POSITIVE" in rejected.reason_codes for rejected in result.rejected_signals)
 
 
 def golden_batch() -> CandleBatch:
