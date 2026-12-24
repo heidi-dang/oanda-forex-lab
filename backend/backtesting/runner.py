@@ -180,8 +180,17 @@ def run_backtest(
         embargo_bars=request.embargo_bars,
         minimum_evaluation_bars=request.minimum_evaluation_bars,
     )
+    # Evaluate walk-forward windows exclusively on the development prefix.
+    # A sealed holdout must never influence any visible result, export, or trial.
+    # Prefix indices remain aligned to the original batch's chronological indices.
+    development_batch = CandleBatch.build(
+        instrument=batch.instrument,
+        granularity=batch.granularity,
+        source=batch.source,
+        candles=batch.candles[: splits.holdout.start_index],
+    )
     walk_forward_windows = build_walk_forward_windows(
-        batch,
+        development_batch,
         initial_training_fraction=request.train_fraction,
         window_count=request.walk_forward_windows,
         embargo_bars=request.embargo_bars,
