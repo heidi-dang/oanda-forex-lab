@@ -424,6 +424,11 @@ def _validate_inputs(
         raise ValueError("Backtests require a nonempty immutable candle batch")
     if len(batch.candles) > request.maximum_candles:
         raise ValueError("Dataset exceeds the configured maximum candle count")
+    if any(
+        not candle.complete or candle.bid is None or candle.ask is None or candle.mid is None
+        for candle in batch.candles
+    ):
+        raise ValueError("Backtests require complete MBA candles; quarantine partial observations")
     if instrument_spec.name != batch.instrument:
         raise ValueError("Instrument metadata does not match the candle batch")
     if costs.quote_to_account_rate is None:
