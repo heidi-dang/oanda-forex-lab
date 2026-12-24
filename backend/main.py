@@ -82,6 +82,7 @@ def create_app(
         openapi_url=(None if resolved_settings.app_env == "production" else "/api/openapi.json"),
         lifespan=lifespan,
     )
+
     # Pydantic/FastAPI validation details can contain submitted SecretStr input.
     # Never reflect request bodies, cookies, or user-supplied values on 422.
     @application.exception_handler(RequestValidationError)
