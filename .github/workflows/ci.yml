@@ -10,15 +10,31 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: oanda_test
+          POSTGRES_USER: oanda_test
+          POSTGRES_PASSWORD: test_only_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oanda_test -d oanda_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       # Install pnpm before setup-node: setup-node's pnpm cache requires the executable.
       - uses: pnpm/action-setup@v4
         with:
-          version: "10"
+          version: "10.34.7"
           run_install: false
       - uses: actions/setup-node@v4
         with:
@@ -49,12 +65,61 @@ jobs:
           DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "audit_events"} <= set(inspect(engine).get_table_names())'
           DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked alembic downgrade base
           DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert not {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "audit_events"} & set(inspect(engine).get_table_names())'
+      - name: PostgreSQL empty and prior-revision migration drill
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://oanda_test:test_only_password@localhost:5432/oanda_test
+        run: |
+          uv run --locked alembic upgrade 0001_owner_sessions
+          uv run --locked python - <<'PY'
+          from sqlalchemy import inspect
+
+          from backend.core.config import Settings
+          from backend.storage.database import create_database_engine
+
+          tables = set(inspect(create_database_engine(Settings())).get_table_names())
+          assert {"auth_sessions", "login_attempts"} <= tables
+          assert "market_candles" not in tables
+          PY
+          uv run --locked alembic upgrade head
+          uv run --locked python - <<'PY'
+          from sqlalchemy import inspect
+
+          from backend.core.config import Settings
+          from backend.storage.database import create_database_engine
+
+          expected = {
+              "auth_sessions",
+              "login_attempts",
+              "market_candles",
+              "dataset_manifests",
+              "practice_runtime_control",
+              "practice_order_intents",
+              "practice_broker_transactions",
+              "practice_trade_projections",
+              "practice_reconciliation_records",
+              "audit_events",
+          }
+          tables = set(inspect(create_database_engine(Settings())).get_table_names())
+          assert expected <= tables
+          PY
       - name: Typecheck
         run: pnpm run typecheck
       - name: Frontend typecheck
         run: pnpm --filter @workspace/oanda-forex-lab run typecheck
       - name: Frontend production build
         run: PORT=20044 BASE_PATH=/ pnpm --filter @workspace/oanda-forex-lab run build
+      - name: Install Chromium for browser smoke test
+        run: pnpm --filter @workspace/oanda-forex-lab exec playwright install --with-deps chromium
+      - name: Public safety dashboard browser smoke test
+        run: pnpm --filter @workspace/oanda-forex-lab run test:e2e
+      - name: Save browser traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oanda-public-browser-smoke
+          path: artifacts/oanda-forex-lab/test-results/
+          if-no-files-found: ignore
       - name: Python dependency audit
         run: |
           audit_python=$(uv run --locked python -c 'import sys; print(sys.executable)')

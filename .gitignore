@@ -27,6 +27,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 coverage.xml
+playwright-report/
+test-results/
 
 # Local credentials and environment files
 .env

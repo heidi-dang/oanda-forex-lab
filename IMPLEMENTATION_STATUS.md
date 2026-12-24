@@ -205,3 +205,43 @@ No Practice credentials are required for development or offline tests.
 - No deployment or Practice order execution has been approved.
 - Each later phase remains blocked until its own acceptance gate passes.
 
+## Audit remediation roadmap stages
+
+The roadmap in `FINAL_PRODUCTION_ROADMAP.md` is tracked separately from the
+historical product phases above. Work is on `audit-remediation-2026-12-25`,
+based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a5879bda`.
+
+| Stage | Scope | Gate status |
+|---|---|---|
+| S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | In progress — local checks pass; pushed-commit CI is still required |
+| S1–S8 | Data provenance through operational readiness, in roadmap order | Not started — blocked until S0 passes |
+
+### S0 evidence (local; GitHub gate pending)
+
+- `pnpm install --frozen-lockfile`: PASS with pnpm 10.34.7.
+- `bash scripts/verify.sh`: PASS — Ruff lint and format, mypy, 159 pytest
+  tests, 83.84% total coverage, required risk/config/state branch thresholds,
+  Python dependency audit, SQLite migration upgrade/downgrade, workspace and
+  frontend typechecks, and production build.
+- `pnpm audit --prod`: PASS — no known production Node vulnerabilities.
+- Local disposable PostgreSQL 16 drill: PASS — upgraded from
+  `0001_owner_sessions` through head and found all ten expected application
+  tables.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — one Chromium
+  public-safety smoke test. It uses synthetic API responses, blocks all
+  non-local browser requests, and verifies Practice order submission displays
+  disabled.
+- `gitleaks git --redact --no-banner --exit-code 2`: PASS — 52 commits scanned,
+  no leaks found.
+- The latest main-branch Actions run before these changes passed all code,
+  install, migration, and audit steps but failed in Gitleaks because the
+  checkout did not include the commit range it attempted to scan. The workflow
+  now fetches full history. The current S0 gate remains pending until Actions
+  passes on the pushed commit.
+- No broker credentials, broker network requests, or broker orders were used.
+- One existing Starlette/httpx deprecation warning remains in pytest output.
+
+See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the scope, commands, CI
+diagnosis, and gate verdict. Do not begin S1 unless the exact pushed S0 commit
+and its required CI checks pass.
+
