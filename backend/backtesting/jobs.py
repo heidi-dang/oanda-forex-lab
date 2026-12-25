@@ -221,6 +221,9 @@ def publish_report(
     ):
         db.rollback()
         raise JobConflict("Invalid report digest")
+    if sha256(metrics_json.encode()).hexdigest() != artifact_hash:
+        db.rollback()
+        raise JobConflict("Report artifact digest mismatch")
     db.add(
         ResearchReportRecord(
             id=str(uuid4()),
