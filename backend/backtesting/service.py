@@ -8,7 +8,6 @@ from hashlib import sha256
 
 from sqlalchemy.orm import Session
 
-from backend.backtesting.jobs import JobCancelled, JobInterrupted, JobTimedOut
 from backend.backtesting.experiments import (
     ExperimentStateError,
     begin_trial,
@@ -16,6 +15,7 @@ from backend.backtesting.experiments import (
     create_experiment,
     get_experiment,
 )
+from backend.backtesting.jobs import JobCancelled, JobInterrupted, JobTimedOut
 from backend.backtesting.runner import (
     BacktestCase,
     BacktestReport,

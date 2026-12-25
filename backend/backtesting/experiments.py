@@ -24,7 +24,7 @@ from backend.storage.models import (
 )
 
 HASH_PATTERN = re.compile(r"^[a-f0-9]{64}$")
-OWNER_PATTERN = re.compile(r"^[a-f0-9]{32}$")
+OWNER_PATTERN = re.compile(r"^(?:[a-f0-9]{32}|owner)$")
 CODE_REVISION_PATTERN = re.compile(r"^[a-f0-9]{40}$")
 RECENT_AUTH_MAX_AGE = timedelta(minutes=5)
 

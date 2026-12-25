@@ -592,6 +592,12 @@ class ResearchReportRecord(Base):
             name="fk_research_report_job_scope",
         ),
         UniqueConstraint("job_id", name="uq_research_report_job"),
+        UniqueConstraint(
+            "id",
+            "owner_key",
+            "execution_mode",
+            name="uq_research_report_scope",
+        ),
         CheckConstraint("execution_mode = 'simulation'", name="ck_research_report_mode"),
         CheckConstraint(
             "holdout_state IN ('sealed', 'released', 'not_applicable')",
@@ -628,6 +634,16 @@ class PaperPortfolioRecord(Base):
             ondelete="RESTRICT",
             name="fk_paper_portfolio_policy_owner",
         ),
+        ForeignKeyConstraint(
+            ["research_report_id", "owner_key", "execution_mode"],
+            [
+                "research_reports.id",
+                "research_reports.owner_key",
+                "research_reports.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_portfolio_research_report_scope",
+        ),
         UniqueConstraint(
             "owner_key", "execution_mode", "portfolio_key", name="uq_paper_portfolio_scope_key"
         ),
@@ -639,6 +655,10 @@ class PaperPortfolioRecord(Base):
         CheckConstraint(
             "generation >= 0 AND last_event_seq >= 0",
             name="ck_paper_portfolio_cursor",
+        ),
+        CheckConstraint(
+            "replay_event_count >= last_event_seq",
+            name="ck_paper_portfolio_replay_cursor",
         ),
         Index(
             "ix_paper_portfolios_owner_mode_state_updated",
@@ -665,6 +685,9 @@ class PaperPortfolioRecord(Base):
     )
     strategy_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
     risk_policy_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    research_report_id: Mapped[str | None] = mapped_column(String(36))
+    case_key: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    replay_event_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_event_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -721,6 +744,45 @@ class PaperLedgerEventRecord(Base):
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     intent_id: Mapped[str | None] = mapped_column(String(36))
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class PaperAuditEventRecord(Base):
+    """Append-only owner-scoped local-paper lifecycle audit event."""
+
+    __tablename__ = "paper_audit_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["portfolio_id", "owner_key", "execution_mode"],
+            [
+                "paper_portfolios.id",
+                "paper_portfolios.owner_key",
+                "paper_portfolios.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_audit_portfolio_scope",
+        ),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_audit_mode"),
+        CheckConstraint(
+            "event_type IN ('created', 'started', 'paused', 'replay_completed', 'replay_fault')",
+            name="ck_paper_audit_event_type",
+        ),
+        Index(
+            "ix_paper_audit_scope_time",
+            "owner_key",
+            "execution_mode",
+            "portfolio_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class PaperPositionLotRecord(Base):

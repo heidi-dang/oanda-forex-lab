@@ -12,6 +12,7 @@ export interface PaperPortfolio {
   name: string;
   mode: 'simulation';
   source: 'local_paper';
+  liquidityObserved: false;
   currency: string;
   initialBalance: string;
   state: PaperPortfolioState;
@@ -19,6 +20,20 @@ export interface PaperPortfolio {
   datasetHash: string;
   strategyVersionId: string;
   riskPolicyVersionId: string;
+  /** @nullable */
+  researchReportId: string | null;
+  caseKey: string;
+  /** @minimum 0 */
+  lastEventSeq: number;
+  /** @minimum 0 */
+  replayEventCount: number;
+  replayComplete: boolean;
+  /** @nullable */
+  latestBalance: string | null;
+  /** @nullable */
+  latestNav: string | null;
+  /** @nullable */
+  lastMarkAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

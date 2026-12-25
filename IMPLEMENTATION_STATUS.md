@@ -232,8 +232,8 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S2 | Independent simulation accounting, dated costs, stress, uncertainty | PASS — `4c89506af380fbf59029e3e6cdd2940f27720081`; Actions run 51623028144 passed |
 | S3 | Authoritative risk and bounded read adapter | PASS — `ef7c1f56feb48bae475ef72f791baf88f80db753`; Actions run 51631012351 passed |
 | S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
-| S5 | Authentication, API, and persistence remediation | In progress — 42 typed routes, scope-bound cursor reads, local verification, and browser regressions pass; exact-head PostgreSQL CI remains |
-| S6 | Local paper and durable research jobs | Blocked — S5 gate must pass first |
+| S5 | Authentication, API, and persistence remediation | PASS — exact-head Actions run 51711147217 passed |
+| S6 | Local paper and durable research jobs | In progress — local verification passed; exact-head PostgreSQL CI pending |
 | S7 | Mobile dashboard and authenticated workflows | Blocked — S6 gate must pass first |
 | S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
 
@@ -505,4 +505,39 @@ submission and live trading remain unavailable. See
 **S5 acceptance gate: PASS.** Stage evidence is tracked in
 [`docs/evidence/S5.md`](docs/evidence/S5.md). S6 may begin; S7 and S8 remain
 blocked by their dependencies.
+
+### S6 evidence (local gate passed; exact-head Actions pending)
+
+- Scope: durable owner-scoped research jobs, immutable report/export access with
+  sealed holdout, resumable local paper replay, persisted risk decisions,
+  position/equity evidence, bounded activity and lifecycle audit reads.
+- Dependency: S5 acceptance gate passed at implementation SHA
+  `9f963d0e8e37490e3ed9d6f1877331701552b271`; exact-head Actions run
+  `51711147217` passed before S6 began.
+- `bash scripts/verify.sh`: PASS locally — 260 tests passed, 6 PostgreSQL-only
+  tests skipped because `TEST_POSTGRES_URL` is configured in CI, 84.07% total
+  statement/branch coverage, Ruff lint/format, mypy, Python dependency audit,
+  SQLite fresh/prior-revision migration upgrade/downgrade, workspace typecheck,
+  and frontend production build.
+- `pnpm --filter @workspace/api-spec run codegen`: PASS.
+  `uv run --locked python -m scripts.check_openapi_contract`: PASS — all 44
+  FastAPI operations match the typed OpenAPI contract.
+- Research API integration tests cover idempotent enqueue, conflicting
+  idempotency keys, per-owner active-job limit, worker completion, sealed
+  report/export, freeze/release without unsealing, and paper replay.
+- Paper tests cover deterministic events, persisted cursor replay after
+  pause/restart, startup recovery to paused state, explicit unavailable marks,
+  source labels, audit trail, risk decisions, synthetic fees/fills, and zero
+  Practice order intents.
+- Migration `0011` preserves SQLite immutable trial guards across table rebuilds;
+  migrations `0012` and `0013` bind replays to immutable reports and add
+  owner-scoped append-only lifecycle audit records. Upgrade and downgrade
+  drills passed.
+- A PostgreSQL concurrency test now covers owner active-job serialization and
+  distinct worker claims. It is pending the exact-head GitHub Actions result;
+  S6 is not marked passed until that hosted test and all workflow checks pass.
+- No broker credentials were accessed or used, no OANDA request was made, no
+  broker order was submitted, and Practice submission remains disabled.
+
+See [`docs/evidence/S6.md`](docs/evidence/S6.md) for detailed S6 evidence.
 

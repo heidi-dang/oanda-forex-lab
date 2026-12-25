@@ -24,6 +24,7 @@ def upgrade() -> None:
             ondelete="RESTRICT",
         )
         batch.create_unique_constraint("uq_research_trial_job", ["job_id"])
+    _restore_sqlite_trial_guards()
 
 
 def downgrade() -> None:
@@ -31,3 +32,28 @@ def downgrade() -> None:
         batch.drop_constraint("uq_research_trial_job", type_="unique")
         batch.drop_constraint("fk_research_trial_job", type_="foreignkey")
         batch.drop_column("job_id")
+    _restore_sqlite_trial_guards()
+
+
+def _restore_sqlite_trial_guards() -> None:
+    if op.get_bind().dialect.name != "sqlite":
+        return
+    op.execute(
+        """
+        CREATE TRIGGER trg_research_trials_update_guard
+        BEFORE UPDATE ON research_trials
+        WHEN OLD.id IS NOT NEW.id
+          OR OLD.experiment_id IS NOT NEW.experiment_id
+          OR OLD.trial_number IS NOT NEW.trial_number
+          OR OLD.input_hash IS NOT NEW.input_hash
+          OR OLD.created_at IS NOT NEW.created_at
+        BEGIN SELECT RAISE(ABORT, 'immutable trial input'); END
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER trg_research_trials_delete_guard
+        BEFORE DELETE ON research_trials
+        BEGIN SELECT RAISE(ABORT, 'research trials cannot be deleted'); END
+        """
+    )

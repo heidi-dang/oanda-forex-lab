@@ -5,7 +5,8 @@
  * OANDA Forex Lab API with owner-authenticated Practice lifecycle controls.
  * OpenAPI spec version: 0.1.0
  */
-import type { ResearchJobCreateCostProfile } from './researchJobCreateCostProfile';
+import type { InstrumentSpec } from './instrumentSpec';
+import type { SimulationCosts } from './simulationCosts';
 
 export interface ResearchJobCreate {
   /** @pattern ^[a-f0-9]{64}$ */
@@ -20,5 +21,8 @@ export interface ResearchJobCreate {
      * @maxLength 80
      */
   riskPolicyVersionId: string;
-  costProfile: ResearchJobCreateCostProfile;
+  startingBalance: number | string;
+  gapStressPriceBuffer: number | string;
+  instrumentSpec: InstrumentSpec;
+  simulationCosts: SimulationCosts;
 }

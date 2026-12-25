@@ -5,6 +5,7 @@
  * OANDA Forex Lab API with owner-authenticated Practice lifecycle controls.
  * OpenAPI spec version: 0.1.0
  */
+import type { ResearchReportReport } from './researchReportReport';
 import type { ResearchReportSealState } from './researchReportSealState';
 import type { ResearchReportVisibleMetrics } from './researchReportVisibleMetrics';
 
@@ -16,4 +17,5 @@ export interface ResearchReport {
   sealState: ResearchReportSealState;
   visibleMetrics: ResearchReportVisibleMetrics;
   createdAt: Date;
+  report: ResearchReportReport;
 }

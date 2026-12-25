@@ -117,23 +117,52 @@ def _execute_job(
 ) -> bool:
     deadline = monotonic() + 900
     pending_trial: list[tuple[str, str]] = []
+    checkpoint_count = 0
 
     def defer_success(trial_id: str, report_id: str) -> None:
         pending_trial.append((trial_id, report_id))
 
+    def save_progress(progress: int, stage: str) -> None:
+        with sessions() as db:
+            if heartbeat(
+                db,
+                job_id=job_id,
+                worker=worker,
+                epoch=epoch,
+                progress=progress,
+                stage=stage,
+            ):
+                return
+            current = db.get(ResearchJobRecord, job_id)
+            if current is not None and current.cancel_requested_at is not None:
+                raise JobCancelled()
+            raise JobInterrupted()
+
     def checkpoint() -> None:
+        nonlocal checkpoint_count
         if cancelled.is_set():
             raise JobCancelled()
         if lost.is_set() or (shutdown is not None and shutdown.is_set()):
             raise JobInterrupted()
         if monotonic() >= deadline:
             raise JobTimedOut()
+        checkpoint_count += 1
+        if checkpoint_count % 50 == 0:
+            save_progress(min(80, 15 + checkpoint_count // 50), "backtesting")
 
     with sessions() as db:
         inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
     with sessions() as db:
-        if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=10):
+        if not heartbeat(
+            db,
+            job_id=job_id,
+            worker=worker,
+            epoch=epoch,
+            progress=10,
+            stage="loading_inputs",
+        ):
             return False
+    save_progress(15, "backtesting")
     with sessions() as db:
         report = run_registered_backtest(
             db,
@@ -154,7 +183,14 @@ def _execute_job(
         return False
     checkpoint()
     with sessions() as db:
-        if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=90):
+        if not heartbeat(
+            db,
+            job_id=job_id,
+            worker=worker,
+            epoch=epoch,
+            progress=90,
+            stage="validating_report",
+        ):
             current = db.get(ResearchJobRecord, job_id)
             if current is not None and current.cancel_requested_at is not None:
                 trial_id, _report_id = pending_trial[0]

@@ -9,22 +9,22 @@
 export interface PaperPortfolioCreate {
   /**
      * @minLength 1
-     * @maxLength 80
+     * @maxLength 64
      */
   name: string;
-  /** @pattern ^[A-Z]{3}$ */
-  currency: string;
-  initialBalance: number | string;
-  /** @pattern ^[a-f0-9]{64}$ */
-  datasetHash: string;
   /**
      * @minLength 1
      * @maxLength 80
      */
-  strategyVersionId: string;
+  reportId: string;
   /**
      * @minLength 1
      * @maxLength 80
      */
-  riskPolicyVersionId: string;
+  windowName: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  scenarioName: string;
 }

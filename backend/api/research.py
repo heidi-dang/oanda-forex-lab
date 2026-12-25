@@ -23,7 +23,6 @@ from backend.api.pagination import decode_page_cursor, encode_page_cursor
 from backend.backtesting.experiments import (
     ExperimentStateError,
     RecentOwnerAuthorization,
-    create_backtest_experiment,
     freeze_experiment,
     release_holdout,
 )
@@ -34,9 +33,11 @@ from backend.backtesting.jobs import (
     JobLimit,
     cancel,
     enqueue,
+    ensure_owner_capacity,
     existing_for_key,
 )
 from backend.backtesting.runner import BacktestReport, BacktestRequest
+from backend.backtesting.service import create_backtest_experiment
 from backend.core.config import Settings
 from backend.domain.instruments import InstrumentSpec
 from backend.market_data.ingest import MarketDataError, load_candle_batch
@@ -215,7 +216,10 @@ def _report_record(
     if row is None:
         raise HTTPException(status_code=404, detail="Research report not found")
     if sha256(row.metrics_json.encode()).hexdigest() != row.artifact_hash:
-        raise HTTPException(status_code=503, detail="Research artifact failed integrity verification")
+        raise HTTPException(
+            status_code=503,
+            detail="Research artifact failed integrity verification",
+        )
     try:
         report = BacktestReport.model_validate_json(row.metrics_json)
     except ValueError:
@@ -263,6 +267,10 @@ def create_research_job(
     if existing is not None:
         return _job_item(existing)
 
+    try:
+        ensure_owner_capacity(db, owner=owner.owner_key)
+    except JobLimit:
+        raise HTTPException(status_code=429, detail="Research job limit reached") from None
     settings: Settings = http_request.app.state.settings
     if settings.app_env != "test" and not getattr(
         http_request.app.state, "research_worker_ready", False
@@ -329,10 +337,13 @@ def create_research_job(
         raise HTTPException(status_code=409, detail="Idempotency key conflict") from None
     except MarketDataError:
         raise HTTPException(status_code=422, detail="Validated dataset is unavailable") from None
+    except ExperimentStateError:
+        raise HTTPException(
+            status_code=409,
+            detail="Research inputs changed; reload and retry",
+        ) from None
     except (ValueError, TypeError):
         raise HTTPException(status_code=422, detail="Research inputs are invalid") from None
-    except ExperimentStateError:
-        raise HTTPException(status_code=409, detail="Research inputs changed; reload and retry") from None
     return _job_item(job)
 
 
@@ -435,26 +446,68 @@ def cancel_research_job(
 
 @router.post(
     "/research/experiments/{experiment_id}/freeze",
-    response_model=ResearchJobAccepted,
+    response_model=ResearchExperimentStatus,
     dependencies=[Depends(require_recent_owner_mutation)],
 )
 def freeze_research_experiment(
     experiment_id: Annotated[str, Path(min_length=1, max_length=80)],
-) -> ResearchJobAccepted:
-    del experiment_id
-    _unavailable()
+    payload: FreezeExperimentInput,
+    owner: Annotated[AuthSession, Depends(require_recent_owner_mutation)],
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ResearchExperimentStatus:
+    try:
+        row = freeze_experiment(
+            db,
+            experiment_id=experiment_id,
+            owner_key=owner.owner_key,
+            expected_version=payload.expected_version,
+        )
+    except ExperimentStateError:
+        raise HTTPException(
+            status_code=409,
+            detail="Experiment cannot be frozen in its current state",
+        ) from None
+    return _experiment_status(row)
 
 
 @router.post(
     "/research/experiments/{experiment_id}/release",
-    response_model=ResearchJobAccepted,
+    response_model=ResearchExperimentStatus,
     dependencies=[Depends(require_recent_owner_mutation)],
 )
 def release_research_experiment(
     experiment_id: Annotated[str, Path(min_length=1, max_length=80)],
-) -> ResearchJobAccepted:
-    del experiment_id
-    _unavailable()
+    owner: Annotated[AuthSession, Depends(require_recent_owner_mutation)],
+    db: Annotated[Session, Depends(get_db_session)],
+) -> ResearchExperimentStatus:
+    try:
+        release_holdout(
+            db,
+            experiment_id=experiment_id,
+            authorization=RecentOwnerAuthorization(
+                owner_key=owner.owner_key,
+                auth_session_id=owner.id,
+                authenticated_at=(
+                    owner.created_at.replace(tzinfo=UTC)
+                    if owner.created_at.tzinfo is None
+                    else owner.created_at
+                ),
+            ),
+        )
+        row = db.scalar(
+            select(ResearchExperimentRecord).where(
+                ResearchExperimentRecord.id == experiment_id,
+                ResearchExperimentRecord.owner_key == owner.owner_key,
+            )
+        )
+    except ExperimentStateError:
+        raise HTTPException(
+            status_code=409,
+            detail="Experiment holdout cannot be released",
+        ) from None
+    if row is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    return _experiment_status(row)
 
 
 @router.get(
@@ -464,18 +517,63 @@ def release_research_experiment(
 )
 def get_research_report(
     report_id: Annotated[str, Path(min_length=1, max_length=80)],
+    owner: Annotated[AuthSession, Depends(require_owner)],
+    db: Annotated[Session, Depends(get_db_session)],
 ) -> ResearchReport:
-    del report_id
-    _unavailable()
+    row, report = _report_record(db, owner_key=owner.owner_key, report_id=report_id)
+    artifact = report.model_dump(mode="json")
+    return ResearchReport(
+        report_id=row.id,
+        job_id=row.job_id,
+        manifest_hash=row.manifest_hash,
+        artifact_hash=row.artifact_hash,
+        seal_state="sealed",
+        visible_metrics=_visible_metrics(artifact),
+        created_at=row.created_at,
+        report=artifact,
+    )
 
 
 @router.get(
-    "/exports/{kind}",
+    "/exports/{kind}/{report_id}",
     response_model=ResearchExport,
     dependencies=[Depends(require_owner)],
 )
 def get_research_export(
     kind: Literal["manifest", "metrics", "trades", "equity", "csv"],
+    report_id: Annotated[str, Path(min_length=1, max_length=80)],
+    owner: Annotated[AuthSession, Depends(require_owner)],
+    db: Annotated[Session, Depends(get_db_session)],
 ) -> ResearchExport:
-    del kind
-    _unavailable()
+    row, report = _report_record(db, owner_key=owner.owner_key, report_id=report_id)
+    export = export_backtest_report(report)
+    if kind == "manifest":
+        content, content_type = export.manifest_json, "application/json"
+    elif kind == "metrics":
+        content, content_type = export.metrics_csv, "text/csv"
+    elif kind == "trades":
+        content, content_type = export.trades_csv, "text/csv"
+    elif kind == "equity":
+        content, content_type = export.equity_curve_csv, "text/csv"
+    else:
+        content = json.dumps(
+            {
+                "manifest.json": export.manifest_json,
+                "metrics.csv": export.metrics_csv,
+                "trades.csv": export.trades_csv,
+                "equity.csv": export.equity_curve_csv,
+                "rejections.csv": export.rejections_csv,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        content_type = "application/json"
+    artifact_hash = sha256(content.encode()).hexdigest()
+    return ResearchExport(
+        export_id=sha256(f"{row.id}:{kind}:{artifact_hash}".encode()).hexdigest(),
+        kind=kind,
+        content_type=content_type,
+        artifact_hash=artifact_hash,
+        created_at=row.created_at,
+        content=content,
+    )

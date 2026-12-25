@@ -231,6 +231,8 @@ paths:
           $ref: "#/components/responses/ApiError"
         "403":
           $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
         "409":
           $ref: "#/components/responses/ApiError"
         default:
@@ -313,6 +315,8 @@ paths:
         "401":
           $ref: "#/components/responses/ApiError"
         "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
           $ref: "#/components/responses/ApiError"
         "409":
           $ref: "#/components/responses/ApiError"
@@ -1021,6 +1025,11 @@ paths:
           name: experiment_id
           required: true
           schema: { type: string, minLength: 1, maxLength: 80 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FreezeExperimentInput" }
       responses:
         "200":
           description: Freeze result and immutable manifest reference.
@@ -1029,7 +1038,7 @@ paths:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+              schema: { $ref: "#/components/schemas/ResearchExperimentStatus" }
         "401":
           $ref: "#/components/responses/ApiError"
         "403":
@@ -1066,7 +1075,7 @@ paths:
               $ref: "#/components/headers/RequestId"
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+              schema: { $ref: "#/components/schemas/ResearchExperimentStatus" }
         "401":
           $ref: "#/components/responses/ApiError"
         "403":
@@ -1108,7 +1117,7 @@ paths:
           $ref: "#/components/responses/ApiError"
         default:
           $ref: "#/components/responses/ApiError"
-  /v1/exports/{kind}:
+  /v1/exports/{kind}/{report_id}:
     get:
       operationId: getResearchExport
       tags: [research]
@@ -1122,6 +1131,10 @@ paths:
           schema:
             type: string
             enum: [manifest, metrics, trades, equity, csv]
+        - in: path
+          name: report_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
       responses:
         "200":
           description: Successful artifact export with CSV injection protections.
@@ -1168,6 +1181,8 @@ paths:
         "401":
           $ref: "#/components/responses/ApiError"
         "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
           $ref: "#/components/responses/ApiError"
         "409":
           $ref: "#/components/responses/ApiError"
@@ -1305,6 +1320,76 @@ paths:
         "404":
           $ref: "#/components/responses/ApiError"
         "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios/{portfolio_id}/events:
+    get:
+      operationId: getPaperPortfolioEvents
+      tags: [paper]
+      summary: Read immutable local-paper replay events
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: portfolio_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: beforeSequence
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Owner-scoped synthetic events with explicit replay provenance.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperEventPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios/{portfolio_id}/audit:
+    get:
+      operationId: getPaperPortfolioAudit
+      tags: [paper]
+      summary: Read local-paper lifecycle audit events
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: portfolio_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        "200":
+          description: Owner-scoped, immutable local-paper lifecycle audit evidence.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperAuditPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "422":
           $ref: "#/components/responses/ApiError"
         default:
           $ref: "#/components/responses/ApiError"
@@ -1572,8 +1657,107 @@ components:
         datasetHash: { type: string, pattern: "^[a-f0-9]{64}$" }
         strategyVersionId: { type: string, minLength: 1, maxLength: 80 }
         riskPolicyVersionId: { type: string, minLength: 1, maxLength: 80 }
-        costProfile: { type: string, enum: [standard, stress_1_5x, stress_2x] }
-      required: [datasetHash, strategyVersionId, riskPolicyVersionId, costProfile]
+        startingBalance:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        gapStressPriceBuffer:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        instrumentSpec: { $ref: "#/components/schemas/InstrumentSpec" }
+        simulationCosts: { $ref: "#/components/schemas/SimulationCosts" }
+      required:
+        [datasetHash, strategyVersionId, riskPolicyVersionId, startingBalance,
+         gapStressPriceBuffer, instrumentSpec, simulationCosts]
+    InstrumentSpec:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1 }
+        type: { type: string, minLength: 1 }
+        displayName: { type: string, minLength: 1 }
+        pipLocation: { type: integer, minimum: -10, maximum: 0 }
+        displayPrecision: { type: integer, minimum: 0, maximum: 10 }
+        tradeUnitsPrecision: { type: integer, minimum: 0, maximum: 8 }
+        minimumTradeSize:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        marginRate:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        maximumOrderUnits:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+            - { type: "null" }
+        maximumPositionSize:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+            - { type: "null" }
+      required:
+        [name, type, displayName, pipLocation, displayPrecision, tradeUnitsPrecision,
+         minimumTradeSize, marginRate]
+    ConversionObservation:
+      type: object
+      additionalProperties: false
+      properties:
+        effective_at: { type: string, format: date-time }
+        published_at: { type: string, format: date-time }
+        rate:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        source_id: { type: string, minLength: 1, maxLength: 64 }
+      required: [effective_at, published_at, rate, source_id]
+    ScheduledFinancing:
+      type: object
+      additionalProperties: false
+      properties:
+        effective_at: { type: string, format: date-time }
+        published_at: { type: string, format: date-time }
+        long_cost_per_unit_quote: { anyOf: [{ type: number }, { type: string }] }
+        short_cost_per_unit_quote: { anyOf: [{ type: number }, { type: string }] }
+        multiplier:
+          anyOf:
+            - { type: number, minimum: 0, maximum: 10, default: 1 }
+            - { type: string }
+        source_id: { type: string, minLength: 1, maxLength: 64 }
+      required:
+        [effective_at, published_at, long_cost_per_unit_quote,
+         short_cost_per_unit_quote, source_id]
+    SimulationCosts:
+      type: object
+      additionalProperties: false
+      properties:
+        account_currency: { type: string, minLength: 3, maxLength: 3 }
+        quote_to_account_rate:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+            - { type: "null" }
+        conversion_observations:
+          type: array
+          items: { $ref: "#/components/schemas/ConversionObservation" }
+        maximum_conversion_age_seconds:
+          { type: integer, minimum: 1, maximum: 604800, default: 259200 }
+        commission_per_unit: { anyOf: [{ type: number, minimum: 0 }, { type: string }] }
+        slippage_price: { anyOf: [{ type: number, minimum: 0 }, { type: string }] }
+        financing_per_unit_per_bar: { anyOf: [{ type: number, minimum: 0 }, { type: string }] }
+        financing_schedule:
+          type: array
+          items: { $ref: "#/components/schemas/ScheduledFinancing" }
+        conversion_stress_factor:
+          anyOf:
+            - { type: number, minimum: 1, maximum: 2, default: 1 }
+            - { type: string }
+        assumption_label: { type: string, minLength: 8, maxLength: 240 }
+      required:
+        [account_currency, commission_per_unit, slippage_price,
+         financing_per_unit_per_bar, assumption_label]
     ResearchJobAccepted:
       type: object
       properties:
@@ -1614,8 +1798,11 @@ components:
           additionalProperties:
             type: ["string", "null"]
         createdAt: { type: string, format: date-time }
+        report:
+          type: object
+          additionalProperties: true
       required:
-        [reportId, jobId, manifestHash, artifactHash, sealState, visibleMetrics, createdAt]
+        [reportId, jobId, manifestHash, artifactHash, sealState, visibleMetrics, createdAt, report]
     ResearchExport:
       type: object
       properties:
@@ -1624,23 +1811,34 @@ components:
         contentType: { type: string }
         artifactHash: { type: string }
         createdAt: { type: string, format: date-time }
-      required: [exportId, kind, contentType, artifactHash, createdAt]
+        content: { type: string }
+      required: [exportId, kind, contentType, artifactHash, createdAt, content]
+    FreezeExperimentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion: { type: integer, minimum: 1 }
+      required: [expectedVersion]
+    ResearchExperimentStatus:
+      type: object
+      properties:
+        experimentId: { type: string }
+        state: { type: string, enum: [development, frozen, released, retired] }
+        version: { type: integer, minimum: 1 }
+        trialCount: { type: integer, minimum: 0 }
+        frozenAt: { type: ["string", "null"], format: date-time }
+        holdoutReleasedAt: { type: ["string", "null"], format: date-time }
+      required:
+        [experimentId, state, version, trialCount, frozenAt, holdoutReleasedAt]
     PaperPortfolioCreate:
       type: object
       additionalProperties: false
       properties:
-        name: { type: string, minLength: 1, maxLength: 80 }
-        currency: { type: string, pattern: "^[A-Z]{3}$" }
-        initialBalance:
-          anyOf:
-            - { type: number, exclusiveMinimum: 0 }
-            - { type: string }
-        datasetHash: { type: string, pattern: "^[a-f0-9]{64}$" }
-        strategyVersionId: { type: string, minLength: 1, maxLength: 80 }
-        riskPolicyVersionId: { type: string, minLength: 1, maxLength: 80 }
-      required:
-        [name, currency, initialBalance, datasetHash, strategyVersionId,
-         riskPolicyVersionId]
+        name: { type: string, minLength: 1, maxLength: 64 }
+        reportId: { type: string, minLength: 1, maxLength: 80 }
+        windowName: { type: string, minLength: 1, maxLength: 80 }
+        scenarioName: { type: string, minLength: 1, maxLength: 80 }
+      required: [name, reportId, windowName, scenarioName]
     PaperPortfolio:
       type: object
       properties:
@@ -1648,6 +1846,7 @@ components:
         name: { type: string }
         mode: { type: string, const: simulation }
         source: { type: string, const: local_paper }
+        liquidityObserved: { type: boolean, const: false }
         currency: { type: string }
         initialBalance: { type: string }
         state: { type: string, enum: [paused, running, fault] }
@@ -1655,12 +1854,22 @@ components:
         datasetHash: { type: string }
         strategyVersionId: { type: string }
         riskPolicyVersionId: { type: string }
+        researchReportId: { type: ["string", "null"] }
+        caseKey: { type: string }
+        lastEventSeq: { type: integer, minimum: 0 }
+        replayEventCount: { type: integer, minimum: 0 }
+        replayComplete: { type: boolean }
+        latestBalance: { type: ["string", "null"] }
+        latestNav: { type: ["string", "null"] }
+        lastMarkAt: { type: ["string", "null"], format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       required:
         [portfolioId, name, mode, source, currency, initialBalance, state,
+         liquidityObserved,
          generation, datasetHash, strategyVersionId, riskPolicyVersionId,
-         createdAt, updatedAt]
+         researchReportId, caseKey, lastEventSeq, replayEventCount, replayComplete,
+         latestBalance, latestNav, lastMarkAt, createdAt, updatedAt]
     PaperPortfolioPage:
       type: object
       additionalProperties: false
@@ -1673,6 +1882,69 @@ components:
           items: { $ref: "#/components/schemas/PaperPortfolio" }
         nextCursor: { type: ["string", "null"], maxLength: 2048 }
       required: [mode, source, asOf, items, nextCursor]
+    PaperEventItem:
+      type: object
+      properties:
+        eventId: { type: string }
+        sequence: { type: integer, minimum: 1 }
+        mode: { type: string, const: simulation }
+        source: { type: string, const: backtest_report_replay }
+        liquidityObserved: { type: boolean, const: false }
+        eventType:
+          { type: string, enum: [intent, fill, fee, financing, external_flow, mark, risk_breach] }
+        decisionId: { type: ["string", "null"] }
+        riskDecision: { type: ["string", "null"], enum: [approved, rejected, risk_reducing, null] }
+        riskReasonCodes:
+          type: array
+          items: { type: string }
+        instrument: { type: ["string", "null"] }
+        signedUnits: { type: ["string", "null"] }
+        price: { type: ["string", "null"] }
+        fee: { type: ["string", "null"] }
+        financing: { type: ["string", "null"] }
+        currency: { type: string }
+        observedAt: { type: string, format: date-time }
+        payloadHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+      required:
+        [eventId, sequence, mode, source, liquidityObserved, eventType,
+         decisionId, riskDecision,
+         riskReasonCodes, instrument, signedUnits, price, fee, financing, currency,
+         observedAt, payloadHash]
+    PaperEventPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: local_paper }
+        portfolioId: { type: string }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PaperEventItem" }
+        nextBeforeSequence: { type: ["integer", "null"], minimum: 1 }
+      required: [mode, source, portfolioId, items, nextBeforeSequence]
+    PaperAuditItem:
+      type: object
+      properties:
+        auditId: { type: string }
+        source: { type: string, const: local_paper }
+        generation: { type: integer, minimum: 0 }
+        eventType: { type: string, enum: [created, started, paused, replay_completed, replay_fault] }
+        requestId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+      required: [auditId, source, generation, eventType, requestId, createdAt]
+    PaperAuditPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: local_paper }
+        portfolioId: { type: string }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PaperAuditItem" }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, portfolioId, asOf, items, nextCursor]
     DatasetItem:
       type: object
       additionalProperties: false

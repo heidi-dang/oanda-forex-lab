@@ -246,14 +246,82 @@ export interface ReconciliationPage {
   items: ReconciliationItem[];
 }
 
-export type ResearchJobCreateCostProfile = typeof ResearchJobCreateCostProfile[keyof typeof ResearchJobCreateCostProfile];
+export interface InstrumentSpec {
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  type: string;
+  /** @minLength 1 */
+  displayName: string;
+  /**
+     * @minimum -10
+     * @maximum 0
+     */
+  pipLocation: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  displayPrecision: number;
+  /**
+     * @minimum 0
+     * @maximum 8
+     */
+  tradeUnitsPrecision: number;
+  minimumTradeSize: number | string;
+  marginRate: number | string;
+  maximumOrderUnits?: number | string | null;
+  maximumPositionSize?: number | string | null;
+}
 
+export interface ConversionObservation {
+  effective_at: string;
+  published_at: string;
+  rate: number | string;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  source_id: string;
+}
 
-export const ResearchJobCreateCostProfile = {
-  standard: 'standard',
-  stress_1_5x: 'stress_1_5x',
-  stress_2x: 'stress_2x',
-} as const;
+export interface ScheduledFinancing {
+  effective_at: string;
+  published_at: string;
+  long_cost_per_unit_quote: number | string;
+  short_cost_per_unit_quote: number | string;
+  multiplier?: number | string;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  source_id: string;
+}
+
+export interface SimulationCosts {
+  /**
+     * @minLength 3
+     * @maxLength 3
+     */
+  account_currency: string;
+  quote_to_account_rate?: number | string | null;
+  conversion_observations?: ConversionObservation[];
+  /**
+     * @minimum 1
+     * @maximum 604800
+     */
+  maximum_conversion_age_seconds?: number;
+  commission_per_unit: number | string;
+  slippage_price: number | string;
+  financing_per_unit_per_bar: number | string;
+  financing_schedule?: ScheduledFinancing[];
+  conversion_stress_factor?: number | string;
+  /**
+     * @minLength 8
+     * @maxLength 240
+     */
+  assumption_label: string;
+}
 
 export interface ResearchJobCreate {
   /** @pattern ^[a-f0-9]{64}$ */
@@ -268,7 +336,10 @@ export interface ResearchJobCreate {
      * @maxLength 80
      */
   riskPolicyVersionId: string;
-  costProfile: ResearchJobCreateCostProfile;
+  startingBalance: number | string;
+  gapStressPriceBuffer: number | string;
+  instrumentSpec: InstrumentSpec;
+  simulationCosts: SimulationCosts;
 }
 
 export type ResearchJobAcceptedState = typeof ResearchJobAcceptedState[keyof typeof ResearchJobAcceptedState];
@@ -321,6 +392,8 @@ export const ResearchReportSealState = {
 
 export type ResearchReportVisibleMetrics = {[key: string]: string | null};
 
+export type ResearchReportReport = { [key: string]: unknown };
+
 export interface ResearchReport {
   reportId: string;
   jobId: string;
@@ -329,6 +402,7 @@ export interface ResearchReport {
   sealState: ResearchReportSealState;
   visibleMetrics: ResearchReportVisibleMetrics;
   createdAt: string;
+  report: ResearchReportReport;
 }
 
 export type ResearchExportKind = typeof ResearchExportKind[keyof typeof ResearchExportKind];
@@ -348,29 +422,58 @@ export interface ResearchExport {
   contentType: string;
   artifactHash: string;
   createdAt: string;
+  content: string;
+}
+
+export interface FreezeExperimentInput {
+  /** @minimum 1 */
+  expectedVersion: number;
+}
+
+export type ResearchExperimentStatusState = typeof ResearchExperimentStatusState[keyof typeof ResearchExperimentStatusState];
+
+
+export const ResearchExperimentStatusState = {
+  development: 'development',
+  frozen: 'frozen',
+  released: 'released',
+  retired: 'retired',
+} as const;
+
+export interface ResearchExperimentStatus {
+  experimentId: string;
+  state: ResearchExperimentStatusState;
+  /** @minimum 1 */
+  version: number;
+  /** @minimum 0 */
+  trialCount: number;
+  /** @nullable */
+  frozenAt: string | null;
+  /** @nullable */
+  holdoutReleasedAt: string | null;
 }
 
 export interface PaperPortfolioCreate {
   /**
      * @minLength 1
-     * @maxLength 80
+     * @maxLength 64
      */
   name: string;
-  /** @pattern ^[A-Z]{3}$ */
-  currency: string;
-  initialBalance: number | string;
-  /** @pattern ^[a-f0-9]{64}$ */
-  datasetHash: string;
   /**
      * @minLength 1
      * @maxLength 80
      */
-  strategyVersionId: string;
+  reportId: string;
   /**
      * @minLength 1
      * @maxLength 80
      */
-  riskPolicyVersionId: string;
+  windowName: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  scenarioName: string;
 }
 
 export type PaperPortfolioState = typeof PaperPortfolioState[keyof typeof PaperPortfolioState];
@@ -387,6 +490,7 @@ export interface PaperPortfolio {
   name: string;
   mode: 'simulation';
   source: 'local_paper';
+  liquidityObserved: false;
   currency: string;
   initialBalance: string;
   state: PaperPortfolioState;
@@ -394,6 +498,20 @@ export interface PaperPortfolio {
   datasetHash: string;
   strategyVersionId: string;
   riskPolicyVersionId: string;
+  /** @nullable */
+  researchReportId: string | null;
+  caseKey: string;
+  /** @minimum 0 */
+  lastEventSeq: number;
+  /** @minimum 0 */
+  replayEventCount: number;
+  replayComplete: boolean;
+  /** @nullable */
+  latestBalance: string | null;
+  /** @nullable */
+  latestNav: string | null;
+  /** @nullable */
+  lastMarkAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -403,6 +521,106 @@ export interface PaperPortfolioPage {
   source: 'local_paper';
   asOf: string;
   items: PaperPortfolio[];
+  /**
+     * @maxLength 2048
+     * @nullable
+     */
+  nextCursor: string | null;
+}
+
+export type PaperEventItemEventType = typeof PaperEventItemEventType[keyof typeof PaperEventItemEventType];
+
+
+export const PaperEventItemEventType = {
+  intent: 'intent',
+  fill: 'fill',
+  fee: 'fee',
+  financing: 'financing',
+  external_flow: 'external_flow',
+  mark: 'mark',
+  risk_breach: 'risk_breach',
+} as const;
+
+/**
+ * @nullable
+ */
+export type PaperEventItemRiskDecision = typeof PaperEventItemRiskDecision[keyof typeof PaperEventItemRiskDecision] | null;
+
+
+export const PaperEventItemRiskDecision = {
+  approved: 'approved',
+  rejected: 'rejected',
+  risk_reducing: 'risk_reducing',
+} as const;
+
+export interface PaperEventItem {
+  eventId: string;
+  /** @minimum 1 */
+  sequence: number;
+  mode: 'simulation';
+  source: 'backtest_report_replay';
+  liquidityObserved: false;
+  eventType: PaperEventItemEventType;
+  /** @nullable */
+  decisionId: string | null;
+  /** @nullable */
+  riskDecision: PaperEventItemRiskDecision;
+  riskReasonCodes: string[];
+  /** @nullable */
+  instrument: string | null;
+  /** @nullable */
+  signedUnits: string | null;
+  /** @nullable */
+  price: string | null;
+  /** @nullable */
+  fee: string | null;
+  /** @nullable */
+  financing: string | null;
+  currency: string;
+  observedAt: string;
+  /** @pattern ^[a-f0-9]{64}$ */
+  payloadHash: string;
+}
+
+export interface PaperEventPage {
+  mode: 'simulation';
+  source: 'local_paper';
+  portfolioId: string;
+  items: PaperEventItem[];
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  nextBeforeSequence: number | null;
+}
+
+export type PaperAuditItemEventType = typeof PaperAuditItemEventType[keyof typeof PaperAuditItemEventType];
+
+
+export const PaperAuditItemEventType = {
+  created: 'created',
+  started: 'started',
+  paused: 'paused',
+  replay_completed: 'replay_completed',
+  replay_fault: 'replay_fault',
+} as const;
+
+export interface PaperAuditItem {
+  auditId: string;
+  source: 'local_paper';
+  /** @minimum 0 */
+  generation: number;
+  eventType: PaperAuditItemEventType;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface PaperAuditPage {
+  mode: 'simulation';
+  source: 'local_paper';
+  portfolioId: string;
+  asOf: string;
+  items: PaperAuditItem[];
   /**
      * @maxLength 2048
      * @nullable
@@ -849,6 +1067,26 @@ export type ListResearchJobsParams = {
 };
 
 export type ListPaperPortfoliosParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
+};
+
+export type GetPaperPortfolioEventsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /** @minimum 1 */
+  beforeSequence?: number;
+};
+
+export type GetPaperPortfolioAuditParams = {
   /**
    * @minimum 1
    * @maximum 100

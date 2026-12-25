@@ -35,8 +35,11 @@ import type {
   EngineActionResult,
   EngineStatus,
   FillPage,
+  FreezeExperimentInput,
   GetEngineActivityParams,
   GetEngineAuditParams,
+  GetPaperPortfolioAuditParams,
+  GetPaperPortfolioEventsParams,
   HealthStatus,
   ListDatasetsParams,
   ListPaperPortfoliosParams,
@@ -51,6 +54,8 @@ import type {
   ListStrategiesParams,
   LoginInput,
   OrderPage,
+  PaperAuditPage,
+  PaperEventPage,
   PaperPortfolio,
   PaperPortfolioCreate,
   PaperPortfolioPage,
@@ -58,6 +63,7 @@ import type {
   ReadinessStatus,
   ReconciliationPage,
   ReconciliationResult,
+  ResearchExperimentStatus,
   ResearchExport,
   ResearchJobAccepted,
   ResearchJobCreate,
@@ -3186,14 +3192,15 @@ export const getFreezeResearchExperimentUrl = (experimentId: string,) => {
 /**
  * @summary Freeze immutable owner experiment inputs
  */
-export const freezeResearchExperiment = async (experimentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+export const freezeResearchExperiment = async (experimentId: string,
+    freezeExperimentInput: FreezeExperimentInput, options?: Parameters<typeof customFetch>[1]): Promise<ResearchExperimentStatus> => {
 
-  return customFetch<ResearchJobAccepted>(getFreezeResearchExperimentUrl(experimentId),
+  return customFetch<ResearchExperimentStatus>(getFreezeResearchExperimentUrl(experimentId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(freezeExperimentInput)
   }
 );}
 
@@ -3218,9 +3225,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof freezeResearchExperiment>>, FreezeResearchExperimentMutationVariables> = (props) => {
-          const {experimentId} = props ?? {};
+          const {experimentId,data} = props ?? {};
 
-          return  freezeResearchExperiment(experimentId,requestOptions)
+          return  freezeResearchExperiment(experimentId,data,requestOptions)
         }
 
 
@@ -3231,9 +3238,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type FreezeResearchExperimentMutationResult = NonNullable<Awaited<ReturnType<typeof freezeResearchExperiment>>>
-
+    export type FreezeResearchExperimentMutationBody = BodyType<FreezeExperimentInput>
     export type FreezeResearchExperimentMutationError = ErrorType<ApiErrorResponse>
-    export type FreezeResearchExperimentMutationVariables = {experimentId: string}
+    export type FreezeResearchExperimentMutationVariables = {experimentId: string;data: BodyType<FreezeExperimentInput>}
 
     /** @summary Freeze immutable owner experiment inputs */
 export const useFreezeResearchExperiment = <TError = ErrorType<ApiErrorResponse>,
@@ -3258,9 +3265,9 @@ export const getReleaseResearchExperimentUrl = (experimentId: string,) => {
 /**
  * @summary Request audited release of a sealed owner experiment
  */
-export const releaseResearchExperiment = async (experimentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+export const releaseResearchExperiment = async (experimentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchExperimentStatus> => {
 
-  return customFetch<ResearchJobAccepted>(getReleaseResearchExperimentUrl(experimentId),
+  return customFetch<ResearchExperimentStatus>(getReleaseResearchExperimentUrl(experimentId),
   {
     ...options,
     method: 'POST'
@@ -3420,20 +3427,22 @@ export function useGetResearchReport<TData = Awaited<ReturnType<typeof getResear
 
 
 
-export const getGetResearchExportUrl = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',) => {
+export const getGetResearchExportUrl = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string,) => {
 
 
 
 
-  return `/api/v1/exports/${kind}`
+  return `/api/v1/exports/${kind}/${reportId}`
 }
 
 /**
  * @summary Read a safe owner research export
  */
-export const getResearchExport = async (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: Parameters<typeof customFetch>[1]): Promise<ResearchExport> => {
+export const getResearchExport = async (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchExport> => {
 
-  return customFetch<ResearchExport>(getGetResearchExportUrl(kind),
+  return customFetch<ResearchExport>(getGetResearchExportUrl(kind,reportId),
   {
     ...options,
     method: 'GET'
@@ -3446,29 +3455,31 @@ export const getResearchExport = async (kind: 'manifest' | 'metrics' | 'trades' 
 
 
 
-export const getGetResearchExportQueryKey = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',) => {
+export const getGetResearchExportQueryKey = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string,) => {
     return [
-    `/api/v1/exports/${kind}`
+    `/api/v1/exports/${kind}/${reportId}`
     ] as const;
     }
 
 
-export const getGetResearchExportQueryOptions = <TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetResearchExportQueryOptions = <TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetResearchExportQueryKey(kind);
+  const queryKey =  queryOptions?.queryKey ?? getGetResearchExportQueryKey(kind,reportId);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getResearchExport>>> = ({ signal }) => getResearchExport(kind, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getResearchExport>>> = ({ signal }) => getResearchExport(kind,reportId, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, enabled: kind !== null && kind !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: kind !== null && kind !== undefined && reportId !== null && reportId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetResearchExportQueryResult = NonNullable<Awaited<ReturnType<typeof getResearchExport>>>
@@ -3477,7 +3488,8 @@ export type GetResearchExportQueryError = ErrorType<ApiErrorResponse>
 
 /** @summary Read a safe owner research export */
 export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
- kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getResearchExport>>,
           TError,
@@ -3488,7 +3500,8 @@ export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResear
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read a safe owner research export */
 export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
- kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getResearchExport>>,
           TError,
@@ -3499,16 +3512,18 @@ export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResear
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read a safe owner research export */
 export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
- kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read a safe owner research export */
 export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
- kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',
+    reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetResearchExportQueryOptions(kind,options)
+  const queryOptions = getGetResearchExportQueryOptions(kind,reportId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -3945,3 +3960,229 @@ export const usePausePaperPortfolio = <TError = ErrorType<ApiErrorResponse>,
       > => {
       return useMutation(getPausePaperPortfolioMutationOptions(options), queryClient);
     }
+
+export const getGetPaperPortfolioEventsUrl = (portfolioId: string,
+    params?: GetPaperPortfolioEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/paper/portfolios/${portfolioId}/events?${stringifiedParams}` : `/api/v1/paper/portfolios/${portfolioId}/events`
+}
+
+/**
+ * @summary Read immutable local-paper replay events
+ */
+export const getPaperPortfolioEvents = async (portfolioId: string,
+    params?: GetPaperPortfolioEventsParams, options?: Parameters<typeof customFetch>[1]): Promise<PaperEventPage> => {
+
+  return customFetch<PaperEventPage>(getGetPaperPortfolioEventsUrl(portfolioId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPaperPortfolioEventsQueryKey = (portfolioId: string,
+    params?: GetPaperPortfolioEventsParams,) => {
+    return [
+    `/api/v1/paper/portfolios/${portfolioId}/events`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPaperPortfolioEventsQueryOptions = <TData = Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError = ErrorType<ApiErrorResponse>>(portfolioId: string,
+    params?: GetPaperPortfolioEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPaperPortfolioEventsQueryKey(portfolioId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPaperPortfolioEvents>>> = ({ signal }) => getPaperPortfolioEvents(portfolioId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: portfolioId !== null && portfolioId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPaperPortfolioEventsQueryResult = NonNullable<Awaited<ReturnType<typeof getPaperPortfolioEvents>>>
+export type GetPaperPortfolioEventsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read immutable local-paper replay events */
+export function useGetPaperPortfolioEvents<TData = Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params: undefined |  GetPaperPortfolioEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolioEvents>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolioEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable local-paper replay events */
+export function useGetPaperPortfolioEvents<TData = Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolioEvents>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolioEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable local-paper replay events */
+export function useGetPaperPortfolioEvents<TData = Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable local-paper replay events */
+export function useGetPaperPortfolioEvents<TData = Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPaperPortfolioEventsQueryOptions(portfolioId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPaperPortfolioAuditUrl = (portfolioId: string,
+    params?: GetPaperPortfolioAuditParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/paper/portfolios/${portfolioId}/audit?${stringifiedParams}` : `/api/v1/paper/portfolios/${portfolioId}/audit`
+}
+
+/**
+ * @summary Read local-paper lifecycle audit events
+ */
+export const getPaperPortfolioAudit = async (portfolioId: string,
+    params?: GetPaperPortfolioAuditParams, options?: Parameters<typeof customFetch>[1]): Promise<PaperAuditPage> => {
+
+  return customFetch<PaperAuditPage>(getGetPaperPortfolioAuditUrl(portfolioId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPaperPortfolioAuditQueryKey = (portfolioId: string,
+    params?: GetPaperPortfolioAuditParams,) => {
+    return [
+    `/api/v1/paper/portfolios/${portfolioId}/audit`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPaperPortfolioAuditQueryOptions = <TData = Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError = ErrorType<ApiErrorResponse>>(portfolioId: string,
+    params?: GetPaperPortfolioAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPaperPortfolioAuditQueryKey(portfolioId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPaperPortfolioAudit>>> = ({ signal }) => getPaperPortfolioAudit(portfolioId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: portfolioId !== null && portfolioId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPaperPortfolioAuditQueryResult = NonNullable<Awaited<ReturnType<typeof getPaperPortfolioAudit>>>
+export type GetPaperPortfolioAuditQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read local-paper lifecycle audit events */
+export function useGetPaperPortfolioAudit<TData = Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params: undefined |  GetPaperPortfolioAuditParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolioAudit>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolioAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read local-paper lifecycle audit events */
+export function useGetPaperPortfolioAudit<TData = Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolioAudit>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolioAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read local-paper lifecycle audit events */
+export function useGetPaperPortfolioAudit<TData = Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read local-paper lifecycle audit events */
+export function useGetPaperPortfolioAudit<TData = Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string,
+    params?: GetPaperPortfolioAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolioAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPaperPortfolioAuditQueryOptions(portfolioId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

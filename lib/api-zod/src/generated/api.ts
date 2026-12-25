@@ -835,13 +835,111 @@ export const createResearchJobBodyStrategyVersionIdMax = 80;
 export const createResearchJobBodyRiskPolicyVersionIdMin = 1;
 export const createResearchJobBodyRiskPolicyVersionIdMax = 80;
 
+export const createResearchJobBodyStartingBalanceOneExclusiveMin = 0;
+
+export const createResearchJobBodyGapStressPriceBufferOneExclusiveMin = 0;
+
+export const createResearchJobBodyInstrumentSpecNameMin = 1;
+
+export const createResearchJobBodyInstrumentSpecTypeMin = 1;
+
+export const createResearchJobBodyInstrumentSpecDisplayNameMin = 1;
+
+export const createResearchJobBodyInstrumentSpecPipLocationMin = -10;
+export const createResearchJobBodyInstrumentSpecPipLocationMax = 0;
+
+export const createResearchJobBodyInstrumentSpecDisplayPrecisionMin = 0;
+export const createResearchJobBodyInstrumentSpecDisplayPrecisionMax = 10;
+
+export const createResearchJobBodyInstrumentSpecTradeUnitsPrecisionMin = 0;
+export const createResearchJobBodyInstrumentSpecTradeUnitsPrecisionMax = 8;
+
+export const createResearchJobBodyInstrumentSpecMinimumTradeSizeOneExclusiveMin = 0;
+
+export const createResearchJobBodyInstrumentSpecMarginRateOneExclusiveMin = 0;
+
+export const createResearchJobBodyInstrumentSpecMaximumOrderUnitsOneExclusiveMin = 0;
+
+export const createResearchJobBodyInstrumentSpecMaximumPositionSizeOneExclusiveMin = 0;
+
+export const createResearchJobBodySimulationCostsAccountCurrencyMin = 3;
+export const createResearchJobBodySimulationCostsAccountCurrencyMax = 3;
+
+export const createResearchJobBodySimulationCostsQuoteToAccountRateOneExclusiveMin = 0;
+
+export const createResearchJobBodySimulationCostsConversionObservationsItemRateOneExclusiveMin = 0;
+
+export const createResearchJobBodySimulationCostsConversionObservationsItemSourceIdMin = 1;
+export const createResearchJobBodySimulationCostsConversionObservationsItemSourceIdMax = 64;
+
+export const createResearchJobBodySimulationCostsMaximumConversionAgeSecondsDefault = 259200;
+export const createResearchJobBodySimulationCostsMaximumConversionAgeSecondsMin = 1;
+export const createResearchJobBodySimulationCostsMaximumConversionAgeSecondsMax = 604800;
+
+export const createResearchJobBodySimulationCostsCommissionPerUnitOneMin = 0;
+
+export const createResearchJobBodySimulationCostsSlippagePriceOneMin = 0;
+
+export const createResearchJobBodySimulationCostsFinancingPerUnitPerBarOneMin = 0;
+
+export const createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneDefault = 1;
+export const createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneMin = 0;
+export const createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneMax = 10;
+
+export const createResearchJobBodySimulationCostsFinancingScheduleItemSourceIdMin = 1;
+export const createResearchJobBodySimulationCostsFinancingScheduleItemSourceIdMax = 64;
+
+export const createResearchJobBodySimulationCostsConversionStressFactorOneDefault = 1;
+export const createResearchJobBodySimulationCostsConversionStressFactorOneMin = 1;
+export const createResearchJobBodySimulationCostsConversionStressFactorOneMax = 2;
+
+export const createResearchJobBodySimulationCostsAssumptionLabelMin = 8;
+export const createResearchJobBodySimulationCostsAssumptionLabelMax = 240;
+
 
 
 export const CreateResearchJobBody = zod.object({
   "datasetHash": zod.string().regex(createResearchJobBodyDatasetHashRegExp),
   "strategyVersionId": zod.string().min(createResearchJobBodyStrategyVersionIdMin).max(createResearchJobBodyStrategyVersionIdMax),
   "riskPolicyVersionId": zod.string().min(createResearchJobBodyRiskPolicyVersionIdMin).max(createResearchJobBodyRiskPolicyVersionIdMax),
-  "costProfile": zod.enum(['standard', 'stress_1_5x', 'stress_2x'])
+  "startingBalance": zod.union([zod.number().gt(createResearchJobBodyStartingBalanceOneExclusiveMin),zod.string()]),
+  "gapStressPriceBuffer": zod.union([zod.number().gt(createResearchJobBodyGapStressPriceBufferOneExclusiveMin),zod.string()]),
+  "instrumentSpec": zod.object({
+  "name": zod.string().min(createResearchJobBodyInstrumentSpecNameMin),
+  "type": zod.string().min(createResearchJobBodyInstrumentSpecTypeMin),
+  "displayName": zod.string().min(createResearchJobBodyInstrumentSpecDisplayNameMin),
+  "pipLocation": zod.int().min(createResearchJobBodyInstrumentSpecPipLocationMin).max(createResearchJobBodyInstrumentSpecPipLocationMax),
+  "displayPrecision": zod.int().min(createResearchJobBodyInstrumentSpecDisplayPrecisionMin).max(createResearchJobBodyInstrumentSpecDisplayPrecisionMax),
+  "tradeUnitsPrecision": zod.int().min(createResearchJobBodyInstrumentSpecTradeUnitsPrecisionMin).max(createResearchJobBodyInstrumentSpecTradeUnitsPrecisionMax),
+  "minimumTradeSize": zod.union([zod.number().gt(createResearchJobBodyInstrumentSpecMinimumTradeSizeOneExclusiveMin),zod.string()]),
+  "marginRate": zod.union([zod.number().gt(createResearchJobBodyInstrumentSpecMarginRateOneExclusiveMin),zod.string()]),
+  "maximumOrderUnits": zod.union([zod.number().gt(createResearchJobBodyInstrumentSpecMaximumOrderUnitsOneExclusiveMin),zod.string(),zod.null()]).optional(),
+  "maximumPositionSize": zod.union([zod.number().gt(createResearchJobBodyInstrumentSpecMaximumPositionSizeOneExclusiveMin),zod.string(),zod.null()]).optional()
+}),
+  "simulationCosts": zod.object({
+  "account_currency": zod.string().min(createResearchJobBodySimulationCostsAccountCurrencyMin).max(createResearchJobBodySimulationCostsAccountCurrencyMax),
+  "quote_to_account_rate": zod.union([zod.number().gt(createResearchJobBodySimulationCostsQuoteToAccountRateOneExclusiveMin),zod.string(),zod.null()]).optional(),
+  "conversion_observations": zod.array(zod.object({
+  "effective_at": zod.coerce.date(),
+  "published_at": zod.coerce.date(),
+  "rate": zod.union([zod.number().gt(createResearchJobBodySimulationCostsConversionObservationsItemRateOneExclusiveMin),zod.string()]),
+  "source_id": zod.string().min(createResearchJobBodySimulationCostsConversionObservationsItemSourceIdMin).max(createResearchJobBodySimulationCostsConversionObservationsItemSourceIdMax)
+})).optional(),
+  "maximum_conversion_age_seconds": zod.int().min(createResearchJobBodySimulationCostsMaximumConversionAgeSecondsMin).max(createResearchJobBodySimulationCostsMaximumConversionAgeSecondsMax).default(createResearchJobBodySimulationCostsMaximumConversionAgeSecondsDefault),
+  "commission_per_unit": zod.union([zod.number().min(createResearchJobBodySimulationCostsCommissionPerUnitOneMin),zod.string()]),
+  "slippage_price": zod.union([zod.number().min(createResearchJobBodySimulationCostsSlippagePriceOneMin),zod.string()]),
+  "financing_per_unit_per_bar": zod.union([zod.number().min(createResearchJobBodySimulationCostsFinancingPerUnitPerBarOneMin),zod.string()]),
+  "financing_schedule": zod.array(zod.object({
+  "effective_at": zod.coerce.date(),
+  "published_at": zod.coerce.date(),
+  "long_cost_per_unit_quote": zod.union([zod.number(),zod.string()]),
+  "short_cost_per_unit_quote": zod.union([zod.number(),zod.string()]),
+  "multiplier": zod.union([zod.number().min(createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneMin).max(createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneMax).default(createResearchJobBodySimulationCostsFinancingScheduleItemMultiplierOneDefault),zod.string()]).optional(),
+  "source_id": zod.string().min(createResearchJobBodySimulationCostsFinancingScheduleItemSourceIdMin).max(createResearchJobBodySimulationCostsFinancingScheduleItemSourceIdMax)
+})).optional(),
+  "conversion_stress_factor": zod.union([zod.number().min(createResearchJobBodySimulationCostsConversionStressFactorOneMin).max(createResearchJobBodySimulationCostsConversionStressFactorOneMax).default(createResearchJobBodySimulationCostsConversionStressFactorOneDefault),zod.string()]).optional(),
+  "assumption_label": zod.string().min(createResearchJobBodySimulationCostsAssumptionLabelMin).max(createResearchJobBodySimulationCostsAssumptionLabelMax)
+})
 })
 
 export const createResearchJobResponseProgressMin = 0;
@@ -984,21 +1082,27 @@ export const FreezeResearchExperimentHeader = zod.object({
   "X-CSRF-Token": zod.string()
 })
 
-export const freezeResearchExperimentResponseProgressMin = 0;
-export const freezeResearchExperimentResponseProgressMax = 100;
+export const freezeResearchExperimentBodyExpectedVersionMin = 1;
+
+
+
+export const FreezeResearchExperimentBody = zod.object({
+  "expectedVersion": zod.int().min(freezeResearchExperimentBodyExpectedVersionMin)
+})
+
+export const freezeResearchExperimentResponseVersionMin = 1;
+
+export const freezeResearchExperimentResponseTrialCountMin = 0;
 
 
 
 export const FreezeResearchExperimentResponse = zod.object({
-  "jobId": zod.string(),
   "experimentId": zod.string(),
-  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
-  "progress": zod.int().min(freezeResearchExperimentResponseProgressMin).max(freezeResearchExperimentResponseProgressMax),
-  "stage": zod.string(),
-  "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date(),
-  "cancelRequested": zod.boolean(),
-  "errorCode": zod.string().nullable()
+  "state": zod.enum(['development', 'frozen', 'released', 'retired']),
+  "version": zod.int().min(freezeResearchExperimentResponseVersionMin),
+  "trialCount": zod.int().min(freezeResearchExperimentResponseTrialCountMin),
+  "frozenAt": zod.coerce.date().nullable(),
+  "holdoutReleasedAt": zod.coerce.date().nullable()
 })
 
 
@@ -1018,21 +1122,19 @@ export const ReleaseResearchExperimentHeader = zod.object({
   "X-CSRF-Token": zod.string()
 })
 
-export const releaseResearchExperimentResponseProgressMin = 0;
-export const releaseResearchExperimentResponseProgressMax = 100;
+export const releaseResearchExperimentResponseVersionMin = 1;
+
+export const releaseResearchExperimentResponseTrialCountMin = 0;
 
 
 
 export const ReleaseResearchExperimentResponse = zod.object({
-  "jobId": zod.string(),
   "experimentId": zod.string(),
-  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
-  "progress": zod.int().min(releaseResearchExperimentResponseProgressMin).max(releaseResearchExperimentResponseProgressMax),
-  "stage": zod.string(),
-  "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date(),
-  "cancelRequested": zod.boolean(),
-  "errorCode": zod.string().nullable()
+  "state": zod.enum(['development', 'frozen', 'released', 'retired']),
+  "version": zod.int().min(releaseResearchExperimentResponseVersionMin),
+  "trialCount": zod.int().min(releaseResearchExperimentResponseTrialCountMin),
+  "frozenAt": zod.coerce.date().nullable(),
+  "holdoutReleasedAt": zod.coerce.date().nullable()
 })
 
 
@@ -1055,15 +1157,22 @@ export const GetResearchReportResponse = zod.object({
   "artifactHash": zod.string(),
   "sealState": zod.enum(['sealed', 'released']),
   "visibleMetrics": zod.record(zod.string(), zod.string().nullable()),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "report": zod.record(zod.string(), zod.unknown())
 })
 
 
 /**
  * @summary Read a safe owner research export
  */
+export const getResearchExportPathReportIdMin = 1;
+export const getResearchExportPathReportIdMax = 80;
+
+
+
 export const GetResearchExportParams = zod.object({
-  "kind": zod.enum(['manifest', 'metrics', 'trades', 'equity', 'csv'])
+  "kind": zod.enum(['manifest', 'metrics', 'trades', 'equity', 'csv']),
+  "report_id": zod.coerce.string().min(getResearchExportPathReportIdMin).max(getResearchExportPathReportIdMax)
 })
 
 export const GetResearchExportResponse = zod.object({
@@ -1071,7 +1180,8 @@ export const GetResearchExportResponse = zod.object({
   "kind": zod.enum(['manifest', 'metrics', 'trades', 'equity', 'csv']),
   "contentType": zod.string(),
   "artifactHash": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "content": zod.string()
 })
 
 
@@ -1083,34 +1193,38 @@ export const CreatePaperPortfolioHeader = zod.object({
 })
 
 export const createPaperPortfolioBodyNameMin = 1;
-export const createPaperPortfolioBodyNameMax = 80;
+export const createPaperPortfolioBodyNameMax = 64;
 
-export const createPaperPortfolioBodyCurrencyRegExp = new RegExp('^[A-Z]{3}$');
-export const createPaperPortfolioBodyInitialBalanceOneExclusiveMin = 0;
+export const createPaperPortfolioBodyReportIdMin = 1;
+export const createPaperPortfolioBodyReportIdMax = 80;
 
-export const createPaperPortfolioBodyDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
-export const createPaperPortfolioBodyStrategyVersionIdMin = 1;
-export const createPaperPortfolioBodyStrategyVersionIdMax = 80;
+export const createPaperPortfolioBodyWindowNameMin = 1;
+export const createPaperPortfolioBodyWindowNameMax = 80;
 
-export const createPaperPortfolioBodyRiskPolicyVersionIdMin = 1;
-export const createPaperPortfolioBodyRiskPolicyVersionIdMax = 80;
+export const createPaperPortfolioBodyScenarioNameMin = 1;
+export const createPaperPortfolioBodyScenarioNameMax = 80;
 
 
 
 export const CreatePaperPortfolioBody = zod.object({
   "name": zod.string().min(createPaperPortfolioBodyNameMin).max(createPaperPortfolioBodyNameMax),
-  "currency": zod.string().regex(createPaperPortfolioBodyCurrencyRegExp),
-  "initialBalance": zod.union([zod.number().gt(createPaperPortfolioBodyInitialBalanceOneExclusiveMin),zod.string()]),
-  "datasetHash": zod.string().regex(createPaperPortfolioBodyDatasetHashRegExp),
-  "strategyVersionId": zod.string().min(createPaperPortfolioBodyStrategyVersionIdMin).max(createPaperPortfolioBodyStrategyVersionIdMax),
-  "riskPolicyVersionId": zod.string().min(createPaperPortfolioBodyRiskPolicyVersionIdMin).max(createPaperPortfolioBodyRiskPolicyVersionIdMax)
+  "reportId": zod.string().min(createPaperPortfolioBodyReportIdMin).max(createPaperPortfolioBodyReportIdMax),
+  "windowName": zod.string().min(createPaperPortfolioBodyWindowNameMin).max(createPaperPortfolioBodyWindowNameMax),
+  "scenarioName": zod.string().min(createPaperPortfolioBodyScenarioNameMin).max(createPaperPortfolioBodyScenarioNameMax)
 })
+
+export const createPaperPortfolioResponseLastEventSeqMin = 0;
+
+export const createPaperPortfolioResponseReplayEventCountMin = 0;
+
+
 
 export const CreatePaperPortfolioResponse = zod.object({
   "portfolioId": zod.string(),
   "name": zod.string(),
   "mode": zod.literal("simulation"),
   "source": zod.literal("local_paper"),
+  "liquidityObserved": zod.literal(false),
   "currency": zod.string(),
   "initialBalance": zod.string(),
   "state": zod.enum(['paused', 'running', 'fault']),
@@ -1118,6 +1232,14 @@ export const CreatePaperPortfolioResponse = zod.object({
   "datasetHash": zod.string(),
   "strategyVersionId": zod.string(),
   "riskPolicyVersionId": zod.string(),
+  "researchReportId": zod.string().nullable(),
+  "caseKey": zod.string(),
+  "lastEventSeq": zod.int().min(createPaperPortfolioResponseLastEventSeqMin),
+  "replayEventCount": zod.int().min(createPaperPortfolioResponseReplayEventCountMin),
+  "replayComplete": zod.boolean(),
+  "latestBalance": zod.string().nullable(),
+  "latestNav": zod.string().nullable(),
+  "lastMarkAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1139,6 +1261,10 @@ export const ListPaperPortfoliosQueryParams = zod.object({
   "cursor": zod.coerce.string().max(listPaperPortfoliosQueryCursorMax).optional()
 })
 
+export const listPaperPortfoliosResponseItemsItemLastEventSeqMin = 0;
+
+export const listPaperPortfoliosResponseItemsItemReplayEventCountMin = 0;
+
 export const listPaperPortfoliosResponseNextCursorMax = 2048;
 
 
@@ -1152,6 +1278,7 @@ export const ListPaperPortfoliosResponse = zod.object({
   "name": zod.string(),
   "mode": zod.literal("simulation"),
   "source": zod.literal("local_paper"),
+  "liquidityObserved": zod.literal(false),
   "currency": zod.string(),
   "initialBalance": zod.string(),
   "state": zod.enum(['paused', 'running', 'fault']),
@@ -1159,6 +1286,14 @@ export const ListPaperPortfoliosResponse = zod.object({
   "datasetHash": zod.string(),
   "strategyVersionId": zod.string(),
   "riskPolicyVersionId": zod.string(),
+  "researchReportId": zod.string().nullable(),
+  "caseKey": zod.string(),
+  "lastEventSeq": zod.int().min(listPaperPortfoliosResponseItemsItemLastEventSeqMin),
+  "replayEventCount": zod.int().min(listPaperPortfoliosResponseItemsItemReplayEventCountMin),
+  "replayComplete": zod.boolean(),
+  "latestBalance": zod.string().nullable(),
+  "latestNav": zod.string().nullable(),
+  "lastMarkAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })),
@@ -1178,11 +1313,18 @@ export const GetPaperPortfolioParams = zod.object({
   "portfolio_id": zod.coerce.string().min(getPaperPortfolioPathPortfolioIdMin).max(getPaperPortfolioPathPortfolioIdMax)
 })
 
+export const getPaperPortfolioResponseLastEventSeqMin = 0;
+
+export const getPaperPortfolioResponseReplayEventCountMin = 0;
+
+
+
 export const GetPaperPortfolioResponse = zod.object({
   "portfolioId": zod.string(),
   "name": zod.string(),
   "mode": zod.literal("simulation"),
   "source": zod.literal("local_paper"),
+  "liquidityObserved": zod.literal(false),
   "currency": zod.string(),
   "initialBalance": zod.string(),
   "state": zod.enum(['paused', 'running', 'fault']),
@@ -1190,6 +1332,14 @@ export const GetPaperPortfolioResponse = zod.object({
   "datasetHash": zod.string(),
   "strategyVersionId": zod.string(),
   "riskPolicyVersionId": zod.string(),
+  "researchReportId": zod.string().nullable(),
+  "caseKey": zod.string(),
+  "lastEventSeq": zod.int().min(getPaperPortfolioResponseLastEventSeqMin),
+  "replayEventCount": zod.int().min(getPaperPortfolioResponseReplayEventCountMin),
+  "replayComplete": zod.boolean(),
+  "latestBalance": zod.string().nullable(),
+  "latestNav": zod.string().nullable(),
+  "lastMarkAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1211,11 +1361,18 @@ export const StartPaperPortfolioHeader = zod.object({
   "X-CSRF-Token": zod.string()
 })
 
+export const startPaperPortfolioResponseLastEventSeqMin = 0;
+
+export const startPaperPortfolioResponseReplayEventCountMin = 0;
+
+
+
 export const StartPaperPortfolioResponse = zod.object({
   "portfolioId": zod.string(),
   "name": zod.string(),
   "mode": zod.literal("simulation"),
   "source": zod.literal("local_paper"),
+  "liquidityObserved": zod.literal(false),
   "currency": zod.string(),
   "initialBalance": zod.string(),
   "state": zod.enum(['paused', 'running', 'fault']),
@@ -1223,6 +1380,14 @@ export const StartPaperPortfolioResponse = zod.object({
   "datasetHash": zod.string(),
   "strategyVersionId": zod.string(),
   "riskPolicyVersionId": zod.string(),
+  "researchReportId": zod.string().nullable(),
+  "caseKey": zod.string(),
+  "lastEventSeq": zod.int().min(startPaperPortfolioResponseLastEventSeqMin),
+  "replayEventCount": zod.int().min(startPaperPortfolioResponseReplayEventCountMin),
+  "replayComplete": zod.boolean(),
+  "latestBalance": zod.string().nullable(),
+  "latestNav": zod.string().nullable(),
+  "lastMarkAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1244,11 +1409,18 @@ export const PausePaperPortfolioHeader = zod.object({
   "X-CSRF-Token": zod.string()
 })
 
+export const pausePaperPortfolioResponseLastEventSeqMin = 0;
+
+export const pausePaperPortfolioResponseReplayEventCountMin = 0;
+
+
+
 export const PausePaperPortfolioResponse = zod.object({
   "portfolioId": zod.string(),
   "name": zod.string(),
   "mode": zod.literal("simulation"),
   "source": zod.literal("local_paper"),
+  "liquidityObserved": zod.literal(false),
   "currency": zod.string(),
   "initialBalance": zod.string(),
   "state": zod.enum(['paused', 'running', 'fault']),
@@ -1256,6 +1428,121 @@ export const PausePaperPortfolioResponse = zod.object({
   "datasetHash": zod.string(),
   "strategyVersionId": zod.string(),
   "riskPolicyVersionId": zod.string(),
+  "researchReportId": zod.string().nullable(),
+  "caseKey": zod.string(),
+  "lastEventSeq": zod.int().min(pausePaperPortfolioResponseLastEventSeqMin),
+  "replayEventCount": zod.int().min(pausePaperPortfolioResponseReplayEventCountMin),
+  "replayComplete": zod.boolean(),
+  "latestBalance": zod.string().nullable(),
+  "latestNav": zod.string().nullable(),
+  "lastMarkAt": zod.coerce.date().nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Read immutable local-paper replay events
+ */
+export const getPaperPortfolioEventsPathPortfolioIdMin = 1;
+export const getPaperPortfolioEventsPathPortfolioIdMax = 80;
+
+
+
+export const GetPaperPortfolioEventsParams = zod.object({
+  "portfolio_id": zod.coerce.string().min(getPaperPortfolioEventsPathPortfolioIdMin).max(getPaperPortfolioEventsPathPortfolioIdMax)
+})
+
+export const getPaperPortfolioEventsQueryLimitDefault = 50;
+export const getPaperPortfolioEventsQueryLimitMin = 1;
+export const getPaperPortfolioEventsQueryLimitMax = 100;
+
+export const getPaperPortfolioEventsQueryBeforeSequenceMin = 1;
+
+
+
+export const GetPaperPortfolioEventsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(getPaperPortfolioEventsQueryLimitMin).max(getPaperPortfolioEventsQueryLimitMax).default(getPaperPortfolioEventsQueryLimitDefault),
+  "beforeSequence": zod.coerce.number().int().min(getPaperPortfolioEventsQueryBeforeSequenceMin).optional()
+})
+
+export const getPaperPortfolioEventsResponseItemsItemSequenceMin = 1;
+
+export const getPaperPortfolioEventsResponseItemsItemPayloadHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const getPaperPortfolioEventsResponseNextBeforeSequenceMin = 1;
+
+
+
+export const GetPaperPortfolioEventsResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "portfolioId": zod.string(),
+  "items": zod.array(zod.object({
+  "eventId": zod.string(),
+  "sequence": zod.int().min(getPaperPortfolioEventsResponseItemsItemSequenceMin),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("backtest_report_replay"),
+  "liquidityObserved": zod.literal(false),
+  "eventType": zod.enum(['intent', 'fill', 'fee', 'financing', 'external_flow', 'mark', 'risk_breach']),
+  "decisionId": zod.string().nullable(),
+  "riskDecision": zod.union([zod.literal('approved'),zod.literal('rejected'),zod.literal('risk_reducing'),zod.literal(null)]).nullable(),
+  "riskReasonCodes": zod.array(zod.string()),
+  "instrument": zod.string().nullable(),
+  "signedUnits": zod.string().nullable(),
+  "price": zod.string().nullable(),
+  "fee": zod.string().nullable(),
+  "financing": zod.string().nullable(),
+  "currency": zod.string(),
+  "observedAt": zod.coerce.date(),
+  "payloadHash": zod.string().regex(getPaperPortfolioEventsResponseItemsItemPayloadHashRegExp)
+})),
+  "nextBeforeSequence": zod.int().min(getPaperPortfolioEventsResponseNextBeforeSequenceMin).nullable()
+})
+
+
+/**
+ * @summary Read local-paper lifecycle audit events
+ */
+export const getPaperPortfolioAuditPathPortfolioIdMin = 1;
+export const getPaperPortfolioAuditPathPortfolioIdMax = 80;
+
+
+
+export const GetPaperPortfolioAuditParams = zod.object({
+  "portfolio_id": zod.coerce.string().min(getPaperPortfolioAuditPathPortfolioIdMin).max(getPaperPortfolioAuditPathPortfolioIdMax)
+})
+
+export const getPaperPortfolioAuditQueryLimitDefault = 50;
+export const getPaperPortfolioAuditQueryLimitMin = 1;
+export const getPaperPortfolioAuditQueryLimitMax = 100;
+
+export const getPaperPortfolioAuditQueryCursorMax = 2048;
+
+
+
+export const GetPaperPortfolioAuditQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(getPaperPortfolioAuditQueryLimitMin).max(getPaperPortfolioAuditQueryLimitMax).default(getPaperPortfolioAuditQueryLimitDefault),
+  "cursor": zod.coerce.string().max(getPaperPortfolioAuditQueryCursorMax).optional()
+})
+
+export const getPaperPortfolioAuditResponseItemsItemGenerationMin = 0;
+
+export const getPaperPortfolioAuditResponseNextCursorMax = 2048;
+
+
+
+export const GetPaperPortfolioAuditResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "portfolioId": zod.string(),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "auditId": zod.string(),
+  "source": zod.literal("local_paper"),
+  "generation": zod.int().min(getPaperPortfolioAuditResponseItemsItemGenerationMin),
+  "eventType": zod.enum(['created', 'started', 'paused', 'replay_completed', 'replay_fault']),
+  "requestId": zod.uuid(),
+  "createdAt": zod.coerce.date()
+})),
+  "nextCursor": zod.string().max(getPaperPortfolioAuditResponseNextCursorMax).nullable()
 })

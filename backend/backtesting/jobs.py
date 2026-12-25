@@ -38,6 +38,10 @@ class JobTimedOut(Exception):
     """A bounded job exceeded its execution deadline."""
 
 
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 def existing_for_key(
     db: Session, *, owner: str, key: str, request_hash: str
 ) -> ResearchJobRecord | None:
@@ -52,6 +56,22 @@ def existing_for_key(
     if existing is not None and existing.request_hash != request_hash:
         raise JobConflict("Idempotency key already bound to another request")
     return existing
+
+
+def ensure_owner_capacity(db: Session, *, owner: str) -> None:
+    """Reject known-active work before creating a new immutable experiment."""
+    if db.get_bind().dialect.name == "postgresql":
+        advisory_key = int.from_bytes(sha256(owner.encode()).digest()[:8], "big", signed=True)
+        db.execute(select(func.pg_advisory_xact_lock(advisory_key)))
+    active_count = db.scalar(
+        select(func.count(ResearchJobRecord.id)).where(
+            ResearchJobRecord.owner_key == owner,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.state.in_(["queued", "running", "cancel_requested"]),
+        )
+    )
+    if (active_count or 0) >= 1:
+        raise JobLimit("Owner research job limit reached")
 
 
 def enqueue(
@@ -72,15 +92,7 @@ def enqueue(
         existing = existing_for_key(db, owner=owner, key=key, request_hash=request_hash)
         if existing is not None:
             return existing
-    active_count = db.scalar(
-        select(func.count(ResearchJobRecord.id)).where(
-            ResearchJobRecord.owner_key == owner,
-            ResearchJobRecord.execution_mode == "simulation",
-            ResearchJobRecord.state.in_(["queued", "running", "cancel_requested"]),
-        )
-    )
-    if (active_count or 0) >= 1:
-        raise JobLimit("Owner research job limit reached")
+    ensure_owner_capacity(db, owner=owner)
     if existing is None:
         experiment = db.scalar(
             select(ResearchExperimentRecord).where(
@@ -218,7 +230,13 @@ def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
 
 
 def heartbeat(
-    db: Session, *, job_id: str, worker: str, epoch: int, progress: int | None = None
+    db: Session,
+    *,
+    job_id: str,
+    worker: str,
+    epoch: int,
+    progress: int | None = None,
+    stage: str | None = None,
 ) -> bool:
     now = datetime.now(UTC)
     row = db.scalar(
@@ -235,7 +253,7 @@ def heartbeat(
         .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
-    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
+    if row is None or row.lease_expires_at is None or _as_utc(row.lease_expires_at) <= now:
         db.rollback()
         return False
     if row.cancel_requested_at is not None or row.state == "cancel_requested":
@@ -250,8 +268,17 @@ def heartbeat(
     if progress is not None and not row.progress <= progress <= 99:
         db.rollback()
         raise JobConflict("Invalid job progress")
+    if stage is not None and stage not in {
+        "loading_inputs",
+        "backtesting",
+        "validating_report",
+    }:
+        db.rollback()
+        raise JobConflict("Invalid job stage")
     if progress is not None:
         row.progress = progress
+    if stage is not None:
+        row.stage = stage
     row.heartbeat_at = now
     row.updated_at = now
     row.lease_expires_at = now + timedelta(seconds=60)
@@ -259,9 +286,7 @@ def heartbeat(
     return True
 
 
-def requeue(
-    db: Session, *, job_id: str, worker: str, epoch: int
-) -> bool:
+def requeue(db: Session, *, job_id: str, worker: str, epoch: int) -> bool:
     """Release a still-owned job after graceful worker interruption."""
     now = datetime.now(UTC)
     row = db.scalar(
@@ -320,7 +345,7 @@ def publish_report(
         .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
-    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
+    if row is None or row.lease_expires_at is None or _as_utc(row.lease_expires_at) <= now:
         db.rollback()
         return False
     if any(
@@ -384,7 +409,7 @@ def fail_job(
         .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
-    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
+    if row is None or row.lease_expires_at is None or _as_utc(row.lease_expires_at) <= now:
         db.rollback()
         return False
     cancelled = row.cancel_requested_at is not None

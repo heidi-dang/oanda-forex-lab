@@ -13,4 +13,5 @@ export interface ResearchExport {
   contentType: string;
   artifactHash: string;
   createdAt: Date;
+  content: string;
 }

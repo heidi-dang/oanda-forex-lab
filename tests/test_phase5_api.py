@@ -349,7 +349,7 @@ def test_practice_history_is_account_scoped_bounded_and_sanitized(tmp_path: Any)
         engine.dispose()
 
 
-def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_path: Any) -> None:
+def test_research_and_paper_routes_require_valid_owner_scoped_sources(tmp_path: Any) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'worker-contracts.db'}")
     Base.metadata.create_all(engine)
     settings = _settings()
@@ -371,7 +371,26 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
                     "datasetHash": "a" * 64,
                     "strategyVersionId": "strategy-v1",
                     "riskPolicyVersionId": "policy-v1",
-                    "costProfile": "standard",
+                    "startingBalance": "10000",
+                    "gapStressPriceBuffer": "0.0005",
+                    "instrumentSpec": {
+                        "name": "EUR_USD",
+                        "type": "CURRENCY",
+                        "displayName": "EUR/USD",
+                        "pipLocation": -4,
+                        "displayPrecision": 5,
+                        "tradeUnitsPrecision": 0,
+                        "minimumTradeSize": "1",
+                        "marginRate": "0.05",
+                    },
+                    "simulationCosts": {
+                        "account_currency": "USD",
+                        "quote_to_account_rate": "1",
+                        "commission_per_unit": "0.00005",
+                        "slippage_price": "0.00001",
+                        "financing_per_unit_per_bar": "0.0000001",
+                        "assumption_label": "Synthetic test-only assumptions.",
+                    },
                 },
             )
             unavailable_job_create = client.post(
@@ -385,7 +404,26 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
                     "datasetHash": "a" * 64,
                     "strategyVersionId": "strategy-v1",
                     "riskPolicyVersionId": "policy-v1",
-                    "costProfile": "standard",
+                    "startingBalance": "10000",
+                    "gapStressPriceBuffer": "0.0005",
+                    "instrumentSpec": {
+                        "name": "EUR_USD",
+                        "type": "CURRENCY",
+                        "displayName": "EUR/USD",
+                        "pipLocation": -4,
+                        "displayPrecision": 5,
+                        "tradeUnitsPrecision": 0,
+                        "minimumTradeSize": "1",
+                        "marginRate": "0.05",
+                    },
+                    "simulationCosts": {
+                        "account_currency": "USD",
+                        "quote_to_account_rate": "1",
+                        "commission_per_unit": "0.00005",
+                        "slippage_price": "0.00001",
+                        "financing_per_unit_per_bar": "0.0000001",
+                        "assumption_label": "Synthetic test-only assumptions.",
+                    },
                 },
             )
             unavailable_report = client.get("/api/v1/research/reports/not-ready")
@@ -394,11 +432,9 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
                 headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf},
                 json={
                     "name": "Synthetic paper",
-                    "currency": "AUD",
-                    "initialBalance": "10000.00",
-                    "datasetHash": "a" * 64,
-                    "strategyVersionId": "strategy-v1",
-                    "riskPolicyVersionId": "policy-v1",
+                    "reportId": "not-ready",
+                    "windowName": "validation",
+                    "scenarioName": "base",
                 },
             )
 
@@ -408,10 +444,9 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
         assert unavailable_jobs.json()["items"] == []
         assert unavailable_jobs.json()["nextCursor"] is None
         assert invalid_mutation.status_code == 403
-        assert unavailable_job_create.status_code == 503
-        assert unavailable_report.status_code == 503
-        assert unavailable_paper_create.status_code == 503
-        assert "worker" not in unavailable_job_create.text.lower()
+        assert unavailable_job_create.status_code == 404
+        assert unavailable_report.status_code == 404
+        assert unavailable_paper_create.status_code == 404
         assert "synthetic-job" not in unavailable_job_create.text
     finally:
         engine.dispose()
