@@ -37,9 +37,7 @@ class ResearchInputs:
     request: BacktestRequest
 
 
-def load_registered_inputs(
-    db: Session, *, owner_key: str, experiment_id: str
-) -> ResearchInputs:
+def load_registered_inputs(db: Session, *, owner_key: str, experiment_id: str) -> ResearchInputs:
     experiment = get_experiment(db, experiment_id=experiment_id, owner_key=owner_key)
     record = db.scalars(
         select(StrategyVersionRecord).where(
