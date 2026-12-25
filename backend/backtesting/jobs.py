@@ -146,7 +146,9 @@ def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
     return row
 
 
-def heartbeat(db: Session, *, job_id: str, worker: str, epoch: int, progress: int) -> bool:
+def heartbeat(
+    db: Session, *, job_id: str, worker: str, epoch: int, progress: int | None = None
+) -> bool:
     now = datetime.now(UTC)
     row = db.scalar(
         select(ResearchJobRecord)
@@ -174,10 +176,11 @@ def heartbeat(db: Session, *, job_id: str, worker: str, epoch: int, progress: in
         row.lease_expires_at = None
         db.commit()
         return False
-    if not row.progress <= progress <= 99:
+    if progress is not None and not row.progress <= progress <= 99:
         db.rollback()
         raise JobConflict("Invalid job progress")
-    row.progress = progress
+    if progress is not None:
+        row.progress = progress
     row.heartbeat_at = now
     row.updated_at = now
     row.lease_expires_at = now + timedelta(seconds=60)
