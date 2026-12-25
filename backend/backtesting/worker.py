@@ -8,7 +8,7 @@ from hashlib import sha256
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.backtesting.inputs import load_registered_inputs
-from backend.backtesting.jobs import claim, heartbeat, publish_report
+from backend.backtesting.jobs import claim, fail_job, heartbeat, publish_report
 from backend.backtesting.service import run_registered_backtest
 
 
@@ -20,6 +20,30 @@ def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
             return False
         job_id, epoch = job.id, job.lease_epoch
         owner, experiment_id = job.owner_key, job.experiment_id
+    try:
+        return _execute_job(
+            sessions,
+            worker=worker,
+            job_id=job_id,
+            epoch=epoch,
+            owner=owner,
+            experiment_id=experiment_id,
+        )
+    except Exception:
+        with sessions() as db:
+            fail_job(db, job_id=job_id, worker=worker, epoch=epoch)
+        return False
+
+
+def _execute_job(
+    sessions: sessionmaker[Session],
+    *,
+    worker: str,
+    job_id: str,
+    epoch: int,
+    owner: str,
+    experiment_id: str,
+) -> bool:
     with sessions() as db:
         inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
     with sessions() as db:
