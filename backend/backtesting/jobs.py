@@ -1,5 +1,6 @@
 """Simulation-only durable job queue. Each operation owns its transaction."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
@@ -197,6 +198,7 @@ def publish_report(
     manifest_hash: str,
     artifact_hash: str,
     metrics_json: str,
+    finalize_trial: Callable[[], None] | None = None,
 ) -> bool:
     """Atomically publish a sealed report and complete its currently leased job."""
     if db.get_bind().dialect.name != "postgresql":
@@ -248,6 +250,8 @@ def publish_report(
     row.lease_owner = None
     row.lease_expires_at = None
     try:
+        if finalize_trial is not None:
+            finalize_trial()
         db.commit()
     except Exception:
         db.rollback()
