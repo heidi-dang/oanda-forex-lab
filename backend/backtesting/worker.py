@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from hashlib import sha256
+from threading import Event, Thread
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -20,6 +21,22 @@ def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
             return False
         job_id, epoch = job.id, job.lease_epoch
         owner, experiment_id = job.owner_key, job.experiment_id
+    stop = Event()
+    lost = Event()
+
+    def renew() -> None:
+        while not stop.wait(15):
+            try:
+                with sessions() as db:
+                    if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch):
+                        lost.set()
+                        return
+            except Exception:
+                lost.set()
+                return
+
+    renewal = Thread(target=renew, daemon=True)
+    renewal.start()
     try:
         return _execute_job(
             sessions,
@@ -28,11 +45,15 @@ def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
             epoch=epoch,
             owner=owner,
             experiment_id=experiment_id,
+            lost=lost,
         )
     except Exception:
         with sessions() as db:
             fail_job(db, job_id=job_id, worker=worker, epoch=epoch)
         return False
+    finally:
+        stop.set()
+        renewal.join()
 
 
 def _execute_job(
@@ -43,6 +64,7 @@ def _execute_job(
     epoch: int,
     owner: str,
     experiment_id: str,
+    lost: Event,
 ) -> bool:
     with sessions() as db:
         inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
@@ -60,6 +82,8 @@ def _execute_job(
             costs=inputs.costs,
             request=inputs.request,
         )
+    if lost.is_set():
+        return False
     with sessions() as db:
         if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=90):
             return False
