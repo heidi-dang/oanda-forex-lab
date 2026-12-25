@@ -16,6 +16,20 @@ No Practice credentials are required for development or offline tests.
 | 6 | Integration, hardening, operations, deployment | Full release checklist | Not started |
 | 7 | Independent forward validation | Evidence review; no live unlock | Not started |
 
+## Final remediation stages
+
+| Stage | Scope | Gate status |
+|---|---|---|
+| S0 | Reproducible verification | PASS |
+| S1 | Immutable research provenance | PASS |
+| S2 | Independent simulation ledger | PASS |
+| S3 | Authoritative risk snapshots | PASS |
+| S4 | Fenced mock execution and reconciliation | PASS |
+| S5 | Secure APIs and scoped persistence | PASS — implementation commit `9f963d0`; exact-head Actions passed |
+| S6 | Durable local research jobs and paper replay | Not started — S5 passed |
+| S7 | Responsive research dashboard | Not started — depends on S6 |
+| S8 | Operations, evidence, and final audit | Not started — depends on S7 |
+
 ## Phase 0 evidence
 
 - Scope: application scaffold, owner-authentication foundation, safe mode and
@@ -439,7 +453,7 @@ still has no connected authoritative production risk snapshot producer; broker
 submission and live trading remain unavailable. See
 [`docs/evidence/S4.md`](docs/evidence/S4.md).
 
-### S5 evidence (in progress)
+### S5 evidence (passed)
 
 - Scope: authentication and request-boundary hardening; typed API surface;
   owner/account-scoped persistence reads; local-only research and paper
@@ -471,19 +485,24 @@ submission and live trading remain unavailable. See
   `uv run --locked python -m scripts.check_openapi_contract`: PASS — 42
   operations and query/path constraints match.
 - The API workflow restarted successfully and `/api/healthz` returned HTTP 200.
-- GitHub Actions run [51707187170](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51707187170)
-  passed on commit `4efbc391c3e19d1626fc3a2d9dff4c082d9954df`; it predates the
-  current research/paper routes and cursor changes. Exact-head CI for current
-  changes remains pending. The earlier `761a5bc` run failed only because the
-  PostgreSQL restore client was newer than the CI server; matched PostgreSQL
-  16 tools fixed that.
+- Implementation commit `9f963d0e8e37490e3ed9d6f1877331701552b271` is pushed to
+  `audit-remediation-2026-12-25`. GitHub Actions run
+  [51711147217](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51711147217)
+  passed on that exact SHA. CI passed offline/PostgreSQL tests, empty and
+  prior-revision migration drills, PostgreSQL backup/restore, Ruff, mypy,
+  FastAPI/OpenAPI contract validation, frontend typechecks/build, and public
+  safety browser smoke.
+- S5 audit scope: A01–A03, F05, F06, and F08. The persistence head is migration
+  `0010_research_paper_persistence`.
 - Research and local-paper workflows remain unavailable by design until S6;
   the typed routes currently return explicit 503 responses. S6 must replace
-  those states with persisted worker behavior after S5 passes.
+  those states with persisted worker behavior. The signed-in Activity page was
+  not visually verified because the preview browser has no owner session.
 - No broker credentials or requests were used. The API still defaults to
   simulation, Practice submission remains disabled, and no broker orders,
   deployment, or main merge occurred.
 
-**S5 acceptance gate: NOT PASSED.** Remaining work and current evidence are
-tracked in [`docs/evidence/S5.md`](docs/evidence/S5.md); S6 remains blocked.
+**S5 acceptance gate: PASS.** Stage evidence is tracked in
+[`docs/evidence/S5.md`](docs/evidence/S5.md). S6 may begin; S7 and S8 remain
+blocked by their dependencies.
 
