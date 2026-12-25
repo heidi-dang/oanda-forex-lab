@@ -216,7 +216,12 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S0 | Reproducible installs, verification, PostgreSQL CI service, browser harness | PASS — local checks and all Actions steps passed at `201e507192348ec7d0a537fe4bf05bb9cf82f482` |
 | S1 | Immutable provenance, sealed holdout, bounded history, market calendar | PASS — `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1`; Actions run 51615988701 passed |
 | S2 | Independent simulation accounting, dated costs, stress, uncertainty | PASS — `4c89506af380fbf59029e3e6cdd2940f27720081`; Actions run 51623028144 passed |
-| S3–S8 | Risk, execution, API, durable jobs, UI, operations | Not started — S3 is now eligible |
+| S3 | Authoritative risk and bounded read adapter | PASS — `ef7c1f56feb48bae475ef72f791baf88f80db753`; Actions run 51631012351 passed |
+| S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
+| S5 | Authentication, API, and persistence remediation | Not started — S4 passed; S5 is eligible |
+| S6 | Local paper and durable research jobs | Blocked — S5 gate must pass first |
+| S7 | Mobile dashboard and authenticated workflows | Blocked — S6 gate must pass first |
+| S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
 
 ### S0 evidence
 
@@ -378,4 +383,59 @@ preceding stage gates pass. See [`docs/evidence/S2.md`](docs/evidence/S2.md).
 **S3 acceptance gate: PASS for the mock-only scope.** S4 may begin. The
 unconnected production snapshot producer remains a hard restriction on any
 Practice submission. See [`docs/evidence/S3.md`](docs/evidence/S3.md).
+
+### S4 evidence
+
+- Scope: WP4 execution interlock and reconciliation — E01–E06; E07's bounded
+  read-only behavior remains covered by the passing S3 tests.
+- S3 passed before S4 began. All work remains on
+  `audit-remediation-2026-12-25`; no merge or deployment occurred.
+- Exact accepted head: `c43e2bd1e68d194658417973fe19544c4bd97ba9`
+  (`fix(execution): enforce mode and account scoping on reads`). The S4 package
+  includes `15920913ab4a92c1e0c99febeff61357664bac80`,
+  `02044136381a166a5121097b0ac29488181f515e`, and
+  `bc424a6b92f517d6c1c013abd34657b32eb86750`.
+- `bash scripts/verify.sh`: PASS — 244 tests passed, 3 PostgreSQL-only tests
+  skipped locally because `TEST_POSTGRES_URL` is configured in CI, 84.15%
+  combined statement/branch coverage, Ruff lint/format, mypy, Python dependency
+  audit, SQLite fresh/prior-revision migration drills through `0009`, workspace
+  and frontend typechecks, and frontend production build. One existing
+  Starlette/httpx TestClient deprecation warning remains.
+- `pnpm --filter @workspace/api-spec run codegen`: PASS after the risk-reduction
+  endpoints and schemas were added to the OpenAPI source.
+- Local `gitleaks git --redact --no-banner --exit-code 2`: PASS — 71 commits
+  scanned with no leaks. The exact-head Actions secret scan also passed.
+- GitHub Actions
+  [51701146183](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51701146183):
+  PASS at the exact accepted head. All 31 recorded steps succeeded, including
+  PostgreSQL process tests, PostgreSQL empty/prior-revision migration drills,
+  Chromium safety smoke test, dependency audits, and secret scan; none were
+  skipped.
+- E01/E02 tests cover process-level PostgreSQL admission fencing, durable
+  generation/latch behavior, startup recovery without replay, lock loss, and
+  fault persistence. E04/E05 tests cover correlated acknowledgements,
+  transaction attribution, cursor/checkpoint atomicity, account financial
+  reconciliation, protection-stop linkage, and fail-closed discrepancies.
+- E06 uses a stable account HMAC key independent of session signing, preserves
+  and pauses the ambiguous legacy control cursor, scopes reads and recovery by
+  Practice mode and account, and pauses older scopes on an account switch.
+  Foreign-account activity/audit rows are not returned to the active scope;
+  execution queries use explicit Practice-mode/account predicates.
+- E03 provides a scoped, expiring and idempotent preview/confirmation protocol.
+  Confirm requires recent authentication and an injected test-only transport;
+  the production app has no such transport configured. Partial/unknown results
+  fault the engine and are not retried.
+- No broker credentials were read or used, no OANDA requests or orders were
+  made, and order submission remains disabled. Tests use synthetic account
+  identifiers and injected fake transports only.
+- Intermediate GitHub Actions run
+  [51699493210](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51699493210)
+  failed at its secret-scan step; subsequent exact-head runs 51699698654,
+  51700573827, and 51701146183 passed, with the final run verifying the current
+  head and reporting no skipped steps.
+
+**S4 acceptance gate: PASS for the mock-only scope.** S5 may begin. The app
+still has no connected authoritative production risk snapshot producer; broker
+submission and live trading remain unavailable. See
+[`docs/evidence/S4.md`](docs/evidence/S4.md).
 
