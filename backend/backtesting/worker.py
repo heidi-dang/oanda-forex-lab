@@ -1,0 +1,67 @@
+"""Single-job offline research worker; no broker transport dependencies."""
+
+from __future__ import annotations
+
+import json
+from hashlib import sha256
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from backend.backtesting.inputs import load_registered_inputs
+from backend.backtesting.jobs import claim, heartbeat, publish_report
+from backend.backtesting.service import run_registered_backtest
+
+
+def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
+    """Process one leased job; expired or cancelled leases cannot publish."""
+    with sessions() as db:
+        job = claim(db, worker=worker)
+        if job is None:
+            return False
+        job_id, epoch = job.id, job.lease_epoch
+        owner, experiment_id = job.owner_key, job.experiment_id
+    with sessions() as db:
+        inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
+    with sessions() as db:
+        if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=10):
+            return False
+    with sessions() as db:
+        report = run_registered_backtest(
+            db,
+            experiment_id=experiment_id,
+            owner_key=owner,
+            batch=inputs.batch,
+            strategy=inputs.strategy,
+            instrument_spec=inputs.instrument,
+            costs=inputs.costs,
+            request=inputs.request,
+        )
+    with sessions() as db:
+        if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=90):
+            return False
+        if report.holdout_disclosure != "sealed" or report.manifest.holdout_inspected:
+            raise ValueError("Unsealed research report")
+        for split in report.split_reports:
+            if not split.visible and split.cases:
+                raise ValueError("Hidden split contains results")
+            for case in split.cases:
+                if not case.strategy_accounting.passed or not case.no_trade_accounting.passed:
+                    raise ValueError("Research accounting verification failed")
+        artifact = json.dumps(
+            report.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        manifest = json.dumps(
+            report.manifest.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return publish_report(
+            db,
+            job_id=job_id,
+            worker=worker,
+            epoch=epoch,
+            manifest_hash=sha256(manifest.encode()).hexdigest(),
+            artifact_hash=sha256(artifact.encode()).hexdigest(),
+            metrics_json=artifact,
+        )
