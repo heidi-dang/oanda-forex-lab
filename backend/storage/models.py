@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -128,6 +129,7 @@ class ResearchExperimentRecord(Base):
             "state IN ('development', 'frozen', 'released', 'retired')",
             name="ck_research_experiment_state",
         ),
+        UniqueConstraint("id", "owner_key", name="uq_research_experiment_id_owner"),
         Index("ix_research_experiments_owner_state", "owner_key", "state", "created_at"),
     )
 
@@ -468,3 +470,366 @@ class AuditEvent(Base):
     context_json: Mapped[str] = mapped_column(Text, nullable=False)
     account_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class StrategyVersionRecord(Base):
+    """Immutable, content-addressed strategy definition owned by one workspace."""
+
+    __tablename__ = "strategy_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_key", "strategy_id", "semantic_version", name="uq_strategy_owner_version"
+        ),
+        UniqueConstraint("id", "owner_key", name="uq_strategy_id_owner"),
+        CheckConstraint("length(content_hash) = 64", name="ck_strategy_content_hash"),
+        Index("ix_strategy_versions_owner_created", "owner_key", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    semantic_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameters_json: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RiskPolicyVersionRecord(Base):
+    """Immutable, content-addressed hard-cap policy definition."""
+
+    __tablename__ = "risk_policy_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_key", "policy_id", "semantic_version", name="uq_risk_policy_owner_version"
+        ),
+        UniqueConstraint("id", "owner_key", name="uq_risk_policy_id_owner"),
+        CheckConstraint("length(content_hash) = 64", name="ck_risk_policy_content_hash"),
+        Index("ix_risk_policy_versions_owner_created", "owner_key", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    policy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    semantic_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    policy_json: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ResearchJobRecord(Base):
+    """Durable, simulation-only job with an expiring worker lease."""
+
+    __tablename__ = "research_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["experiment_id", "owner_key"],
+            ["research_experiments.id", "research_experiments.owner_key"],
+            ondelete="RESTRICT",
+            name="fk_research_job_experiment_owner",
+        ),
+        UniqueConstraint(
+            "owner_key",
+            "execution_mode",
+            "idempotency_key_hash",
+            name="uq_research_job_owner_mode_idempotency",
+        ),
+        UniqueConstraint("id", "owner_key", "execution_mode", name="uq_research_job_scope"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_research_job_mode"),
+        CheckConstraint("account_hash IS NULL", name="ck_research_job_no_broker_account"),
+        CheckConstraint(
+            "state IN ('queued', 'running', 'cancel_requested', "
+            "'succeeded', 'failed', 'cancelled')",
+            name="ck_research_job_state",
+        ),
+        CheckConstraint("progress >= 0 AND progress <= 100", name="ck_research_job_progress"),
+        CheckConstraint("attempt >= 0 AND lease_epoch >= 0", name="ck_research_job_lease"),
+        Index(
+            "ix_research_jobs_owner_mode_state_created",
+            "owner_key",
+            "execution_mode",
+            "state",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    account_hash: Mapped[str | None] = mapped_column(String(64))
+    experiment_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    idempotency_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    stage: Mapped[str] = mapped_column(String(48), nullable=False, default="queued")
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    lease_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchReportRecord(Base):
+    """Immutable report manifest published only by a successful job."""
+
+    __tablename__ = "research_reports"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["job_id", "owner_key", "execution_mode"],
+            ["research_jobs.id", "research_jobs.owner_key", "research_jobs.execution_mode"],
+            ondelete="RESTRICT",
+            name="fk_research_report_job_scope",
+        ),
+        UniqueConstraint("job_id", name="uq_research_report_job"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_research_report_mode"),
+        CheckConstraint(
+            "holdout_state IN ('sealed', 'released', 'not_applicable')",
+            name="ck_research_report_holdout_state",
+        ),
+        Index("ix_research_reports_owner_created", "owner_key", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    job_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    manifest_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    artifact_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    metrics_json: Mapped[str] = mapped_column(Text, nullable=False)
+    holdout_state: Mapped[str] = mapped_column(String(24), nullable=False, default="sealed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaperPortfolioRecord(Base):
+    """Owner-scoped local paper portfolio, separate from Practice broker state."""
+
+    __tablename__ = "paper_portfolios"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["strategy_version_id", "owner_key"],
+            ["strategy_versions.id", "strategy_versions.owner_key"],
+            ondelete="RESTRICT",
+            name="fk_paper_portfolio_strategy_owner",
+        ),
+        ForeignKeyConstraint(
+            ["risk_policy_version_id", "owner_key"],
+            ["risk_policy_versions.id", "risk_policy_versions.owner_key"],
+            ondelete="RESTRICT",
+            name="fk_paper_portfolio_policy_owner",
+        ),
+        UniqueConstraint(
+            "owner_key", "execution_mode", "portfolio_key", name="uq_paper_portfolio_scope_key"
+        ),
+        UniqueConstraint("id", "owner_key", "execution_mode", name="uq_paper_portfolio_scope"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_portfolio_mode"),
+        CheckConstraint("account_hash IS NULL", name="ck_paper_portfolio_no_broker_account"),
+        CheckConstraint("state IN ('paused', 'running', 'fault')", name="ck_paper_portfolio_state"),
+        CheckConstraint("initial_balance > 0", name="ck_paper_portfolio_balance"),
+        CheckConstraint(
+            "generation >= 0 AND last_event_seq >= 0",
+            name="ck_paper_portfolio_cursor",
+        ),
+        Index(
+            "ix_paper_portfolios_owner_mode_state_updated",
+            "owner_key",
+            "execution_mode",
+            "state",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    account_hash: Mapped[str | None] = mapped_column(String(64))
+    portfolio_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    initial_balance: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="paused")
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    dataset_hash: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("dataset_manifests.dataset_hash", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    strategy_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    risk_policy_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    last_event_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaperLedgerEventRecord(Base):
+    """Append-only synthetic fills, fees, marks, and portfolio cash-flow events."""
+
+    __tablename__ = "paper_ledger_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["portfolio_id", "owner_key", "execution_mode"],
+            [
+                "paper_portfolios.id",
+                "paper_portfolios.owner_key",
+                "paper_portfolios.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_event_portfolio_scope",
+        ),
+        UniqueConstraint("portfolio_id", "sequence", name="uq_paper_event_sequence"),
+        UniqueConstraint("portfolio_id", "source_event_id", name="uq_paper_event_source"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_event_mode"),
+        CheckConstraint("sequence > 0", name="ck_paper_event_sequence"),
+        CheckConstraint(
+            "event_type IN ('intent', 'fill', 'fee', 'financing', "
+            "'external_flow', 'mark', 'risk_breach')",
+            name="ck_paper_event_type",
+        ),
+        Index(
+            "ix_paper_events_scope_sequence",
+            "owner_key",
+            "execution_mode",
+            "portfolio_id",
+            "sequence",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_event_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    instrument: Mapped[str | None] = mapped_column(String(16))
+    signed_units: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    conversion_rate: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    fee: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    financing: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    external_flow: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    intent_id: Mapped[str | None] = mapped_column(String(36))
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class PaperPositionLotRecord(Base):
+    """Rebuildable lot projection tied to a particular paper portfolio."""
+
+    __tablename__ = "paper_position_lots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["portfolio_id", "owner_key", "execution_mode"],
+            [
+                "paper_portfolios.id",
+                "paper_portfolios.owner_key",
+                "paper_portfolios.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_lot_portfolio_scope",
+        ),
+        UniqueConstraint("portfolio_id", "lot_id", name="uq_paper_lot_portfolio_id"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_lot_mode"),
+        CheckConstraint("remaining_units <> 0", name="ck_paper_lot_remaining_units"),
+        CheckConstraint("last_event_seq >= 0", name="ck_paper_lot_event_seq"),
+        Index("ix_paper_lots_scope_instrument", "owner_key", "execution_mode", "instrument"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    lot_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(16), nullable=False)
+    remaining_units: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_event_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class PaperEquitySnapshotRecord(Base):
+    """Rebuildable financial projection stamped with its ledger cursor and source mark."""
+
+    __tablename__ = "paper_equity_snapshots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["portfolio_id", "owner_key", "execution_mode"],
+            [
+                "paper_portfolios.id",
+                "paper_portfolios.owner_key",
+                "paper_portfolios.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_equity_portfolio_scope",
+        ),
+        UniqueConstraint("portfolio_id", "event_seq", name="uq_paper_equity_cursor"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_equity_mode"),
+        CheckConstraint("event_seq >= 0", name="ck_paper_equity_event_seq"),
+        Index("ix_paper_equity_scope_time", "owner_key", "execution_mode", "captured_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    event_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    balance: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    nav: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    unrealized: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    margin_used: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    high_water_nav: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    source_mark_id: Mapped[str | None] = mapped_column(String(64))
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaperRiskDecisionRecord(Base):
+    """Immutable, ledger-cursor-bound local paper risk decision evidence."""
+
+    __tablename__ = "paper_risk_decisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["portfolio_id", "owner_key", "execution_mode"],
+            [
+                "paper_portfolios.id",
+                "paper_portfolios.owner_key",
+                "paper_portfolios.execution_mode",
+            ],
+            ondelete="RESTRICT",
+            name="fk_paper_risk_portfolio_scope",
+        ),
+        ForeignKeyConstraint(
+            ["risk_policy_version_id", "owner_key"],
+            ["risk_policy_versions.id", "risk_policy_versions.owner_key"],
+            ondelete="RESTRICT",
+            name="fk_paper_risk_policy_owner",
+        ),
+        UniqueConstraint("portfolio_id", "snapshot_hash", name="uq_paper_risk_snapshot"),
+        CheckConstraint("execution_mode = 'simulation'", name="ck_paper_risk_mode"),
+        CheckConstraint(
+            "decision IN ('approved', 'rejected', 'risk_reducing')",
+            name="ck_paper_risk_decision",
+        ),
+        CheckConstraint("event_seq >= 0 AND generation >= 0", name="ck_paper_risk_cursor"),
+        Index("ix_paper_risk_scope_time", "owner_key", "execution_mode", "observed_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="simulation")
+    generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    risk_policy_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    decision: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason_codes_json: Mapped[str] = mapped_column(Text, nullable=False)
+    signed_units: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

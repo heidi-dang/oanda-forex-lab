@@ -27,6 +27,17 @@ if (!basePath) {
   );
 }
 
+const configuredHosts = [
+  'localhost',
+  '127.0.0.1',
+  ...(process.env.REPLIT_DEV_DOMAIN?.split(',') ?? []),
+  ...(process.env.REPLIT_DOMAINS?.split(',') ?? []),
+  ...(process.env.VITE_ALLOWED_HOSTS?.split(',') ?? []),
+]
+  .map((host) => host.trim().toLowerCase())
+  .filter(Boolean);
+const allowedHosts = [...new Set(configuredHosts)];
+
 export default defineConfig({
   base: basePath,
   plugins: [
@@ -68,7 +79,7 @@ export default defineConfig({
     port,
     strictPort: true,
     host: '0.0.0.0',
-    allowedHosts: true,
+    allowedHosts,
     fs: {
       strict: true,
     },
@@ -76,6 +87,6 @@ export default defineConfig({
   preview: {
     port,
     host: '0.0.0.0',
-    allowedHosts: true,
+    allowedHosts,
   },
 });

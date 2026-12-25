@@ -26,10 +26,15 @@ paths:
       responses:
         "200":
           description: Healthy
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/health/ready:
     get:
       operationId: readinessCheck
@@ -38,12 +43,20 @@ paths:
       responses:
         "200":
           description: Readiness state; a paused engine is a valid ready state.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadinessStatus"
+        default:
+          $ref: "#/components/responses/ApiError"
         "503":
           description: Application or execution dependencies are unavailable.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
@@ -56,10 +69,15 @@ paths:
       responses:
         "200":
           description: Safe runtime status with no account secrets or identifiers.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemStatus"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/auth/me:
     get:
       operationId: getCurrentSession
@@ -68,10 +86,15 @@ paths:
       responses:
         "200":
           description: Authentication state and optional CSRF token.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionStatus"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/auth/login:
     post:
       operationId: loginOwner
@@ -87,6 +110,8 @@ paths:
         "200":
           description: Authenticated owner session. Session cookie is HttpOnly.
           headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
             Set-Cookie:
               schema:
                 type: string
@@ -95,13 +120,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/SessionStatus"
         "401":
-          description: Generic authentication failure.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
+          $ref: "#/components/responses/ApiError"
         "429":
-          description: Login rate limit exceeded.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/auth/logout:
     post:
       operationId: logoutOwner
@@ -116,10 +139,15 @@ paths:
       responses:
         "204":
           description: Session revoked and cookie cleared.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
         "401":
-          description: No valid owner session.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF or origin validation failed.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/status:
     get:
       operationId: getEngineStatus
@@ -130,12 +158,17 @@ paths:
       responses:
         "200":
           description: Authoritative state, or unavailable if account identity is not configured.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EngineStatus"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/reconcile:
     post:
       operationId: reconcilePractice
@@ -148,16 +181,21 @@ paths:
       responses:
         "200":
           description: Sanitized reconciliation result.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReconciliationResult"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF or origin validation failed.
+          $ref: "#/components/responses/ApiError"
         "503":
-          description: Practice reconciliation is unavailable.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/arm:
     post:
       operationId: armPractice
@@ -176,16 +214,21 @@ paths:
       responses:
         "200":
           description: Practice engine state.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EngineActionResult"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF, origin, or recent-auth validation failed.
+          $ref: "#/components/responses/ApiError"
         "409":
-          description: Practice readiness requirements are not satisfied.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/pause:
     post:
       operationId: pausePractice
@@ -198,14 +241,19 @@ paths:
       responses:
         "200":
           description: Practice engine state.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EngineActionResult"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF or origin validation failed.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/emergency-stop:
     post:
       operationId: emergencyStopPractice
@@ -218,14 +266,19 @@ paths:
       responses:
         "200":
           description: Practice engine state.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EngineActionResult"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF or origin validation failed.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/risk-reductions/preview:
     post:
       operationId: previewRiskReduction
@@ -244,16 +297,21 @@ paths:
       responses:
         "200":
           description: Scoped plan. Mutation remains disabled outside mock tests.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/RiskReductionPreview"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF or origin validation failed.
+          $ref: "#/components/responses/ApiError"
         "409":
-          description: Current account state cannot safely support a reduction preview.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/risk-reductions/confirm:
     post:
       operationId: confirmRiskReduction
@@ -272,19 +330,168 @@ paths:
       responses:
         "200":
           description: Idempotent outcome; unknown or partial results are never retried.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/RiskReductionPreview"
         "401":
-          description: Owner session is required.
+          $ref: "#/components/responses/ApiError"
         "403":
-          description: CSRF, origin, or recent-auth validation failed.
+          $ref: "#/components/responses/ApiError"
         "409":
-          description: Confirmation is expired, mismatched, or no longer safe.
+          $ref: "#/components/responses/ApiError"
         "503":
-          description: Mock-only reduction transport is not configured.
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/reset-fault:
+    post:
+      operationId: resetPracticeFault
+      tags: [engine]
+      summary: Reset the Practice fault latch after verified recovery
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetFaultInput"
+      responses:
+        "200":
+          description: Practice engine state after a verified reset.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngineActionResult"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/activity:
+    get:
+      operationId: getEngineActivity
+      tags: [engine]
+      summary: List bounded current-account Practice activity
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        "200":
+          description: Sanitized, account-scoped Practice activity.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPage"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/audit:
+    get:
+      operationId: getEngineAudit
+      tags: [engine]
+      summary: List bounded current-account Practice audit events
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        "200":
+          description: Sanitized, account-scoped audit events.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/account-summary:
+    get:
+      operationId: getAccountSummary
+      tags: [engine]
+      summary: Read current Practice account values without exposing its identifier
+      security:
+        - ownerSession: []
+      responses:
+        "200":
+          description: Unknown values remain null when a broker snapshot is unavailable.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSummary"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
 components:
+  headers:
+    RequestId:
+      description: Correlation identifier for this request.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    ApiError:
+      description: Sanitized error; requestId matches the X-Request-ID header.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
   securitySchemes:
     ownerSession:
       type: apiKey
@@ -307,10 +514,76 @@ components:
         - status
     ApiError:
       type: object
+      additionalProperties: false
       properties:
-        error:
+        code:
           type: string
-      required: [error]
+        message:
+          type: string
+        requestId:
+          type: string
+          format: uuid
+      required: [code, message, requestId]
+    ActivityItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        source: { type: string, const: practice }
+        instrument: { type: string }
+        state: { type: string }
+        createdAt: { type: string, format: date-time }
+        strategyId: { type: string }
+      required: [id, source, instrument, state, createdAt, strategyId]
+    ActivityPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ActivityItem" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
+    AuditItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        source: { type: string, const: practice }
+        actor: { type: string }
+        eventType: { type: string }
+        requestId: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, source, actor, eventType, requestId, createdAt]
+    AuditPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditItem" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
+    AccountSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        available: { type: boolean }
+        mode: { type: string, enum: [simulation, practice] }
+        source: { type: string, enum: [practice_read_only, unavailable] }
+        asOf: { type: ["string", "null"], format: date-time }
+        currency: { type: ["string", "null"], pattern: "^[A-Z]{3}$" }
+        balance: { type: ["string", "null"] }
+        nav: { type: ["string", "null"] }
+        marginAvailable: { type: ["string", "null"] }
+      required:
+        [available, mode, source, asOf, currency, balance, nav, marginAvailable]
     ReadinessStatus:
       type: object
       properties:
@@ -504,5 +777,13 @@ components:
         confirmation:
           type: string
           const: ARM PRACTICE
+      required: [confirmation]
+    ResetFaultInput:
+      type: object
+      additionalProperties: false
+      properties:
+        confirmation:
+          type: string
+          const: RESET PRACTICE FAULT
       required: [confirmation]
 

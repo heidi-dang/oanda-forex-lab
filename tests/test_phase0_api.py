@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
+from backend.api.auth import SESSION_COOKIE, SESSION_TTL
 from backend.core.config import Settings
 from backend.main import create_app
-from backend.storage.models import Base
+from backend.storage.models import AuthSession, Base
 
 
 def test_public_status_reports_only_paused_phase0_capabilities() -> None:
@@ -58,7 +62,8 @@ def test_auth_mutations_fail_closed_without_database_configuration() -> None:
     )
 
     assert response.status_code == 503
-    assert response.json() == {"detail": "Service is not configured"}
+    assert response.json()["code"] == "service_unavailable"
+    assert response.json()["requestId"] == response.headers["x-request-id"]
 
 
 def test_unknown_host_is_rejected() -> None:
@@ -66,6 +71,7 @@ def test_unknown_host_is_rejected() -> None:
     response = client.get("/api/v1/system/status", headers={"host": "attacker.example"})
 
     assert response.status_code == 400
+    assert response.headers.get("x-request-id")
 
 
 def test_practice_secrets_never_appear_in_status_response() -> None:
@@ -114,6 +120,10 @@ def test_owner_login_creates_revocable_http_only_session(tmp_path: Path) -> None
     cookie = login.headers["set-cookie"].lower()
     assert "httponly" in cookie
     assert "samesite=strict" in cookie
+    assert "secure" in cookie
+    assert "max-age=1800" in cookie
+    first_token = client.cookies.get(SESSION_COOKIE)
+    assert first_token
     assert client.get("/api/v1/auth/me").json()["authenticated"] is True
 
     csrf_token = login.json()["csrfToken"]
@@ -137,6 +147,112 @@ def test_owner_login_creates_revocable_http_only_session(tmp_path: Path) -> None
         "authenticated": False,
         "csrfToken": None,
     }
+    revoked_session = client.get("/api/v1/auth/me", cookies={SESSION_COOKIE: first_token}).json()
+    assert revoked_session["authenticated"] is False
+
+    relogin = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": "test-only-password"},
+    )
+    assert relogin.status_code == 200
+    assert client.cookies.get(SESSION_COOKIE) != first_token
+    assert client.get("/api/v1/auth/me").json()["authenticated"] is True
+
+
+def test_session_expiry_is_absolute_and_revocation_is_persisted(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        session_secret="s" * 32,
+        owner_password_hash=PasswordHasher().hash("test-only-password"),
+        database_url="sqlite:///unused-by-injected-engine",
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'absolute-session.db'}")
+    Base.metadata.create_all(engine)
+    client = TestClient(
+        create_app(settings, database_engine=engine), base_url="https://lab.example"
+    )
+    login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": "test-only-password"},
+    )
+    assert login.status_code == 200
+    token = client.cookies.get(SESSION_COOKIE)
+    assert token
+
+    with Session(engine) as db:
+        record = db.scalar(
+            select(AuthSession).where(
+                AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest()
+            )
+        )
+        assert record is not None
+        assert record.expires_at - record.created_at == SESSION_TTL
+        original_expiry = record.expires_at
+
+    assert client.get("/api/v1/auth/me").json()["authenticated"] is True
+    with Session(engine) as db:
+        record = db.scalar(
+            select(AuthSession).where(
+                AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest()
+            )
+        )
+        assert record is not None
+        assert record.expires_at == original_expiry
+
+    with Session(engine) as db:
+        record = db.scalar(
+            select(AuthSession).where(
+                AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest()
+            )
+        )
+        assert record is not None
+        record.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+    expired = client.get("/api/v1/auth/me")
+    assert expired.status_code == 200
+    assert expired.json()["authenticated"] is False
+
+
+def test_logout_revocation_is_persisted(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        session_secret="s" * 32,
+        owner_password_hash=PasswordHasher().hash("test-only-password"),
+        database_url="sqlite:///unused-by-injected-engine",
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'revoked-session.db'}")
+    Base.metadata.create_all(engine)
+    client = TestClient(
+        create_app(settings, database_engine=engine), base_url="https://lab.example"
+    )
+    login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": "test-only-password"},
+    )
+    token = client.cookies.get(SESSION_COOKIE)
+    assert token
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers={
+            "Origin": "https://lab.example",
+            "X-CSRF-Token": login.json()["csrfToken"],
+        },
+    )
+    assert logout.status_code == 204
+    with Session(engine) as db:
+        record = db.scalar(
+            select(AuthSession).where(
+                AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest()
+            )
+        )
+        assert record is not None and record.revoked_at is not None
 
 
 def test_owner_login_rejects_bad_origin_and_throttles_repeated_failures(
@@ -166,11 +282,15 @@ def test_owner_login_rejects_bad_origin_and_throttles_repeated_failures(
     for _ in range(5):
         failure = client.post(
             "/api/v1/auth/login",
-            headers={"Origin": "https://lab.example"},
+            headers={
+                "Origin": "https://lab.example",
+                "X-Forwarded-For": f"198.51.100.{_ + 1}",
+            },
             json={"password": "wrong"},
         )
         assert failure.status_code == 401
-        assert failure.json() == {"detail": "Invalid credentials"}
+        assert failure.json()["code"] == "unauthorized"
+        assert failure.json()["requestId"] == failure.headers["x-request-id"]
 
     throttled = client.post(
         "/api/v1/auth/login",

@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, inspect
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.api.auth import router as auth_router
@@ -17,6 +18,7 @@ from backend.api.execution import router as execution_router
 from backend.brokers.oanda_practice_orders import PracticeOrderClient
 from backend.brokers.oanda_read_only import PracticeReadOnlyClient
 from backend.core.config import Settings
+from backend.core.http_middleware import RequestContextMiddleware
 from backend.core.status import get_readiness_status, get_system_status
 from backend.execution.practice import PracticeExecutionService
 from backend.execution.reductions import RiskReductionService
@@ -100,15 +102,38 @@ def create_app(
 
     # Pydantic/FastAPI validation details can contain submitted SecretStr input.
     # Never reflect request bodies, cookies, or user-supplied values on 422.
-    @application.exception_handler(RequestValidationError)
-    async def redact_request_validation(
-        _request: Request, _error: RequestValidationError
-    ) -> JSONResponse:
+    def error_response(request: Request, status_code: int) -> JSONResponse:
+        error_details = {
+            400: ("bad_request", "Request could not be accepted"),
+            401: ("unauthorized", "Authentication is required or has expired"),
+            403: ("forbidden", "Request could not be verified"),
+            404: ("not_found", "Requested resource was not found"),
+            405: ("method_not_allowed", "Request method is not allowed"),
+            409: ("conflict", "Request conflicts with current state"),
+            413: ("request_too_large", "Request body exceeds the configured limit"),
+            422: ("invalid_request", "Invalid request payload"),
+            429: ("rate_limited", "Too many requests"),
+            503: ("service_unavailable", "The service is not available"),
+        }
+        code, message = error_details.get(
+            status_code, ("request_rejected", "Request could not be completed")
+        )
+        request_id = getattr(request.state, "request_id", "unavailable")
         return JSONResponse(
-            status_code=422,
-            content={"detail": "Invalid request payload"},
+            status_code=status_code,
+            content={"code": code, "message": message, "requestId": request_id},
             headers={"Cache-Control": "no-store"},
         )
+
+    @application.exception_handler(RequestValidationError)
+    async def redact_request_validation(
+        request: Request, _error: RequestValidationError
+    ) -> JSONResponse:
+        return error_response(request, 422)
+
+    @application.exception_handler(StarletteHTTPException)
+    async def redact_http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:
+        return error_response(request, error.status_code)
 
     application.state.settings = resolved_settings
     application.state.database_engine = engine
@@ -119,6 +144,9 @@ def create_app(
         TrustedHostMiddleware,
         allowed_hosts=resolved_settings.allowed_hosts(),
     )
+    # Added after TrustedHostMiddleware so it remains the outer request layer:
+    # even rejected Host headers receive a correlation ID and bounded-body checks.
+    application.add_middleware(RequestContextMiddleware)
 
     @application.get("/api/healthz", tags=["health"])
     def health_live() -> dict[str, str]:

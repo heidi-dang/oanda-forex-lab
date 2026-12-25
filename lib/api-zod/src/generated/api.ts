@@ -238,3 +238,117 @@ export const ConfirmRiskReductionResponse = zod.object({
 })
 
 
+/**
+ * @summary Reset the Practice fault latch after verified recovery
+ */
+export const ResetPracticeFaultHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const ResetPracticeFaultBody = zod.object({
+  "confirmation": zod.literal("RESET PRACTICE FAULT")
+})
+
+export const resetPracticeFaultResponseGenerationMin = 0;
+
+
+
+export const ResetPracticeFaultResponse = zod.object({
+  "state": zod.enum(['paused', 'armed', 'fault']),
+  "generation": zod.int().min(resetPracticeFaultResponseGenerationMin),
+  "latchReason": zod.string().nullable()
+})
+
+
+/**
+ * @summary List bounded current-account Practice activity
+ */
+export const getEngineActivityQueryLimitDefault = 25;
+export const getEngineActivityQueryLimitMin = 1;
+export const getEngineActivityQueryLimitMax = 100;
+
+export const getEngineActivityQueryOffsetDefault = 0;
+export const getEngineActivityQueryOffsetMin = 0;
+export const getEngineActivityQueryOffsetMax = 10000;
+
+
+
+export const GetEngineActivityQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(getEngineActivityQueryLimitMin).max(getEngineActivityQueryLimitMax).default(getEngineActivityQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(getEngineActivityQueryOffsetMin).max(getEngineActivityQueryOffsetMax).default(getEngineActivityQueryOffsetDefault)
+})
+
+export const getEngineActivityResponseNextOffsetMin = 0;
+
+
+
+export const GetEngineActivityResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "source": zod.literal("practice"),
+  "instrument": zod.string(),
+  "state": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "strategyId": zod.string()
+})),
+  "nextOffset": zod.int().min(getEngineActivityResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary List bounded current-account Practice audit events
+ */
+export const getEngineAuditQueryLimitDefault = 25;
+export const getEngineAuditQueryLimitMin = 1;
+export const getEngineAuditQueryLimitMax = 100;
+
+export const getEngineAuditQueryOffsetDefault = 0;
+export const getEngineAuditQueryOffsetMin = 0;
+export const getEngineAuditQueryOffsetMax = 10000;
+
+
+
+export const GetEngineAuditQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(getEngineAuditQueryLimitMin).max(getEngineAuditQueryLimitMax).default(getEngineAuditQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(getEngineAuditQueryOffsetMin).max(getEngineAuditQueryOffsetMax).default(getEngineAuditQueryOffsetDefault)
+})
+
+export const getEngineAuditResponseNextOffsetMin = 0;
+
+
+
+export const GetEngineAuditResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "source": zod.literal("practice"),
+  "actor": zod.string(),
+  "eventType": zod.string(),
+  "requestId": zod.string(),
+  "createdAt": zod.coerce.date()
+})),
+  "nextOffset": zod.int().min(getEngineAuditResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary Read current Practice account values without exposing its identifier
+ */
+export const getAccountSummaryResponseCurrencyRegExp = new RegExp('^[A-Z]{3}$');
+
+
+export const GetAccountSummaryResponse = zod.object({
+  "available": zod.boolean(),
+  "mode": zod.enum(['simulation', 'practice']),
+  "source": zod.enum(['practice_read_only', 'unavailable']),
+  "asOf": zod.coerce.date().nullable(),
+  "currency": zod.string().regex(getAccountSummaryResponseCurrencyRegExp).nullable(),
+  "balance": zod.string().nullable(),
+  "nav": zod.string().nullable(),
+  "marginAvailable": zod.string().nullable()
+})

@@ -1,5 +1,4 @@
 import express, { type Express } from "express";
-import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
@@ -25,7 +24,8 @@ app.use(
     },
   }),
 );
-app.use(cors());
+// This Express scaffold is not the API runtime; the artifact runs FastAPI.
+// Keep it same-origin unless a reviewed, explicit origin policy is added.
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

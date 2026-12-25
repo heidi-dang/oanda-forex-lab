@@ -6,20 +6,31 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './accountSummary';
+export * from './accountSummaryMode';
+export * from './accountSummarySource';
+export * from './activityItem';
+export * from './activityPage';
 export * from './apiError';
+export * from './apiErrorResponse';
 export * from './armInput';
+export * from './auditItem';
+export * from './auditPage';
 export * from './csrfTokenParameter';
 export * from './engineActionResult';
 export * from './engineActionResultState';
 export * from './engineStatus';
 export * from './engineStatusMode';
 export * from './engineStatusState';
+export * from './getEngineActivityParams';
+export * from './getEngineAuditParams';
 export * from './healthStatus';
 export * from './loginInput';
 export * from './readinessStatus';
 export * from './readinessStatusState';
 export * from './reconciliationResult';
 export * from './reconciliationResultStatus';
+export * from './resetFaultInput';
 export * from './riskReductionConfirmInput';
 export * from './riskReductionPreview';
 export * from './riskReductionPreviewAction';

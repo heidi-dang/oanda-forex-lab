@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowRight,
@@ -22,6 +22,7 @@ import {
   useLoginOwner,
   useReadinessCheck,
   type LoginInput,
+  type SessionStatus,
 } from '@workspace/api-client-react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { Brand, LoadingBlock, QueryNotice } from '@/components/workspace-ui';
@@ -35,7 +36,25 @@ import Overview from '@/pages/overview';
 import Research from '@/pages/research';
 import './index.css';
 
+function statusCode(error: unknown): number | null {
+  if (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number') {
+    return error.status;
+  }
+  return null;
+}
+
+function clearAuthenticatedDataOnUnauthorized(error: unknown) {
+  if (statusCode(error) !== 401) return;
+  queryClient.clear();
+  queryClient.setQueryData<SessionStatus>(getGetCurrentSessionQueryKey(), {
+    authenticated: false,
+    csrfToken: null,
+  });
+}
+
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: clearAuthenticatedDataOnUnauthorized }),
+  mutationCache: new MutationCache({ onError: clearAuthenticatedDataOnUnauthorized }),
   defaultOptions: {
     queries: { retry: 1, refetchOnWindowFocus: false },
   },
@@ -155,6 +174,10 @@ function SignIn() {
       }
     } catch {
       setFormError('Sign in was not completed. Check the details or try again.');
+    } finally {
+      setPassword('');
+      login.reset();
+      queryClientInstance.getMutationCache().clear();
     }
   };
 

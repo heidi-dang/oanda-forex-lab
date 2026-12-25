@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -90,6 +90,61 @@ class ReconciliationResult(BaseModel):
     last_transaction_id: str
     discrepancies: list[str]
     created_at: datetime
+
+
+class ActivityItem(BaseModel):
+    model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
+
+    id: str
+    source: Literal["practice"]
+    instrument: str
+    state: str
+    created_at: datetime
+    strategy_id: str
+
+
+class ActivityPage(BaseModel):
+    model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
+
+    mode: Literal["practice"]
+    source: Literal["practice"]
+    as_of: datetime
+    items: list[ActivityItem]
+    next_offset: int | None
+
+
+class AuditItem(BaseModel):
+    model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
+
+    id: str
+    source: Literal["practice"]
+    actor: str
+    event_type: str
+    request_id: str
+    created_at: datetime
+
+
+class AuditPage(BaseModel):
+    model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
+
+    mode: Literal["practice"]
+    source: Literal["practice"]
+    as_of: datetime
+    items: list[AuditItem]
+    next_offset: int | None
+
+
+class AccountSummary(BaseModel):
+    model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
+
+    available: bool
+    mode: Literal["simulation", "practice"]
+    source: Literal["practice_read_only", "unavailable"]
+    as_of: datetime | None
+    currency: str | None
+    balance: str | None
+    nav: str | None
+    margin_available: str | None
 
 
 def _service(request: Request) -> PracticeExecutionService:
@@ -297,16 +352,14 @@ def confirm_risk_reduction(
         ) from None
 
 
-@router.get("/activity", dependencies=[Depends(require_owner)])
+@router.get("/activity", response_model=ActivityPage, dependencies=[Depends(require_owner)])
 def engine_activity(
     request: Request,
     db: Annotated[Session, Depends(get_db_session)],
-    limit: int = 50,
-    offset: int = 0,
-) -> dict[str, object]:
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> ActivityPage:
     """Return bounded, sanitized persisted activity, never raw broker payloads."""
-    if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
-        raise HTTPException(status_code=422, detail="Invalid pagination")
     try:
         account_hash = _service(request).account_scope_hash
     except PracticeOrderError:
@@ -321,30 +374,32 @@ def engine_activity(
         .offset(offset)
         .limit(limit + 1)
     ).all()
-    return {
-        "items": [
-            {
-                "id": row.id,
-                "instrument": row.instrument,
-                "state": row.state,
-                "createdAt": row.created_at.isoformat(),
-                "strategyId": row.strategy_id,
-            }
+    return ActivityPage(
+        mode="practice",
+        source="practice",
+        as_of=datetime.now(UTC),
+        items=[
+            ActivityItem(
+                id=row.id,
+                source="practice",
+                instrument=row.instrument,
+                state=row.state,
+                created_at=row.created_at,
+                strategy_id=row.strategy_id,
+            )
             for row in rows[:limit]
         ],
-        "nextOffset": offset + limit if len(rows) > limit else None,
-    }
+        next_offset=offset + limit if len(rows) > limit else None,
+    )
 
 
-@router.get("/audit", dependencies=[Depends(require_owner)])
+@router.get("/audit", response_model=AuditPage, dependencies=[Depends(require_owner)])
 def engine_audit(
     request: Request,
     db: Annotated[Session, Depends(get_db_session)],
-    limit: int = 50,
-    offset: int = 0,
-) -> dict[str, object]:
-    if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
-        raise HTTPException(status_code=422, detail="Invalid pagination")
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> AuditPage:
     try:
         account_hash = _service(request).account_scope_hash
     except PracticeOrderError:
@@ -356,39 +411,58 @@ def engine_audit(
         .offset(offset)
         .limit(limit + 1)
     ).all()
-    return {
-        "items": [
-            {
-                "id": row.id,
-                "actor": row.actor,
-                "eventType": row.event_type,
-                "createdAt": row.created_at.isoformat(),
-            }
+    return AuditPage(
+        mode="practice",
+        source="practice",
+        as_of=datetime.now(UTC),
+        items=[
+            AuditItem(
+                id=row.id,
+                source="practice",
+                actor=row.actor,
+                event_type=row.event_type,
+                request_id=row.request_id,
+                created_at=row.created_at,
+            )
             for row in rows[:limit]
         ],
-        "nextOffset": offset + limit if len(rows) > limit else None,
-    }
+        next_offset=offset + limit if len(rows) > limit else None,
+    )
 
 
-@router.get("/account-summary", dependencies=[Depends(require_owner)])
+@router.get(
+    "/account-summary",
+    response_model=AccountSummary,
+    dependencies=[Depends(require_owner)],
+)
 def account_summary(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
-) -> dict[str, object]:
+) -> AccountSummary:
     """Read-only account summary; no fabricated simulation balances."""
     client = _service(request).read_client
     if settings.execution_mode != "practice" or client is None:
-        return {"available": False, "mode": settings.execution_mode}
+        return AccountSummary(
+            available=False,
+            mode=settings.execution_mode,
+            source="unavailable",
+            as_of=None,
+            currency=None,
+            balance=None,
+            nav=None,
+            margin_available=None,
+        )
     try:
         snapshot = client.get_account_snapshot()
     except PracticeAPIError:
         raise HTTPException(status_code=503, detail="Account summary unavailable") from None
-    return {
-        "available": True,
-        "mode": "practice",
-        "currency": snapshot.currency,
-        "balance": str(snapshot.balance),
-        "nav": str(snapshot.nav),
-        "marginAvailable": str(snapshot.margin_available),
-        "observedAt": datetime.now(UTC).isoformat(),
-    }
+    return AccountSummary(
+        available=True,
+        mode="practice",
+        source="practice_read_only",
+        as_of=datetime.now(UTC),
+        currency=snapshot.currency,
+        balance=str(snapshot.balance),
+        nav=str(snapshot.nav),
+        margin_available=str(snapshot.margin_available),
+    )

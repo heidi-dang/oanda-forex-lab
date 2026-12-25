@@ -1848,6 +1848,9 @@ def test_activity_and_audit_routes_only_return_the_active_account(tmp_path: Any)
             create_app(settings, database_engine=engine),
             base_url="https://lab.example",
         ) as client:
+            unauthenticated = client.get("/api/v1/engine/activity")
+            assert unauthenticated.status_code == 401
+            assert unauthenticated.json()["code"] == "unauthorized"
             login = client.post(
                 "/api/v1/auth/login",
                 headers={"Origin": "https://lab.example"},
@@ -1856,12 +1859,23 @@ def test_activity_and_audit_routes_only_return_the_active_account(tmp_path: Any)
             assert login.status_code == 200
             activity = client.get("/api/v1/engine/activity")
             audit = client.get("/api/v1/engine/audit")
+            oversized_page = client.get("/api/v1/engine/activity?limit=101")
 
         assert activity.status_code == 200
         assert [item["id"] for item in activity.json()["items"]] == ["intent-a"]
+        assert activity.json()["mode"] == "practice"
+        assert activity.json()["source"] == "practice"
+        assert activity.json()["asOf"]
+        assert activity.headers["x-request-id"]
+        assert oversized_page.status_code == 422
+        assert oversized_page.json()["code"] == "invalid_request"
+        assert oversized_page.headers["x-request-id"] == oversized_page.json()["requestId"]
         assert audit.status_code == 200
         assert "audit-a" in {item["id"] for item in audit.json()["items"]}
         assert "audit-b" not in {item["id"] for item in audit.json()["items"]}
+        assert audit.json()["mode"] == "practice"
+        assert audit.json()["source"] == "practice"
+        assert audit.json()["asOf"]
     finally:
         engine.dispose()
 

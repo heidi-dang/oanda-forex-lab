@@ -1,29 +1,17 @@
 import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useGetEngineActivity, useGetEngineAudit } from '@workspace/api-client-react';
 import { Link } from 'wouter';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { FactList, LoadingBlock, PageHeading, QueryNotice } from '@/components/workspace-ui';
 import { useWorkspaceStatus } from '@/hooks/use-workspace';
 import { formatTimestamp, humanizeCode } from '@/lib/engine-format';
 
-type ActivityItem = { id: string; createdAt: string; instrument?: string; state?: string; strategyId?: string; actor?: string; eventType?: string };
-type ActivityPageData = { items: ActivityItem[]; nextOffset: number | null };
-
 function HistoryPanel({ kind, title }: { kind: 'activity' | 'audit'; title: string }) {
   const [offset, setOffset] = useState(0);
-  const query = useQuery({
-    queryKey: ['engine-history', kind, offset],
-    queryFn: async ({ signal }): Promise<ActivityPageData> => {
-      const response = await fetch(`/api/v1/engine/${kind}?limit=25&offset=${offset}`, {
-        credentials: 'same-origin', cache: 'no-store', signal,
-      });
-      if (!response.ok) throw new Error('History unavailable');
-      return response.json();
-    },
-    retry: false,
-    refetchOnWindowFocus: true,
-  });
+  const activity = useGetEngineActivity({ limit: 25, offset }, { query: { enabled: kind === 'activity', retry: false } });
+  const audit = useGetEngineAudit({ limit: 25, offset }, { query: { enabled: kind === 'audit', retry: false } });
+  const query = kind === 'activity' ? activity : audit;
   return (
     <section className="plain-panel" data-testid={`history-${kind}`}>
       <h2>{title}</h2>
@@ -33,7 +21,7 @@ function HistoryPanel({ kind, title }: { kind: 'activity' | 'audit'; title: stri
         <>
           {query.data.items.length === 0 ? <p>No persisted records on this page.</p> : query.data.items.map(item => (
             <FactList key={item.id} facts={[
-              { label: item.instrument ?? item.actor ?? 'Record', value: humanizeCode(item.state ?? item.eventType ?? 'unknown'), detail: formatTimestamp(item.createdAt), testId: `history-record-${item.id}` },
+              { label: ('instrument' in item ? item.instrument : item.actor) ?? 'Record', value: humanizeCode(('state' in item ? item.state : item.eventType) ?? 'unknown'), detail: formatTimestamp(item.createdAt), testId: `history-record-${item.id}` },
             ]} />
           ))}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>

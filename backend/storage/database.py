@@ -22,10 +22,22 @@ def normalize_database_url(value: str) -> str:
 def create_database_engine(settings: Settings) -> Engine | None:
     if settings.database_url is None:
         return None
+    database_url = normalize_database_url(settings.database_url.get_secret_value())
+    engine_options: dict[str, object] = {
+        "pool_pre_ping": True,
+        "hide_parameters": True,
+    }
+    if database_url.startswith("postgresql+psycopg://"):
+        engine_options.update(
+            pool_timeout=5,
+            connect_args={
+                "connect_timeout": 5,
+                "options": "-c statement_timeout=15000 -c lock_timeout=5000",
+            },
+        )
     return create_engine(
-        normalize_database_url(settings.database_url.get_secret_value()),
-        pool_pre_ping=True,
-        hide_parameters=True,
+        database_url,
+        **engine_options,
     )
 
 

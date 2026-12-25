@@ -25,14 +25,20 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  ApiError,
+  AccountSummary,
+  ActivityPage,
+  ApiErrorResponse,
   ArmInput,
+  AuditPage,
   EngineActionResult,
   EngineStatus,
+  GetEngineActivityParams,
+  GetEngineAuditParams,
   HealthStatus,
   LoginInput,
   ReadinessStatus,
   ReconciliationResult,
+  ResetFaultInput,
   RiskReductionConfirmInput,
   RiskReductionPreview,
   RiskReductionRequest,
@@ -121,7 +127,7 @@ export const getHealthCheckQueryKey = () => {
     }
 
 
-export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -140,14 +146,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type HealthCheckQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheck>>>
-export type HealthCheckQueryError = ErrorType<unknown>
+export type HealthCheckQueryError = ErrorType<ApiErrorResponse>
 
 
 /**
  * Returns server health status
  * @summary Health check
  */
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof healthCheck>>,
@@ -161,7 +167,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
  * Returns server health status
  * @summary Health check
  */
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof healthCheck>>,
@@ -175,7 +181,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
  * Returns server health status
  * @summary Health check
  */
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -183,7 +189,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
  * Returns server health status
  * @summary Health check
  */
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -234,7 +240,7 @@ export const getReadinessCheckQueryKey = () => {
     }
 
 
-export const getReadinessCheckQueryOptions = <TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getReadinessCheckQueryOptions = <TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus | ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -253,11 +259,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ReadinessCheckQueryResult = NonNullable<Awaited<ReturnType<typeof readinessCheck>>>
-export type ReadinessCheckQueryError = ErrorType<ReadinessStatus>
+export type ReadinessCheckQueryError = ErrorType<ReadinessStatus | ApiErrorResponse>
 
 
 /** @summary Check safe application readiness */
-export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus>>(
+export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus | ApiErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof readinessCheck>>,
@@ -268,7 +274,7 @@ export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessChe
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Check safe application readiness */
-export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus>>(
+export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus | ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof readinessCheck>>,
@@ -279,12 +285,12 @@ export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessChe
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Check safe application readiness */
-export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus>>(
+export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus | ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Check safe application readiness */
-export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus>>(
+export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<ReadinessStatus | ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof readinessCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -335,7 +341,7 @@ export const getGetSystemStatusQueryKey = () => {
     }
 
 
-export const getGetSystemStatusQueryOptions = <TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetSystemStatusQueryOptions = <TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -354,11 +360,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetSystemStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getSystemStatus>>>
-export type GetSystemStatusQueryError = ErrorType<unknown>
+export type GetSystemStatusQueryError = ErrorType<ApiErrorResponse>
 
 
 /** @summary Read current mode and safety state */
-export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<unknown>>(
+export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSystemStatus>>,
@@ -369,7 +375,7 @@ export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemSt
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read current mode and safety state */
-export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<unknown>>(
+export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getSystemStatus>>,
@@ -380,12 +386,12 @@ export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemSt
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read current mode and safety state */
-export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<unknown>>(
+export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read current mode and safety state */
-export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<unknown>>(
+export function useGetSystemStatus<TData = Awaited<ReturnType<typeof getSystemStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSystemStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -436,7 +442,7 @@ export const getGetCurrentSessionQueryKey = () => {
     }
 
 
-export const getGetCurrentSessionQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetCurrentSessionQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -455,11 +461,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetCurrentSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentSession>>>
-export type GetCurrentSessionQueryError = ErrorType<unknown>
+export type GetCurrentSessionQueryError = ErrorType<ApiErrorResponse>
 
 
 /** @summary Read the current owner session */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<unknown>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<ApiErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCurrentSession>>,
@@ -470,7 +476,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read the current owner session */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<unknown>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCurrentSession>>,
@@ -481,12 +487,12 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read the current owner session */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<unknown>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read the current owner session */
-export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<unknown>>(
+export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCurrentSession>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -532,7 +538,7 @@ export const loginOwner = async (loginInput: LoginInput, options?: Parameters<ty
 
 export const getLoginOwnerMutationKey = () => ['loginOwner'] as const;
 
-export const getLoginOwnerMutationOptions = <TError = ErrorType<ApiError | void>,
+export const getLoginOwnerMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginOwner>>, TError,LoginOwnerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof loginOwner>>, TError,LoginOwnerMutationVariables, TContext> => {
 
@@ -561,11 +567,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type LoginOwnerMutationResult = NonNullable<Awaited<ReturnType<typeof loginOwner>>>
     export type LoginOwnerMutationBody = BodyType<LoginInput>
-    export type LoginOwnerMutationError = ErrorType<ApiError | void>
+    export type LoginOwnerMutationError = ErrorType<ApiErrorResponse>
     export type LoginOwnerMutationVariables = {data: BodyType<LoginInput>}
 
     /** @summary Start an owner session */
-export const useLoginOwner = <TError = ErrorType<ApiError | void>,
+export const useLoginOwner = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginOwner>>, TError,LoginOwnerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof loginOwner>>,
@@ -604,7 +610,7 @@ export const logoutOwner = async ( options?: Parameters<typeof customFetch>[1]):
 
 export const getLogoutOwnerMutationKey = () => ['logoutOwner'] as const;
 
-export const getLogoutOwnerMutationOptions = <TError = ErrorType<void>,
+export const getLogoutOwnerMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logoutOwner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof logoutOwner>>, TError,void, TContext> => {
 
@@ -633,11 +639,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type LogoutOwnerMutationResult = NonNullable<Awaited<ReturnType<typeof logoutOwner>>>
 
-    export type LogoutOwnerMutationError = ErrorType<void>
+    export type LogoutOwnerMutationError = ErrorType<ApiErrorResponse>
 
 
     /** @summary Revoke the current owner session */
-export const useLogoutOwner = <TError = ErrorType<void>,
+export const useLogoutOwner = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logoutOwner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof logoutOwner>>,
@@ -681,7 +687,7 @@ export const getGetEngineStatusQueryKey = () => {
     }
 
 
-export const getGetEngineStatusQueryOptions = <TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetEngineStatusQueryOptions = <TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -700,11 +706,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetEngineStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getEngineStatus>>>
-export type GetEngineStatusQueryError = ErrorType<void>
+export type GetEngineStatusQueryError = ErrorType<ApiErrorResponse>
 
 
 /** @summary Read Practice engine state */
-export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<void>>(
+export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getEngineStatus>>,
@@ -715,7 +721,7 @@ export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineSt
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read Practice engine state */
-export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<void>>(
+export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getEngineStatus>>,
@@ -726,12 +732,12 @@ export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineSt
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read Practice engine state */
-export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<void>>(
+export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Read Practice engine state */
-export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<void>>(
+export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineStatus>>, TError = ErrorType<ApiErrorResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -777,7 +783,7 @@ export const reconcilePractice = async ( options?: Parameters<typeof customFetch
 
 export const getReconcilePracticeMutationKey = () => ['reconcilePractice'] as const;
 
-export const getReconcilePracticeMutationOptions = <TError = ErrorType<void>,
+export const getReconcilePracticeMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcilePractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reconcilePractice>>, TError,void, TContext> => {
 
@@ -806,11 +812,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReconcilePracticeMutationResult = NonNullable<Awaited<ReturnType<typeof reconcilePractice>>>
 
-    export type ReconcilePracticeMutationError = ErrorType<void>
+    export type ReconcilePracticeMutationError = ErrorType<ApiErrorResponse>
 
 
     /** @summary Reconcile the Practice account and transaction cursor */
-export const useReconcilePractice = <TError = ErrorType<void>,
+export const useReconcilePractice = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcilePractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reconcilePractice>>,
@@ -849,7 +855,7 @@ export const armPractice = async (armInput: ArmInput, options?: Parameters<typeo
 
 export const getArmPracticeMutationKey = () => ['armPractice'] as const;
 
-export const getArmPracticeMutationOptions = <TError = ErrorType<void>,
+export const getArmPracticeMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof armPractice>>, TError,ArmPracticeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof armPractice>>, TError,ArmPracticeMutationVariables, TContext> => {
 
@@ -878,11 +884,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ArmPracticeMutationResult = NonNullable<Awaited<ReturnType<typeof armPractice>>>
     export type ArmPracticeMutationBody = BodyType<ArmInput>
-    export type ArmPracticeMutationError = ErrorType<void>
+    export type ArmPracticeMutationError = ErrorType<ApiErrorResponse>
     export type ArmPracticeMutationVariables = {data: BodyType<ArmInput>}
 
     /** @summary Explicitly arm Practice after fresh reconciliation */
-export const useArmPractice = <TError = ErrorType<void>,
+export const useArmPractice = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof armPractice>>, TError,ArmPracticeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof armPractice>>,
@@ -921,7 +927,7 @@ export const pausePractice = async ( options?: Parameters<typeof customFetch>[1]
 
 export const getPausePracticeMutationKey = () => ['pausePractice'] as const;
 
-export const getPausePracticeMutationOptions = <TError = ErrorType<void>,
+export const getPausePracticeMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pausePractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof pausePractice>>, TError,void, TContext> => {
 
@@ -950,11 +956,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type PausePracticeMutationResult = NonNullable<Awaited<ReturnType<typeof pausePractice>>>
 
-    export type PausePracticeMutationError = ErrorType<void>
+    export type PausePracticeMutationError = ErrorType<ApiErrorResponse>
 
 
     /** @summary Persist a Practice pause latch */
-export const usePausePractice = <TError = ErrorType<void>,
+export const usePausePractice = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pausePractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof pausePractice>>,
@@ -993,7 +999,7 @@ export const emergencyStopPractice = async ( options?: Parameters<typeof customF
 
 export const getEmergencyStopPracticeMutationKey = () => ['emergencyStopPractice'] as const;
 
-export const getEmergencyStopPracticeMutationOptions = <TError = ErrorType<void>,
+export const getEmergencyStopPracticeMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emergencyStopPractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof emergencyStopPractice>>, TError,void, TContext> => {
 
@@ -1022,11 +1028,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type EmergencyStopPracticeMutationResult = NonNullable<Awaited<ReturnType<typeof emergencyStopPractice>>>
 
-    export type EmergencyStopPracticeMutationError = ErrorType<void>
+    export type EmergencyStopPracticeMutationError = ErrorType<ApiErrorResponse>
 
 
     /** @summary Persist the Practice fault latch */
-export const useEmergencyStopPractice = <TError = ErrorType<void>,
+export const useEmergencyStopPractice = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emergencyStopPractice>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof emergencyStopPractice>>,
@@ -1065,7 +1071,7 @@ export const previewRiskReduction = async (riskReductionRequest: RiskReductionRe
 
 export const getPreviewRiskReductionMutationKey = () => ['previewRiskReduction'] as const;
 
-export const getPreviewRiskReductionMutationOptions = <TError = ErrorType<void>,
+export const getPreviewRiskReductionMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext> => {
 
@@ -1094,11 +1100,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type PreviewRiskReductionMutationResult = NonNullable<Awaited<ReturnType<typeof previewRiskReduction>>>
     export type PreviewRiskReductionMutationBody = BodyType<RiskReductionRequest>
-    export type PreviewRiskReductionMutationError = ErrorType<void>
+    export type PreviewRiskReductionMutationError = ErrorType<ApiErrorResponse>
     export type PreviewRiskReductionMutationVariables = {data: BodyType<RiskReductionRequest>}
 
     /** @summary Preview an expiring account-scoped risk reduction */
-export const usePreviewRiskReduction = <TError = ErrorType<void>,
+export const usePreviewRiskReduction = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof previewRiskReduction>>,
@@ -1137,7 +1143,7 @@ export const confirmRiskReduction = async (riskReductionConfirmInput: RiskReduct
 
 export const getConfirmRiskReductionMutationKey = () => ['confirmRiskReduction'] as const;
 
-export const getConfirmRiskReductionMutationOptions = <TError = ErrorType<void>,
+export const getConfirmRiskReductionMutationOptions = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext> => {
 
@@ -1166,11 +1172,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ConfirmRiskReductionMutationResult = NonNullable<Awaited<ReturnType<typeof confirmRiskReduction>>>
     export type ConfirmRiskReductionMutationBody = BodyType<RiskReductionConfirmInput>
-    export type ConfirmRiskReductionMutationError = ErrorType<void>
+    export type ConfirmRiskReductionMutationError = ErrorType<ApiErrorResponse>
     export type ConfirmRiskReductionMutationVariables = {data: BodyType<RiskReductionConfirmInput>}
 
     /** @summary Confirm a recent risk-reduction preview */
-export const useConfirmRiskReduction = <TError = ErrorType<void>,
+export const useConfirmRiskReduction = <TError = ErrorType<ApiErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof confirmRiskReduction>>,
@@ -1181,3 +1187,385 @@ export const useConfirmRiskReduction = <TError = ErrorType<void>,
       return useMutation(getConfirmRiskReductionMutationOptions(options), queryClient);
     }
 
+export const getResetPracticeFaultUrl = () => {
+
+
+
+
+  return `/api/v1/engine/reset-fault`
+}
+
+/**
+ * @summary Reset the Practice fault latch after verified recovery
+ */
+export const resetPracticeFault = async (resetFaultInput: ResetFaultInput, options?: Parameters<typeof customFetch>[1]): Promise<EngineActionResult> => {
+
+  return customFetch<EngineActionResult>(getResetPracticeFaultUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(resetFaultInput)
+  }
+);}
+
+
+
+
+
+export const getResetPracticeFaultMutationKey = () => ['resetPracticeFault'] as const;
+
+export const getResetPracticeFaultMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetPracticeFault>>, TError,ResetPracticeFaultMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetPracticeFault>>, TError,ResetPracticeFaultMutationVariables, TContext> => {
+
+const mutationKey = getResetPracticeFaultMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetPracticeFault>>, ResetPracticeFaultMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  resetPracticeFault(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetPracticeFaultMutationResult = NonNullable<Awaited<ReturnType<typeof resetPracticeFault>>>
+    export type ResetPracticeFaultMutationBody = BodyType<ResetFaultInput>
+    export type ResetPracticeFaultMutationError = ErrorType<ApiErrorResponse>
+    export type ResetPracticeFaultMutationVariables = {data: BodyType<ResetFaultInput>}
+
+    /** @summary Reset the Practice fault latch after verified recovery */
+export const useResetPracticeFault = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetPracticeFault>>, TError,ResetPracticeFaultMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resetPracticeFault>>,
+        TError,
+        ResetPracticeFaultMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResetPracticeFaultMutationOptions(options), queryClient);
+    }
+
+export const getGetEngineActivityUrl = (params?: GetEngineActivityParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/activity?${stringifiedParams}` : `/api/v1/engine/activity`
+}
+
+/**
+ * @summary List bounded current-account Practice activity
+ */
+export const getEngineActivity = async (params?: GetEngineActivityParams, options?: Parameters<typeof customFetch>[1]): Promise<ActivityPage> => {
+
+  return customFetch<ActivityPage>(getGetEngineActivityUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEngineActivityQueryKey = (params?: GetEngineActivityParams,) => {
+    return [
+    `/api/v1/engine/activity`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetEngineActivityQueryOptions = <TData = Awaited<ReturnType<typeof getEngineActivity>>, TError = ErrorType<ApiErrorResponse>>(params?: GetEngineActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEngineActivityQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEngineActivity>>> = ({ signal }) => getEngineActivity(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEngineActivityQueryResult = NonNullable<Awaited<ReturnType<typeof getEngineActivity>>>
+export type GetEngineActivityQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded current-account Practice activity */
+export function useGetEngineActivity<TData = Awaited<ReturnType<typeof getEngineActivity>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  GetEngineActivityParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEngineActivity>>,
+          TError,
+          Awaited<ReturnType<typeof getEngineActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice activity */
+export function useGetEngineActivity<TData = Awaited<ReturnType<typeof getEngineActivity>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEngineActivity>>,
+          TError,
+          Awaited<ReturnType<typeof getEngineActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice activity */
+export function useGetEngineActivity<TData = Awaited<ReturnType<typeof getEngineActivity>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice activity */
+export function useGetEngineActivity<TData = Awaited<ReturnType<typeof getEngineActivity>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineActivityParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEngineActivityQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetEngineAuditUrl = (params?: GetEngineAuditParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/audit?${stringifiedParams}` : `/api/v1/engine/audit`
+}
+
+/**
+ * @summary List bounded current-account Practice audit events
+ */
+export const getEngineAudit = async (params?: GetEngineAuditParams, options?: Parameters<typeof customFetch>[1]): Promise<AuditPage> => {
+
+  return customFetch<AuditPage>(getGetEngineAuditUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEngineAuditQueryKey = (params?: GetEngineAuditParams,) => {
+    return [
+    `/api/v1/engine/audit`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetEngineAuditQueryOptions = <TData = Awaited<ReturnType<typeof getEngineAudit>>, TError = ErrorType<ApiErrorResponse>>(params?: GetEngineAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEngineAuditQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEngineAudit>>> = ({ signal }) => getEngineAudit(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEngineAuditQueryResult = NonNullable<Awaited<ReturnType<typeof getEngineAudit>>>
+export type GetEngineAuditQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded current-account Practice audit events */
+export function useGetEngineAudit<TData = Awaited<ReturnType<typeof getEngineAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  GetEngineAuditParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEngineAudit>>,
+          TError,
+          Awaited<ReturnType<typeof getEngineAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice audit events */
+export function useGetEngineAudit<TData = Awaited<ReturnType<typeof getEngineAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEngineAudit>>,
+          TError,
+          Awaited<ReturnType<typeof getEngineAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice audit events */
+export function useGetEngineAudit<TData = Awaited<ReturnType<typeof getEngineAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded current-account Practice audit events */
+export function useGetEngineAudit<TData = Awaited<ReturnType<typeof getEngineAudit>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: GetEngineAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEngineAudit>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEngineAuditQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAccountSummaryUrl = () => {
+
+
+
+
+  return `/api/v1/engine/account-summary`
+}
+
+/**
+ * @summary Read current Practice account values without exposing its identifier
+ */
+export const getAccountSummary = async ( options?: Parameters<typeof customFetch>[1]): Promise<AccountSummary> => {
+
+  return customFetch<AccountSummary>(getGetAccountSummaryUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAccountSummaryQueryKey = () => {
+    return [
+    `/api/v1/engine/account-summary`
+    ] as const;
+    }
+
+
+export const getGetAccountSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAccountSummary>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAccountSummaryQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountSummary>>> = ({ signal }) => getAccountSummary({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAccountSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountSummary>>>
+export type GetAccountSummaryQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read current Practice account values without exposing its identifier */
+export function useGetAccountSummary<TData = Awaited<ReturnType<typeof getAccountSummary>>, TError = ErrorType<ApiErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read current Practice account values without exposing its identifier */
+export function useGetAccountSummary<TData = Awaited<ReturnType<typeof getAccountSummary>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read current Practice account values without exposing its identifier */
+export function useGetAccountSummary<TData = Awaited<ReturnType<typeof getAccountSummary>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read current Practice account values without exposing its identifier */
+export function useGetAccountSummary<TData = Awaited<ReturnType<typeof getAccountSummary>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAccountSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

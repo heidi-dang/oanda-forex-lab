@@ -174,13 +174,21 @@ def test_historical_research_rejects_incomplete_mba_candles() -> None:
         )
 
 
-def test_request_validation_never_echoes_password_payload() -> None:
+def test_request_validation_never_echoes_password_payload(caplog: pytest.LogCaptureFixture) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+    from pydantic import BaseModel, SecretStr
+    from pydantic import Field as PydanticField
 
     from backend.api.auth import LoginInput
     from backend.core.config import Settings
     from backend.main import create_app
+
+    class NestedSecret(BaseModel):
+        password: SecretStr = PydanticField(max_length=4)
+
+    class NestedInput(BaseModel):
+        nested: NestedSecret
 
     app: FastAPI = create_app(Settings(_env_file=None, app_env="test"))
 
@@ -188,10 +196,76 @@ def test_request_validation_never_echoes_password_payload() -> None:
     def invalid_secret_probe(payload: LoginInput) -> dict[str, bool]:
         return {"accepted": bool(payload.password.get_secret_value())}
 
+    @app.post("/audit-only/nested-validation")
+    def invalid_nested_secret_probe(_payload: NestedInput) -> dict[str, bool]:
+        return {"accepted": True}
+
     sentinel = "AUDIT-SYNTHETIC-NOT-A-CREDENTIAL-" + "x" * 1100
     with TestClient(app) as client:
         response = client.post("/audit-only/validation", json={"password": sentinel})
+        nested = client.post(
+            "/audit-only/nested-validation",
+            json={"nested": {"password": "NESTED-SYNTHETIC-SECRET"}},
+        )
     assert response.status_code == 422
     assert sentinel not in response.text
     assert "password" not in response.text.lower()
-    assert response.json() == {"detail": "Invalid request payload"}
+    assert response.json() == {
+        "code": "invalid_request",
+        "message": "Invalid request payload",
+        "requestId": response.headers["x-request-id"],
+    }
+    assert response.headers["cache-control"] == "no-store"
+    assert sentinel not in caplog.text
+    assert nested.status_code == 422
+    assert "NESTED-SYNTHETIC-SECRET" not in nested.text
+    assert "NESTED-SYNTHETIC-SECRET" not in str(nested.headers)
+    assert "NESTED-SYNTHETIC-SECRET" not in caplog.text
+
+
+def test_unhandled_exceptions_are_sanitized_without_traceback_payloads(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.core.config import Settings
+    from backend.main import create_app
+
+    app = create_app(Settings(_env_file=None, app_env="test"))
+    sentinel = "SYNTHETIC-UNHANDLED-SECRET"
+
+    @app.get("/audit-only/raise")
+    def raise_sensitive_error() -> None:
+        raise RuntimeError(sentinel)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/audit-only/raise")
+
+    assert response.status_code == 500
+    assert sentinel not in response.text
+    assert sentinel not in str(response.headers)
+    assert sentinel not in caplog.text
+    assert response.json()["code"] == "internal_error"
+    assert response.json()["requestId"] == response.headers["x-request-id"]
+
+
+def test_global_body_limit_returns_a_correlated_sanitized_error() -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.core.config import Settings
+    from backend.core.http_middleware import MAX_REQUEST_BODY_BYTES
+    from backend.main import create_app
+
+    app = create_app(Settings(_env_file=None, app_env="test"))
+    sentinel = "OVERSIZED-SYNTHETIC-BODY"
+    with TestClient(app) as client:
+        response = client.post(
+            "/audit-only/oversize",
+            content=sentinel + ("x" * MAX_REQUEST_BODY_BYTES),
+            headers={"content-type": "text/plain"},
+        )
+    assert response.status_code == 413
+    assert sentinel not in response.text
+    assert response.json()["code"] == "request_too_large"
+    assert response.json()["requestId"] == response.headers["x-request-id"]
+    assert response.headers["cache-control"] == "no-store"

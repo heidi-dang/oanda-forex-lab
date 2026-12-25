@@ -50,6 +50,7 @@ export function WorkspaceShell({ title, children }: { title: string; children: R
   const { session, csrfToken, request } = useOwnerSession();
   const logout = useLogoutOwner({ request });
   const [logoutError, setLogoutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     const previous = document.title;
@@ -63,18 +64,29 @@ export function WorkspaceShell({ title, children }: { title: string; children: R
 
   const signOut = async () => {
     setLogoutError('');
+    setSigningOut(true);
+    const sessionKey = getGetCurrentSessionQueryKey();
+    await client.cancelQueries({
+      predicate: (query) => query.queryKey[0] !== sessionKey[0],
+    });
+    client.removeQueries({
+      predicate: (query) => query.queryKey[0] !== sessionKey[0],
+    });
     if (!csrfToken) {
       setLogoutError('A session security token is unavailable. Reload the page before signing out.');
+      setSigningOut(false);
       return;
     }
     try {
       await logout.mutateAsync();
-      setLocation('/');
+      client.clear();
       const sessionKey = getGetCurrentSessionQueryKey();
       client.setQueryData<SessionStatus>(sessionKey, { authenticated: false, csrfToken: null });
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] && !query.isActive() });
+      setLocation('/');
     } catch {
       setLogoutError('Sign out could not be confirmed. Your session may still be active.');
+    } finally {
+      setSigningOut(false);
     }
   };
 
@@ -92,6 +104,14 @@ export function WorkspaceShell({ title, children }: { title: string; children: R
     );
   }
   if (!session.data?.authenticated) return null;
+  if (signingOut) {
+    return (
+      <main className="dashboard-loading">
+        <Brand />
+        <div className="loading-card"><LoadingBlock lines={3} /><p className="eyebrow">Closing owner session</p></div>
+      </main>
+    );
+  }
 
   return (
     <div className="dashboard">

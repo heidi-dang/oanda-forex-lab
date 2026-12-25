@@ -10,7 +10,86 @@ export interface HealthStatus {
 }
 
 export interface ApiError {
-  error: string;
+  code: string;
+  message: string;
+  requestId: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  source: 'practice';
+  instrument: string;
+  state: string;
+  createdAt: string;
+  strategyId: string;
+}
+
+export interface ActivityPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  items: ActivityItem[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
+export interface AuditItem {
+  id: string;
+  source: 'practice';
+  actor: string;
+  eventType: string;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface AuditPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  items: AuditItem[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
+export type AccountSummaryMode = typeof AccountSummaryMode[keyof typeof AccountSummaryMode];
+
+
+export const AccountSummaryMode = {
+  simulation: 'simulation',
+  practice: 'practice',
+} as const;
+
+export type AccountSummarySource = typeof AccountSummarySource[keyof typeof AccountSummarySource];
+
+
+export const AccountSummarySource = {
+  practice_read_only: 'practice_read_only',
+  unavailable: 'unavailable',
+} as const;
+
+export interface AccountSummary {
+  available: boolean;
+  mode: AccountSummaryMode;
+  source: AccountSummarySource;
+  /** @nullable */
+  asOf: string | null;
+  /**
+     * @nullable
+     * @pattern ^[A-Z]{3}$
+     */
+  currency: string | null;
+  /** @nullable */
+  balance: string | null;
+  /** @nullable */
+  nav: string | null;
+  /** @nullable */
+  marginAvailable: string | null;
 }
 
 export type ReadinessStatusState = typeof ReadinessStatusState[keyof typeof ReadinessStatusState];
@@ -218,5 +297,40 @@ export const ArmInputValue = {
 } as const;
 export type ArmInput = typeof ArmInputValue;
 
+export const ResetFaultInputValue = {
+  confirmation: 'RESET PRACTICE FAULT',
+} as const;
+export type ResetFaultInput = typeof ResetFaultInputValue;
+
+/**
+ * Sanitized error; requestId matches the X-Request-ID header.
+ */
+export type ApiErrorResponse = ApiError;
+
 export type CsrfTokenParameter = string;
 
+export type GetEngineActivityParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type GetEngineAuditParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};

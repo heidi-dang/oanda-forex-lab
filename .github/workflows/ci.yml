@@ -47,12 +47,16 @@ jobs:
         run: uv sync --locked
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Verify generated API contract
+        run: |
+          pnpm --filter @workspace/api-spec run codegen
+          git diff --exit-code -- lib/api-client-react/src/generated lib/api-zod/src/generated
       - name: Ruff lint
         run: uv run --locked ruff check backend tests migrations scripts
       - name: Ruff format check
         run: uv run --locked ruff format --check backend tests migrations scripts
       - name: Mypy
-        run: uv run --locked mypy backend scripts/create_owner_hash.py scripts/test_migration_0004.py
+        run: uv run --locked mypy backend scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py
       - name: Offline and PostgreSQL tests
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://oanda_test:test_only_password@localhost:5432/oanda_test
@@ -64,9 +68,9 @@ jobs:
           db=$(mktemp /tmp/oanda-ci-migration-XXXXXX.db)
           trap 'rm -f "$db"' EXIT
           DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked alembic upgrade head
-          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "dataset_candles", "research_experiments", "research_trials", "holdout_releases", "research_experiment_events", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "practice_risk_reduction_intents", "audit_events"} <= set(inspect(engine).get_table_names())'
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "dataset_candles", "research_experiments", "research_trials", "holdout_releases", "research_experiment_events", "research_jobs", "research_reports", "strategy_versions", "risk_policy_versions", "paper_portfolios", "paper_ledger_events", "paper_position_lots", "paper_equity_snapshots", "paper_risk_decisions", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "practice_risk_reduction_intents", "audit_events"} <= set(inspect(engine).get_table_names())'
           DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked alembic downgrade base
-          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert not {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "dataset_candles", "research_experiments", "research_trials", "holdout_releases", "research_experiment_events", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "practice_risk_reduction_intents", "audit_events"} & set(inspect(engine).get_table_names())'
+          DATABASE_URL="sqlite:///$db" APP_ENV=test uv run --locked python -c 'from sqlalchemy import inspect; from backend.core.config import Settings; from backend.storage.database import create_database_engine; engine = create_database_engine(Settings()); assert not {"auth_sessions", "login_attempts", "market_candles", "dataset_manifests", "dataset_candles", "research_experiments", "research_trials", "holdout_releases", "research_experiment_events", "research_jobs", "research_reports", "strategy_versions", "risk_policy_versions", "paper_portfolios", "paper_ledger_events", "paper_position_lots", "paper_equity_snapshots", "paper_risk_decisions", "practice_runtime_control", "practice_order_intents", "practice_broker_transactions", "practice_trade_projections", "practice_reconciliation_records", "practice_risk_reduction_intents", "audit_events"} & set(inspect(engine).get_table_names())'
       - name: PostgreSQL empty and prior-revision migration drill
         env:
           APP_ENV: test
@@ -100,6 +104,15 @@ jobs:
               "research_trials",
               "holdout_releases",
               "research_experiment_events",
+              "research_jobs",
+              "research_reports",
+              "strategy_versions",
+              "risk_policy_versions",
+              "paper_portfolios",
+              "paper_ledger_events",
+              "paper_position_lots",
+              "paper_equity_snapshots",
+              "paper_risk_decisions",
               "practice_runtime_control",
               "practice_order_intents",
               "practice_broker_transactions",
@@ -113,6 +126,25 @@ jobs:
           PY
           uv run --locked alembic downgrade 0003_practice_execution
           uv run --locked python -m scripts.test_migration_0004
+          uv run --locked alembic upgrade 0009_risk_reduction_intents
+          uv run --locked alembic upgrade head
+          uv run --locked python -m scripts.test_migration_0010
+      - name: Install PostgreSQL backup tools
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: PostgreSQL backup and restore drill
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: oanda_test
+          PGPASSWORD: test_only_password
+        run: |
+          pg_dump --format=custom --no-owner --no-acl --file="$RUNNER_TEMP/oanda-s5.dump" oanda_test
+          createdb oanda_restore_test
+          pg_restore --exit-on-error --no-owner --no-acl --dbname=oanda_restore_test "$RUNNER_TEMP/oanda-s5.dump"
+          test "$(psql -d oanda_restore_test -Atc 'SELECT version_num FROM alembic_version')" = "0010_research_paper_persistence"
+          test "$(psql -d oanda_restore_test -Atc 'SELECT count(*) FROM paper_ledger_events')" = "1"
+          dropdb oanda_restore_test
+          rm -f "$RUNNER_TEMP/oanda-s5.dump"
       - name: Typecheck
         run: pnpm run typecheck
       - name: Frontend typecheck
