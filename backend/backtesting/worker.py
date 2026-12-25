@@ -15,8 +15,21 @@ from backend.backtesting.jobs import claim, fail_job, heartbeat, publish_report
 from backend.backtesting.service import run_registered_backtest
 
 
-def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
+def run_worker(
+    sessions: sessionmaker[Session], *, worker: str, shutdown: Event
+) -> None:
+    """Poll the offline queue until the supervisor requests shutdown."""
+    while not shutdown.is_set():
+        if not run_one_job(sessions, worker=worker, shutdown=shutdown):
+            shutdown.wait(1)
+
+
+def run_one_job(
+    sessions: sessionmaker[Session], *, worker: str, shutdown: Event | None = None
+) -> bool:
     """Process one leased job; expired or cancelled leases cannot publish."""
+    if shutdown is not None and shutdown.is_set():
+        return False
     with sessions() as db:
         job = claim(db, worker=worker)
         if job is None:
@@ -48,6 +61,7 @@ def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
             owner=owner,
             experiment_id=experiment_id,
             lost=lost,
+            shutdown=shutdown,
         )
     except Exception:
         with sessions() as db:
@@ -67,6 +81,7 @@ def _execute_job(
     owner: str,
     experiment_id: str,
     lost: Event,
+    shutdown: Event | None = None,
 ) -> bool:
     deadline = monotonic() + 900
     pending_trial: list[tuple[str, str]] = []
@@ -75,7 +90,11 @@ def _execute_job(
         pending_trial.append((trial_id, report_id))
 
     def checkpoint() -> None:
-        if lost.is_set() or monotonic() >= deadline:
+        if (
+            lost.is_set()
+            or monotonic() >= deadline
+            or (shutdown is not None and shutdown.is_set())
+        ):
             raise RuntimeError("Research execution interrupted")
 
     with sessions() as db:
