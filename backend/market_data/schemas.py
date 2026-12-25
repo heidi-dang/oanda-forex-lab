@@ -31,6 +31,17 @@ class CandlePrice(BaseModel):
     low: Decimal = Field(alias="l", gt=0)
     close: Decimal = Field(alias="c", gt=0)
 
+    @field_validator("open", "high", "low", "close")
+    @classmethod
+    def canonical_price(cls, value: Decimal) -> Decimal:
+        # Fixed-point representation independent of database trailing zero padding.
+        if not value.is_finite():
+            raise ValueError("Candle prices must be finite")
+        canonical = format(value, "f")
+        if "." in canonical:
+            canonical = canonical.rstrip("0").rstrip(".")
+        return Decimal(canonical)
+
     @model_validator(mode="after")
     def validate_ohlc_range(self) -> CandlePrice:
         if not all(value.is_finite() for value in (self.open, self.high, self.low, self.close)):
