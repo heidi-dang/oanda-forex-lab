@@ -378,6 +378,7 @@ class PracticeExecutionService:
         if existing is not None:
             if (
                 existing.snapshot_hash != snapshot_hash
+                or existing.execution_mode != "practice"
                 or existing.account_hash != account_hash
                 or existing.scope_hash != context.risk_scope_hash
             ):
@@ -429,6 +430,7 @@ class PracticeExecutionService:
             existing = session.get(PracticeRiskSnapshotRecord, snapshot_id)
             if (
                 existing is not None
+                and existing.execution_mode == "practice"
                 and existing.snapshot_hash == snapshot_hash
                 and existing.account_hash == account_hash
                 and existing.scope_hash == context.risk_scope_hash
@@ -689,7 +691,11 @@ class PracticeExecutionService:
         account_hash = self._account_hash()
         dedupe_key = _intent_dedupe_key(account_hash, signal)
         existing = session.scalar(
-            select(PracticeOrderIntent).where(PracticeOrderIntent.dedupe_key == dedupe_key)
+            select(PracticeOrderIntent).where(
+                PracticeOrderIntent.execution_mode == "practice",
+                PracticeOrderIntent.account_hash == account_hash,
+                PracticeOrderIntent.dedupe_key == dedupe_key,
+            )
         )
         if existing is not None:
             return existing
@@ -1519,6 +1525,7 @@ class PracticeExecutionService:
     ) -> PracticeOrderIntent | None:
         existing = session.scalar(
             select(PracticeBrokerTransaction).where(
+                PracticeBrokerTransaction.execution_mode == "practice",
                 PracticeBrokerTransaction.account_hash == account_hash,
                 PracticeBrokerTransaction.transaction_id == transaction.transaction_id,
             )
@@ -1527,6 +1534,7 @@ class PracticeExecutionService:
         if transaction.client_extensions is not None:
             intent = session.scalar(
                 select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.client_extension_id == transaction.client_extensions.id,
                 )
@@ -1534,6 +1542,7 @@ class PracticeExecutionService:
         if intent is None and transaction.order_id is not None:
             intent = session.scalar(
                 select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.broker_order_id == transaction.order_id,
                 )
@@ -1541,21 +1550,35 @@ class PracticeExecutionService:
         if intent is None and transaction.order_id is not None:
             linked_trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.stop_loss_order_id == transaction.order_id,
                 )
             )
             if linked_trade is not None and linked_trade.intent_id is not None:
-                intent = session.get(PracticeOrderIntent, linked_trade.intent_id)
+                intent = session.scalar(
+                    select(PracticeOrderIntent).where(
+                        PracticeOrderIntent.id == linked_trade.intent_id,
+                        PracticeOrderIntent.execution_mode == "practice",
+                        PracticeOrderIntent.account_hash == account_hash,
+                    )
+                )
         if intent is None and transaction.trade_id is not None:
             linked_trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.broker_trade_id == transaction.trade_id,
                 )
             )
             if linked_trade is not None and linked_trade.intent_id is not None:
-                intent = session.get(PracticeOrderIntent, linked_trade.intent_id)
+                intent = session.scalar(
+                    select(PracticeOrderIntent).where(
+                        PracticeOrderIntent.id == linked_trade.intent_id,
+                        PracticeOrderIntent.execution_mode == "practice",
+                        PracticeOrderIntent.account_hash == account_hash,
+                    )
+                )
         if existing is not None:
             if (
                 existing.transaction_type != transaction.transaction_type
@@ -1568,7 +1591,13 @@ class PracticeExecutionService:
             if existing.intent_id is not None:
                 if intent is not None and intent.id != existing.intent_id:
                     raise PracticeOrderError("Practice transaction attribution changed")
-                return session.get(PracticeOrderIntent, existing.intent_id)
+                return session.scalar(
+                    select(PracticeOrderIntent).where(
+                        PracticeOrderIntent.id == existing.intent_id,
+                        PracticeOrderIntent.execution_mode == "practice",
+                        PracticeOrderIntent.account_hash == account_hash,
+                    )
+                )
         if existing is not None and intent is not None:
             existing.intent_id = intent.id
         if existing is None:
@@ -1628,6 +1657,7 @@ class PracticeExecutionService:
                 return
             trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.broker_trade_id == opened.trade_id,
                 )
@@ -1657,6 +1687,7 @@ class PracticeExecutionService:
         for closed in transaction.trades_closed:
             trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.broker_trade_id == closed.trade_id,
                 )
@@ -1668,6 +1699,7 @@ class PracticeExecutionService:
         if transaction.transaction_type == "TRADE_CLOSE" and transaction.trade_id is not None:
             trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.broker_trade_id == transaction.trade_id,
                 )
@@ -1680,6 +1712,7 @@ class PracticeExecutionService:
             reduced = transaction.trade_reduced
             trade = session.scalar(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.broker_trade_id == reduced.trade_id,
                 )
@@ -1703,6 +1736,7 @@ class PracticeExecutionService:
         active_intents = list(
             session.scalars(
                 select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.state.in_(
                         ("unknown", "submitting", "acknowledged", "working", "part_filled")
@@ -1746,6 +1780,7 @@ class PracticeExecutionService:
                         issues.append("PROTECTIVE_STOP_CONTRACT_MISMATCH")
                     tracked_projection = session.scalar(
                         select(PracticeTradeProjection).where(
+                            PracticeTradeProjection.execution_mode == "practice",
                             PracticeTradeProjection.account_hash == account_hash,
                             PracticeTradeProjection.broker_trade_id == owner.trade_id,
                         )
@@ -1770,6 +1805,7 @@ class PracticeExecutionService:
                 continue
             intent = session.scalar(
                 select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.client_extension_id == order.client_extensions.id,
                 )
@@ -1789,6 +1825,7 @@ class PracticeExecutionService:
             select(func.count())
             .select_from(PracticeOrderIntent)
             .where(
+                PracticeOrderIntent.execution_mode == "practice",
                 PracticeOrderIntent.account_hash == account_hash,
                 PracticeOrderIntent.state == "unknown",
             )
@@ -1799,6 +1836,7 @@ class PracticeExecutionService:
         tracked_trades = list(
             session.scalars(
                 select(PracticeTradeProjection).where(
+                    PracticeTradeProjection.execution_mode == "practice",
                     PracticeTradeProjection.account_hash == account_hash,
                     PracticeTradeProjection.state.in_(("open", "reduced")),
                 )
@@ -1817,6 +1855,7 @@ class PracticeExecutionService:
             if tracked is None:
                 linked_intent = session.scalar(
                     select(PracticeOrderIntent).where(
+                        PracticeOrderIntent.execution_mode == "practice",
                         PracticeOrderIntent.account_hash == account_hash,
                         PracticeOrderIntent.broker_trade_id == remote.trade_id,
                     )
@@ -2049,7 +2088,17 @@ class PracticeExecutionService:
     ) -> PracticeOrderIntent:
         now = self.clock()
         snapshot_id = context.risk_snapshot_id
-        if snapshot_id is not None and session.get(PracticeRiskSnapshotRecord, snapshot_id) is None:
+        if (
+            snapshot_id is not None
+            and session.scalar(
+                select(PracticeRiskSnapshotRecord.id).where(
+                    PracticeRiskSnapshotRecord.id == snapshot_id,
+                    PracticeRiskSnapshotRecord.execution_mode == "practice",
+                    PracticeRiskSnapshotRecord.account_hash == account_hash,
+                )
+            )
+            is None
+        ):
             snapshot_id = None
         evaluation_json = _risk_evaluation_json(context, reserved_intents)
         decision_hash = _blocked_decision_hash(context, reason, evaluation_json)
@@ -2111,7 +2160,11 @@ class PracticeExecutionService:
         except IntegrityError:
             session.rollback()
             existing = session.scalar(
-                select(PracticeOrderIntent).where(PracticeOrderIntent.dedupe_key == dedupe_key)
+                select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
+                    PracticeOrderIntent.account_hash == account_hash,
+                    PracticeOrderIntent.dedupe_key == dedupe_key,
+                )
             )
             if existing is not None:
                 return existing
@@ -2127,6 +2180,7 @@ class PracticeExecutionService:
             session.scalars(
                 select(PracticeOrderIntent)
                 .where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.state.in_(ACTIVE_RESERVATION_STATES),
                 )
@@ -2141,6 +2195,7 @@ class PracticeExecutionService:
                 select(func.count())
                 .select_from(PracticeOrderIntent)
                 .where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.created_at >= start,
                     PracticeOrderIntent.state.in_(UTC_DAY_ATTEMPT_STATES),
