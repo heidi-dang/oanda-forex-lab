@@ -24,7 +24,7 @@ from backend.execution.reductions import (
     RiskReductionService,
 )
 from backend.storage.database import get_db_session
-from backend.storage.models import AuditEvent, PracticeOrderIntent
+from backend.storage.models import AuditEvent, AuthSession, PracticeOrderIntent
 
 router = APIRouter(prefix="/api/v1/engine", tags=["engine"])
 
@@ -159,24 +159,24 @@ def require_owner(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
-) -> None:
-    authenticate_owner_request(request, settings, db)
+) -> AuthSession:
+    return authenticate_owner_request(request, settings, db)
 
 
 def require_owner_mutation(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
-) -> None:
-    authenticate_owner_request(request, settings, db, require_csrf=True)
+) -> AuthSession:
+    return authenticate_owner_request(request, settings, db, require_csrf=True)
 
 
 def require_recent_owner_mutation(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
-) -> None:
-    authenticate_owner_request(
+) -> AuthSession:
+    return authenticate_owner_request(
         request,
         settings,
         db,

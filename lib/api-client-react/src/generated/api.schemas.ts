@@ -92,6 +92,241 @@ export interface AccountSummary {
   marginAvailable: string | null;
 }
 
+export interface OrderItem {
+  id: string;
+  instrument: string;
+  strategyId: string;
+  signedUnits: string;
+  stopLossPrice: string;
+  state: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: OrderItem[];
+}
+
+export interface FillItem {
+  id: string;
+  /** @nullable */
+  orderId: string | null;
+  /** @nullable */
+  tradeId: string | null;
+  /** @nullable */
+  instrument: string | null;
+  /** @nullable */
+  signedUnits: string | null;
+  /** @nullable */
+  price: string | null;
+  /** @nullable */
+  realizedPl: string | null;
+  /** @nullable */
+  commission: string | null;
+  /** @nullable */
+  financing: string | null;
+  /** @nullable */
+  observedAt: string | null;
+}
+
+export interface FillPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: FillItem[];
+}
+
+export interface TradeItem {
+  id: string;
+  /** @nullable */
+  intentId: string | null;
+  instrument: string;
+  signedUnits: string;
+  entryPrice: string;
+  state: string;
+  updatedAt: string;
+}
+
+export interface TradePage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: TradeItem[];
+}
+
+export interface PositionItem {
+  id: string;
+  instrument: string;
+  signedUnits: string;
+  entryPrice: string;
+  observedAt: string;
+}
+
+export interface PositionPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: PositionItem[];
+}
+
+export interface RiskDecisionItem {
+  id: string;
+  decision: string;
+  /** @nullable */
+  riskSnapshotId: string | null;
+  /** @nullable */
+  decisionHash: string | null;
+  /** @nullable */
+  errorCode: string | null;
+  observedAt: string;
+}
+
+export interface RiskDecisionPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: RiskDecisionItem[];
+}
+
+export type ReconciliationItemStatus = typeof ReconciliationItemStatus[keyof typeof ReconciliationItemStatus];
+
+
+export const ReconciliationItemStatus = {
+  clean: 'clean',
+  drift: 'drift',
+  failed: 'failed',
+} as const;
+
+export interface ReconciliationItem {
+  id: string;
+  status: ReconciliationItemStatus;
+  lastTransactionId: string;
+  snapshotHash: string;
+  discrepancyCodes: string[];
+  createdAt: string;
+}
+
+export interface ReconciliationPage {
+  mode: 'practice';
+  source: 'practice';
+  asOf: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+  items: ReconciliationItem[];
+}
+
+export interface DatasetItem {
+  /** @pattern ^[a-f0-9]{64}$ */
+  datasetHash: string;
+  source: string;
+  instrument: string;
+  granularity: string;
+  /** @minimum 0 */
+  candleCount: number;
+  /** @nullable */
+  startTime: string | null;
+  /** @nullable */
+  endTime: string | null;
+  priceComponents: string;
+  qualityStatus: string;
+  qualityFlags: string[];
+  calendarVersion: string;
+  createdAt: string;
+}
+
+export interface DatasetPage {
+  mode: 'simulation';
+  source: 'dataset_registry';
+  asOf: string;
+  items: DatasetItem[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
+export type StrategyItemParameters = { [key: string]: unknown };
+
+export interface StrategyItem {
+  id: string;
+  strategyId: string;
+  semanticVersion: string;
+  /** @pattern ^[a-f0-9]{64}$ */
+  contentHash: string;
+  approved: boolean;
+  parameters: StrategyItemParameters;
+  createdAt: string;
+}
+
+export interface StrategyPage {
+  mode: 'simulation';
+  source: 'owner_strategy_registry';
+  asOf: string;
+  items: StrategyItem[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
+export type RiskPolicyItemPolicy = { [key: string]: unknown };
+
+export interface RiskPolicyItem {
+  id: string;
+  policyId: string;
+  semanticVersion: string;
+  /** @pattern ^[a-f0-9]{64}$ */
+  contentHash: string;
+  approved: boolean;
+  policy: RiskPolicyItemPolicy;
+  createdAt: string;
+}
+
+export interface RiskPolicyPage {
+  mode: 'simulation';
+  source: 'owner_risk_policy_registry';
+  asOf: string;
+  items: RiskPolicyItem[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
 export type ReadinessStatusState = typeof ReadinessStatusState[keyof typeof ReadinessStatusState];
 
 
@@ -323,6 +558,143 @@ export type GetEngineActivityParams = {
 };
 
 export type GetEngineAuditParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListPracticeOrdersParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+  /**
+   * @minLength 1
+   * @maxLength 24
+   */
+  state?: string;
+};
+
+export type ListPracticeFillsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListPracticeTradesParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+  /**
+   * @minLength 1
+   * @maxLength 16
+   */
+  state?: string;
+};
+
+export type ListPracticePositionsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListPracticeRiskDecisionsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListPracticeReconciliationsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListDatasetsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+  /**
+   * @minLength 3
+   * @maxLength 16
+   */
+  instrument?: string;
+  /**
+   * @minLength 2
+   * @maxLength 8
+   */
+  granularity?: string;
+};
+
+export type ListStrategiesParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListRiskPoliciesParams = {
   /**
    * @minimum 1
    * @maximum 100

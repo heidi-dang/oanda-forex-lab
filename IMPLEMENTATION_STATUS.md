@@ -189,11 +189,11 @@ No Practice credentials are required for development or offline tests.
 - The public sign-in screen was visually checked at 390 × 844. The API
   readiness check reports `owner_auth_not_configured`; therefore private
   dashboard screens could not be signed into or visually checked in-browser.
-- The current API does not expose account summaries, backtest job/list/cancel
-  operations, activity feeds, or audit history. The corresponding screens
-  clearly report those gaps instead of showing fake data. Research-run,
-  activity-filter, and signed-in responsive E2E acceptance checks remain
-  incomplete.
+- Account summaries, activity feeds, audit history, and bounded Practice
+  history reads are now available through authenticated API routes. Durable
+  research job/list/cancel, report/export access, local-paper portfolio routes,
+  research-run flows, activity-filter coverage, and signed-in responsive E2E
+  acceptance checks remain incomplete.
 - No Practice credentials or OANDA requests were used. Practice order
   submission remains disabled.
 - Gate result: NOT PASSED. Phase 6 remains blocked until the missing API
@@ -218,7 +218,7 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S2 | Independent simulation accounting, dated costs, stress, uncertainty | PASS — `4c89506af380fbf59029e3e6cdd2940f27720081`; Actions run 51623028144 passed |
 | S3 | Authoritative risk and bounded read adapter | PASS — `ef7c1f56feb48bae475ef72f791baf88f80db753`; Actions run 51631012351 passed |
 | S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
-| S5 | Authentication, API, and persistence remediation | Not started — S4 passed; S5 is eligible |
+| S5 | Authentication, API, and persistence remediation | In progress — auth hardening, bounded catalog/history APIs, and local verification are complete; research-job/report/export and paper API coverage plus exact-head CI remain |
 | S6 | Local paper and durable research jobs | Blocked — S5 gate must pass first |
 | S7 | Mobile dashboard and authenticated workflows | Blocked — S6 gate must pass first |
 | S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
@@ -438,4 +438,45 @@ Practice submission. See [`docs/evidence/S3.md`](docs/evidence/S3.md).
 still has no connected authoritative production risk snapshot producer; broker
 submission and live trading remain unavailable. See
 [`docs/evidence/S4.md`](docs/evidence/S4.md).
+
+### S5 evidence (in progress)
+
+- Scope: authentication and request-boundary hardening; typed API surface;
+  owner/account-scoped persistence reads; local-only research and paper
+  persistence foundation. S4 passed before S5 began.
+- Local implementation now adds owner-authenticated, bounded dataset,
+  strategy-version, risk-policy, order, fill, trade, position, risk-decision,
+  and reconciliation reads. Fill and decision responses omit raw broker and
+  risk-context payloads. No new migration was required; migration `0010` was
+  already added in the preceding persistence work package.
+- The OpenAPI source and generated TypeScript/Zod clients describe 27 live
+  FastAPI operations. The route check also compares query/path parameter
+  names, requiredness, and bounded schema constraints.
+- `bash scripts/verify.sh`: PASS locally — 250 tests passed, 5 PostgreSQL-only
+  tests skipped because `TEST_POSTGRES_URL` is provided by CI, 84.66% total
+  coverage, Ruff, mypy, Python dependency audit, SQLite fresh/prior-revision
+  migration upgrade/downgrade checks, workspace typechecks, and frontend build.
+  Two upstream TestClient deprecation warnings remain.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — 3 Chromium
+  tests cover fail-closed public state, clearing failed login passwords, and
+  preventing previous-session cache leakage after logout/re-login.
+- `pnpm --filter @workspace/api-spec run codegen`: PASS.
+  `uv run --locked python -m scripts.check_openapi_contract`: PASS — 27
+  operations and query/path constraints match.
+- The API workflow restarted successfully and `/api/healthz` returned HTTP 200.
+- GitHub Actions run [51705728691](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51705728691)
+  passed on parent commit `79d64acb614cc8abbfeb572e1dc1a566c98b2225`; it predates
+  the current catalog/history additions. Current changes still need a commit
+  and exact-head Actions verification. The earlier `761a5bc` Actions run failed
+  only because the PostgreSQL restore client was newer than the CI server;
+  run 51705728691 passed after using PostgreSQL 16-matched dump/restore tools.
+- Research job create/list/cancel, report/export access, and local paper
+  portfolio API coverage remain incomplete. Do not treat the S5 gate as passed
+  or start S6 until those API requirements and exact-head CI pass.
+- No broker credentials or requests were used. The API still defaults to
+  simulation, Practice submission remains disabled, and no broker orders,
+  deployment, or main merge occurred.
+
+**S5 acceptance gate: NOT PASSED.** Remaining work and current evidence are
+tracked in [`docs/evidence/S5.md`](docs/evidence/S5.md); S6 remains blocked.
 

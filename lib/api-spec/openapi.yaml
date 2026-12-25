@@ -16,6 +16,8 @@ tags:
     description: Single-owner session operations
   - name: engine
     description: Owner-authenticated, fail-closed Practice lifecycle controls
+  - name: catalog
+    description: Owner-authenticated immutable dataset and version registries
 paths:
   /healthz:
     get:
@@ -475,6 +477,334 @@ paths:
           $ref: "#/components/responses/ApiError"
         default:
           $ref: "#/components/responses/ApiError"
+  /v1/engine/orders:
+    get:
+      operationId: listPracticeOrders
+      tags: [engine]
+      summary: List bounded account-scoped Practice order intents
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - in: query
+          name: state
+          schema: { type: string, minLength: 1, maxLength: 24 }
+      responses:
+        "200":
+          description: Sanitized Practice order intents for the configured account.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/fills:
+    get:
+      operationId: listPracticeFills
+      tags: [engine]
+      summary: List sanitized account-scoped Practice fills
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Safe fill fields only; broker payloads and account IDs are omitted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FillPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/trades:
+    get:
+      operationId: listPracticeTrades
+      tags: [engine]
+      summary: List bounded account-scoped Practice trades
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - in: query
+          name: state
+          schema: { type: string, minLength: 1, maxLength: 16 }
+      responses:
+        "200":
+          description: Sanitized projected trades for the configured account.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TradePage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/positions:
+    get:
+      operationId: listPracticePositions
+      tags: [engine]
+      summary: List current account-scoped Practice positions
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Open projected trades only; values are not simulated or inferred.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PositionPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/decisions:
+    get:
+      operationId: listPracticeRiskDecisions
+      tags: [engine]
+      summary: List sanitized Practice risk decisions
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Decision state and hashes only; raw risk context is omitted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RiskDecisionPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/reconciliations:
+    get:
+      operationId: listPracticeReconciliations
+      tags: [engine]
+      summary: List account-scoped Practice reconciliation results
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Bounded reconciliation history for the configured account.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReconciliationPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/datasets:
+    get:
+      operationId: listDatasets
+      tags: [catalog]
+      summary: List immutable historical datasets
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - in: query
+          name: instrument
+          schema: { type: string, minLength: 3, maxLength: 16 }
+        - in: query
+          name: granularity
+          schema: { type: string, minLength: 2, maxLength: 8 }
+      responses:
+        "200":
+          description: Bounded immutable dataset metadata; candle rows are not returned.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetPage"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/datasets/{dataset_hash}:
+    get:
+      operationId: getDataset
+      tags: [catalog]
+      summary: Read immutable dataset metadata
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: dataset_hash
+          required: true
+          schema:
+            type: string
+            minLength: 64
+            maxLength: 64
+            pattern: "^[a-f0-9]{64}$"
+      responses:
+        "200":
+          description: Dataset metadata without candle or sealed holdout leakage.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetItem"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/strategies:
+    get:
+      operationId: listStrategies
+      tags: [catalog]
+      summary: List approved owner strategy versions
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Bounded approved versions owned by the authenticated workspace.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StrategyPage"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/risk-policies:
+    get:
+      operationId: listRiskPolicies
+      tags: [catalog]
+      summary: List approved owner risk policy versions
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Bounded approved policies owned by the authenticated workspace.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskPolicyPage"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
 components:
   headers:
     RequestId:
@@ -584,6 +914,235 @@ components:
         marginAvailable: { type: ["string", "null"] }
       required:
         [available, mode, source, asOf, currency, balance, nav, marginAvailable]
+    OrderItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        instrument: { type: string }
+        strategyId: { type: string }
+        signedUnits: { type: string }
+        stopLossPrice: { type: string }
+        state: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, instrument, strategyId, signedUnits, stopLossPrice, state, createdAt, updatedAt]
+    OrderPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrderItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    FillItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        orderId: { type: ["string", "null"] }
+        tradeId: { type: ["string", "null"] }
+        instrument: { type: ["string", "null"] }
+        signedUnits: { type: ["string", "null"] }
+        price: { type: ["string", "null"] }
+        realizedPl: { type: ["string", "null"] }
+        commission: { type: ["string", "null"] }
+        financing: { type: ["string", "null"] }
+        observedAt: { type: ["string", "null"], format: date-time }
+      required:
+        [id, orderId, tradeId, instrument, signedUnits, price, realizedPl,
+         commission, financing, observedAt]
+    FillPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/FillItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    TradeItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        intentId: { type: ["string", "null"] }
+        instrument: { type: string }
+        signedUnits: { type: string }
+        entryPrice: { type: string }
+        state: { type: string }
+        updatedAt: { type: string, format: date-time }
+      required: [id, intentId, instrument, signedUnits, entryPrice, state, updatedAt]
+    TradePage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TradeItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    PositionItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        instrument: { type: string }
+        signedUnits: { type: string }
+        entryPrice: { type: string }
+        observedAt: { type: string, format: date-time }
+      required: [id, instrument, signedUnits, entryPrice, observedAt]
+    PositionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PositionItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    RiskDecisionItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        decision: { type: string }
+        riskSnapshotId: { type: ["string", "null"] }
+        decisionHash: { type: ["string", "null"] }
+        errorCode: { type: ["string", "null"] }
+        observedAt: { type: string, format: date-time }
+      required: [id, decision, riskSnapshotId, decisionHash, errorCode, observedAt]
+    RiskDecisionPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/RiskDecisionItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    ReconciliationItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [clean, drift, failed] }
+        lastTransactionId: { type: string }
+        snapshotHash: { type: string }
+        discrepancyCodes:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, status, lastTransactionId, snapshotHash, discrepancyCodes, createdAt]
+    ReconciliationPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: practice }
+        source: { type: string, const: practice }
+        asOf: { type: string, format: date-time }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ReconciliationItem" }
+      required: [mode, source, asOf, nextOffset, items]
+    DatasetItem:
+      type: object
+      additionalProperties: false
+      properties:
+        datasetHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        source: { type: string }
+        instrument: { type: string }
+        granularity: { type: string }
+        candleCount: { type: integer, minimum: 0 }
+        startTime: { type: ["string", "null"], format: date-time }
+        endTime: { type: ["string", "null"], format: date-time }
+        priceComponents: { type: string }
+        qualityStatus: { type: string }
+        qualityFlags:
+          type: array
+          items: { type: string }
+        calendarVersion: { type: string }
+        createdAt: { type: string, format: date-time }
+      required:
+        [datasetHash, source, instrument, granularity, candleCount, startTime, endTime,
+         priceComponents, qualityStatus, qualityFlags, calendarVersion, createdAt]
+    DatasetPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: dataset_registry }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DatasetItem" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
+    StrategyItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        strategyId: { type: string }
+        semanticVersion: { type: string }
+        contentHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        approved: { type: boolean }
+        parameters: { type: object }
+        createdAt: { type: string, format: date-time }
+      required: [id, strategyId, semanticVersion, contentHash, approved, parameters, createdAt]
+    StrategyPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: owner_strategy_registry }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StrategyItem" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
+    RiskPolicyItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        policyId: { type: string }
+        semanticVersion: { type: string }
+        contentHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        approved: { type: boolean }
+        policy: { type: object }
+        createdAt: { type: string, format: date-time }
+      required: [id, policyId, semanticVersion, contentHash, approved, policy, createdAt]
+    RiskPolicyPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: owner_risk_policy_registry }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/RiskPolicyItem" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
     ReadinessStatus:
       type: object
       properties:

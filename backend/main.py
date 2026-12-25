@@ -14,7 +14,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.api.auth import router as auth_router
+from backend.api.catalog import router as catalog_router
 from backend.api.execution import router as execution_router
+from backend.api.history import router as history_router
 from backend.brokers.oanda_practice_orders import PracticeOrderClient
 from backend.brokers.oanda_read_only import PracticeReadOnlyClient
 from backend.core.config import Settings
@@ -166,7 +168,9 @@ def create_app(
         return status.model_dump(mode="json", by_alias=True)
 
     application.include_router(auth_router)
+    application.include_router(catalog_router)
     application.include_router(execution_router)
+    application.include_router(history_router)
     return application
 
 

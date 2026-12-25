@@ -352,3 +352,419 @@ export const GetAccountSummaryResponse = zod.object({
   "nav": zod.string().nullable(),
   "marginAvailable": zod.string().nullable()
 })
+
+
+/**
+ * @summary List bounded account-scoped Practice order intents
+ */
+export const listPracticeOrdersQueryLimitDefault = 25;
+export const listPracticeOrdersQueryLimitMin = 1;
+export const listPracticeOrdersQueryLimitMax = 100;
+
+export const listPracticeOrdersQueryOffsetDefault = 0;
+export const listPracticeOrdersQueryOffsetMin = 0;
+export const listPracticeOrdersQueryOffsetMax = 10000;
+
+export const listPracticeOrdersQueryStateMin = 1;
+export const listPracticeOrdersQueryStateMax = 24;
+
+
+
+export const ListPracticeOrdersQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticeOrdersQueryLimitMin).max(listPracticeOrdersQueryLimitMax).default(listPracticeOrdersQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticeOrdersQueryOffsetMin).max(listPracticeOrdersQueryOffsetMax).default(listPracticeOrdersQueryOffsetDefault),
+  "state": zod.coerce.string().min(listPracticeOrdersQueryStateMin).max(listPracticeOrdersQueryStateMax).optional()
+})
+
+export const listPracticeOrdersResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticeOrdersResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticeOrdersResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "instrument": zod.string(),
+  "strategyId": zod.string(),
+  "signedUnits": zod.string(),
+  "stopLossPrice": zod.string(),
+  "state": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List sanitized account-scoped Practice fills
+ */
+export const listPracticeFillsQueryLimitDefault = 25;
+export const listPracticeFillsQueryLimitMin = 1;
+export const listPracticeFillsQueryLimitMax = 100;
+
+export const listPracticeFillsQueryOffsetDefault = 0;
+export const listPracticeFillsQueryOffsetMin = 0;
+export const listPracticeFillsQueryOffsetMax = 10000;
+
+
+
+export const ListPracticeFillsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticeFillsQueryLimitMin).max(listPracticeFillsQueryLimitMax).default(listPracticeFillsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticeFillsQueryOffsetMin).max(listPracticeFillsQueryOffsetMax).default(listPracticeFillsQueryOffsetDefault)
+})
+
+export const listPracticeFillsResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticeFillsResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticeFillsResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "orderId": zod.string().nullable(),
+  "tradeId": zod.string().nullable(),
+  "instrument": zod.string().nullable(),
+  "signedUnits": zod.string().nullable(),
+  "price": zod.string().nullable(),
+  "realizedPl": zod.string().nullable(),
+  "commission": zod.string().nullable(),
+  "financing": zod.string().nullable(),
+  "observedAt": zod.coerce.date().nullable()
+}))
+})
+
+
+/**
+ * @summary List bounded account-scoped Practice trades
+ */
+export const listPracticeTradesQueryLimitDefault = 25;
+export const listPracticeTradesQueryLimitMin = 1;
+export const listPracticeTradesQueryLimitMax = 100;
+
+export const listPracticeTradesQueryOffsetDefault = 0;
+export const listPracticeTradesQueryOffsetMin = 0;
+export const listPracticeTradesQueryOffsetMax = 10000;
+
+export const listPracticeTradesQueryStateMin = 1;
+export const listPracticeTradesQueryStateMax = 16;
+
+
+
+export const ListPracticeTradesQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticeTradesQueryLimitMin).max(listPracticeTradesQueryLimitMax).default(listPracticeTradesQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticeTradesQueryOffsetMin).max(listPracticeTradesQueryOffsetMax).default(listPracticeTradesQueryOffsetDefault),
+  "state": zod.coerce.string().min(listPracticeTradesQueryStateMin).max(listPracticeTradesQueryStateMax).optional()
+})
+
+export const listPracticeTradesResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticeTradesResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticeTradesResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "intentId": zod.string().nullable(),
+  "instrument": zod.string(),
+  "signedUnits": zod.string(),
+  "entryPrice": zod.string(),
+  "state": zod.string(),
+  "updatedAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List current account-scoped Practice positions
+ */
+export const listPracticePositionsQueryLimitDefault = 25;
+export const listPracticePositionsQueryLimitMin = 1;
+export const listPracticePositionsQueryLimitMax = 100;
+
+export const listPracticePositionsQueryOffsetDefault = 0;
+export const listPracticePositionsQueryOffsetMin = 0;
+export const listPracticePositionsQueryOffsetMax = 10000;
+
+
+
+export const ListPracticePositionsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticePositionsQueryLimitMin).max(listPracticePositionsQueryLimitMax).default(listPracticePositionsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticePositionsQueryOffsetMin).max(listPracticePositionsQueryOffsetMax).default(listPracticePositionsQueryOffsetDefault)
+})
+
+export const listPracticePositionsResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticePositionsResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticePositionsResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "instrument": zod.string(),
+  "signedUnits": zod.string(),
+  "entryPrice": zod.string(),
+  "observedAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List sanitized Practice risk decisions
+ */
+export const listPracticeRiskDecisionsQueryLimitDefault = 25;
+export const listPracticeRiskDecisionsQueryLimitMin = 1;
+export const listPracticeRiskDecisionsQueryLimitMax = 100;
+
+export const listPracticeRiskDecisionsQueryOffsetDefault = 0;
+export const listPracticeRiskDecisionsQueryOffsetMin = 0;
+export const listPracticeRiskDecisionsQueryOffsetMax = 10000;
+
+
+
+export const ListPracticeRiskDecisionsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticeRiskDecisionsQueryLimitMin).max(listPracticeRiskDecisionsQueryLimitMax).default(listPracticeRiskDecisionsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticeRiskDecisionsQueryOffsetMin).max(listPracticeRiskDecisionsQueryOffsetMax).default(listPracticeRiskDecisionsQueryOffsetDefault)
+})
+
+export const listPracticeRiskDecisionsResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticeRiskDecisionsResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticeRiskDecisionsResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "decision": zod.string(),
+  "riskSnapshotId": zod.string().nullable(),
+  "decisionHash": zod.string().nullable(),
+  "errorCode": zod.string().nullable(),
+  "observedAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List account-scoped Practice reconciliation results
+ */
+export const listPracticeReconciliationsQueryLimitDefault = 25;
+export const listPracticeReconciliationsQueryLimitMin = 1;
+export const listPracticeReconciliationsQueryLimitMax = 100;
+
+export const listPracticeReconciliationsQueryOffsetDefault = 0;
+export const listPracticeReconciliationsQueryOffsetMin = 0;
+export const listPracticeReconciliationsQueryOffsetMax = 10000;
+
+
+
+export const ListPracticeReconciliationsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPracticeReconciliationsQueryLimitMin).max(listPracticeReconciliationsQueryLimitMax).default(listPracticeReconciliationsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPracticeReconciliationsQueryOffsetMin).max(listPracticeReconciliationsQueryOffsetMax).default(listPracticeReconciliationsQueryOffsetDefault)
+})
+
+export const listPracticeReconciliationsResponseNextOffsetMin = 0;
+
+
+
+export const ListPracticeReconciliationsResponse = zod.object({
+  "mode": zod.literal("practice"),
+  "source": zod.literal("practice"),
+  "asOf": zod.coerce.date(),
+  "nextOffset": zod.int().min(listPracticeReconciliationsResponseNextOffsetMin).nullable(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['clean', 'drift', 'failed']),
+  "lastTransactionId": zod.string(),
+  "snapshotHash": zod.string(),
+  "discrepancyCodes": zod.array(zod.string()),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary List immutable historical datasets
+ */
+export const listDatasetsQueryLimitDefault = 25;
+export const listDatasetsQueryLimitMin = 1;
+export const listDatasetsQueryLimitMax = 100;
+
+export const listDatasetsQueryOffsetDefault = 0;
+export const listDatasetsQueryOffsetMin = 0;
+export const listDatasetsQueryOffsetMax = 10000;
+
+export const listDatasetsQueryInstrumentMin = 3;
+export const listDatasetsQueryInstrumentMax = 16;
+
+export const listDatasetsQueryGranularityMin = 2;
+export const listDatasetsQueryGranularityMax = 8;
+
+
+
+export const ListDatasetsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listDatasetsQueryLimitMin).max(listDatasetsQueryLimitMax).default(listDatasetsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listDatasetsQueryOffsetMin).max(listDatasetsQueryOffsetMax).default(listDatasetsQueryOffsetDefault),
+  "instrument": zod.coerce.string().min(listDatasetsQueryInstrumentMin).max(listDatasetsQueryInstrumentMax).optional(),
+  "granularity": zod.coerce.string().min(listDatasetsQueryGranularityMin).max(listDatasetsQueryGranularityMax).optional()
+})
+
+export const listDatasetsResponseItemsItemDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const listDatasetsResponseItemsItemCandleCountMin = 0;
+
+export const listDatasetsResponseNextOffsetMin = 0;
+
+
+
+export const ListDatasetsResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("dataset_registry"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "datasetHash": zod.string().regex(listDatasetsResponseItemsItemDatasetHashRegExp),
+  "source": zod.string(),
+  "instrument": zod.string(),
+  "granularity": zod.string(),
+  "candleCount": zod.int().min(listDatasetsResponseItemsItemCandleCountMin),
+  "startTime": zod.coerce.date().nullable(),
+  "endTime": zod.coerce.date().nullable(),
+  "priceComponents": zod.string(),
+  "qualityStatus": zod.string(),
+  "qualityFlags": zod.array(zod.string()),
+  "calendarVersion": zod.string(),
+  "createdAt": zod.coerce.date()
+})),
+  "nextOffset": zod.int().min(listDatasetsResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary Read immutable dataset metadata
+ */
+export const getDatasetPathDatasetHashMin = 64;
+export const getDatasetPathDatasetHashMax = 64;
+
+
+export const getDatasetPathDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const GetDatasetParams = zod.object({
+  "dataset_hash": zod.coerce.string().min(getDatasetPathDatasetHashMin).max(getDatasetPathDatasetHashMax).regex(getDatasetPathDatasetHashRegExp)
+})
+
+export const getDatasetResponseDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const getDatasetResponseCandleCountMin = 0;
+
+
+
+export const GetDatasetResponse = zod.object({
+  "datasetHash": zod.string().regex(getDatasetResponseDatasetHashRegExp),
+  "source": zod.string(),
+  "instrument": zod.string(),
+  "granularity": zod.string(),
+  "candleCount": zod.int().min(getDatasetResponseCandleCountMin),
+  "startTime": zod.coerce.date().nullable(),
+  "endTime": zod.coerce.date().nullable(),
+  "priceComponents": zod.string(),
+  "qualityStatus": zod.string(),
+  "qualityFlags": zod.array(zod.string()),
+  "calendarVersion": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List approved owner strategy versions
+ */
+export const listStrategiesQueryLimitDefault = 25;
+export const listStrategiesQueryLimitMin = 1;
+export const listStrategiesQueryLimitMax = 100;
+
+export const listStrategiesQueryOffsetDefault = 0;
+export const listStrategiesQueryOffsetMin = 0;
+export const listStrategiesQueryOffsetMax = 10000;
+
+
+
+export const ListStrategiesQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listStrategiesQueryLimitMin).max(listStrategiesQueryLimitMax).default(listStrategiesQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listStrategiesQueryOffsetMin).max(listStrategiesQueryOffsetMax).default(listStrategiesQueryOffsetDefault)
+})
+
+export const listStrategiesResponseItemsItemContentHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const listStrategiesResponseNextOffsetMin = 0;
+
+
+
+export const ListStrategiesResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("owner_strategy_registry"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "strategyId": zod.string(),
+  "semanticVersion": zod.string(),
+  "contentHash": zod.string().regex(listStrategiesResponseItemsItemContentHashRegExp),
+  "approved": zod.boolean(),
+  "parameters": zod.looseObject({
+
+}),
+  "createdAt": zod.coerce.date()
+})),
+  "nextOffset": zod.int().min(listStrategiesResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary List approved owner risk policy versions
+ */
+export const listRiskPoliciesQueryLimitDefault = 25;
+export const listRiskPoliciesQueryLimitMin = 1;
+export const listRiskPoliciesQueryLimitMax = 100;
+
+export const listRiskPoliciesQueryOffsetDefault = 0;
+export const listRiskPoliciesQueryOffsetMin = 0;
+export const listRiskPoliciesQueryOffsetMax = 10000;
+
+
+
+export const ListRiskPoliciesQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listRiskPoliciesQueryLimitMin).max(listRiskPoliciesQueryLimitMax).default(listRiskPoliciesQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listRiskPoliciesQueryOffsetMin).max(listRiskPoliciesQueryOffsetMax).default(listRiskPoliciesQueryOffsetDefault)
+})
+
+export const listRiskPoliciesResponseItemsItemContentHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const listRiskPoliciesResponseNextOffsetMin = 0;
+
+
+
+export const ListRiskPoliciesResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("owner_risk_policy_registry"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "policyId": zod.string(),
+  "semanticVersion": zod.string(),
+  "contentHash": zod.string().regex(listRiskPoliciesResponseItemsItemContentHashRegExp),
+  "approved": zod.boolean(),
+  "policy": zod.looseObject({
+
+}),
+  "createdAt": zod.coerce.date()
+})),
+  "nextOffset": zod.int().min(listRiskPoliciesResponseNextOffsetMin).nullable()
+})

@@ -30,20 +30,39 @@ import type {
   ApiErrorResponse,
   ArmInput,
   AuditPage,
+  DatasetItem,
+  DatasetPage,
   EngineActionResult,
   EngineStatus,
+  FillPage,
   GetEngineActivityParams,
   GetEngineAuditParams,
   HealthStatus,
+  ListDatasetsParams,
+  ListPracticeFillsParams,
+  ListPracticeOrdersParams,
+  ListPracticePositionsParams,
+  ListPracticeReconciliationsParams,
+  ListPracticeRiskDecisionsParams,
+  ListPracticeTradesParams,
+  ListRiskPoliciesParams,
+  ListStrategiesParams,
   LoginInput,
+  OrderPage,
+  PositionPage,
   ReadinessStatus,
+  ReconciliationPage,
   ReconciliationResult,
   ResetFaultInput,
+  RiskDecisionPage,
+  RiskPolicyPage,
   RiskReductionConfirmInput,
   RiskReductionPreview,
   RiskReductionRequest,
   SessionStatus,
-  SystemStatus
+  StrategyPage,
+  SystemStatus,
+  TradePage
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -1564,6 +1583,1079 @@ export function useGetAccountSummary<TData = Awaited<ReturnType<typeof getAccoun
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAccountSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticeOrdersUrl = (params?: ListPracticeOrdersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/orders?${stringifiedParams}` : `/api/v1/engine/orders`
+}
+
+/**
+ * @summary List bounded account-scoped Practice order intents
+ */
+export const listPracticeOrders = async (params?: ListPracticeOrdersParams, options?: Parameters<typeof customFetch>[1]): Promise<OrderPage> => {
+
+  return customFetch<OrderPage>(getListPracticeOrdersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticeOrdersQueryKey = (params?: ListPracticeOrdersParams,) => {
+    return [
+    `/api/v1/engine/orders`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticeOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listPracticeOrders>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticeOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticeOrdersQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticeOrders>>> = ({ signal }) => listPracticeOrders(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticeOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticeOrders>>>
+export type ListPracticeOrdersQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded account-scoped Practice order intents */
+export function useListPracticeOrders<TData = Awaited<ReturnType<typeof listPracticeOrders>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticeOrdersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeOrders>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeOrders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice order intents */
+export function useListPracticeOrders<TData = Awaited<ReturnType<typeof listPracticeOrders>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeOrders>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeOrders>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice order intents */
+export function useListPracticeOrders<TData = Awaited<ReturnType<typeof listPracticeOrders>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice order intents */
+export function useListPracticeOrders<TData = Awaited<ReturnType<typeof listPracticeOrders>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeOrders>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticeOrdersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticeFillsUrl = (params?: ListPracticeFillsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/fills?${stringifiedParams}` : `/api/v1/engine/fills`
+}
+
+/**
+ * @summary List sanitized account-scoped Practice fills
+ */
+export const listPracticeFills = async (params?: ListPracticeFillsParams, options?: Parameters<typeof customFetch>[1]): Promise<FillPage> => {
+
+  return customFetch<FillPage>(getListPracticeFillsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticeFillsQueryKey = (params?: ListPracticeFillsParams,) => {
+    return [
+    `/api/v1/engine/fills`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticeFillsQueryOptions = <TData = Awaited<ReturnType<typeof listPracticeFills>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticeFillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticeFillsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticeFills>>> = ({ signal }) => listPracticeFills(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticeFillsQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticeFills>>>
+export type ListPracticeFillsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List sanitized account-scoped Practice fills */
+export function useListPracticeFills<TData = Awaited<ReturnType<typeof listPracticeFills>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticeFillsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeFills>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeFills>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized account-scoped Practice fills */
+export function useListPracticeFills<TData = Awaited<ReturnType<typeof listPracticeFills>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeFillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeFills>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeFills>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized account-scoped Practice fills */
+export function useListPracticeFills<TData = Awaited<ReturnType<typeof listPracticeFills>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeFillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized account-scoped Practice fills */
+export function useListPracticeFills<TData = Awaited<ReturnType<typeof listPracticeFills>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeFillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeFills>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticeFillsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticeTradesUrl = (params?: ListPracticeTradesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/trades?${stringifiedParams}` : `/api/v1/engine/trades`
+}
+
+/**
+ * @summary List bounded account-scoped Practice trades
+ */
+export const listPracticeTrades = async (params?: ListPracticeTradesParams, options?: Parameters<typeof customFetch>[1]): Promise<TradePage> => {
+
+  return customFetch<TradePage>(getListPracticeTradesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticeTradesQueryKey = (params?: ListPracticeTradesParams,) => {
+    return [
+    `/api/v1/engine/trades`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticeTradesQueryOptions = <TData = Awaited<ReturnType<typeof listPracticeTrades>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticeTradesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticeTradesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticeTrades>>> = ({ signal }) => listPracticeTrades(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticeTradesQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticeTrades>>>
+export type ListPracticeTradesQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded account-scoped Practice trades */
+export function useListPracticeTrades<TData = Awaited<ReturnType<typeof listPracticeTrades>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticeTradesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeTrades>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeTrades>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice trades */
+export function useListPracticeTrades<TData = Awaited<ReturnType<typeof listPracticeTrades>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeTradesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeTrades>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeTrades>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice trades */
+export function useListPracticeTrades<TData = Awaited<ReturnType<typeof listPracticeTrades>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeTradesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded account-scoped Practice trades */
+export function useListPracticeTrades<TData = Awaited<ReturnType<typeof listPracticeTrades>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeTradesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeTrades>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticeTradesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticePositionsUrl = (params?: ListPracticePositionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/positions?${stringifiedParams}` : `/api/v1/engine/positions`
+}
+
+/**
+ * @summary List current account-scoped Practice positions
+ */
+export const listPracticePositions = async (params?: ListPracticePositionsParams, options?: Parameters<typeof customFetch>[1]): Promise<PositionPage> => {
+
+  return customFetch<PositionPage>(getListPracticePositionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticePositionsQueryKey = (params?: ListPracticePositionsParams,) => {
+    return [
+    `/api/v1/engine/positions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticePositionsQueryOptions = <TData = Awaited<ReturnType<typeof listPracticePositions>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticePositionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticePositionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticePositions>>> = ({ signal }) => listPracticePositions(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticePositionsQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticePositions>>>
+export type ListPracticePositionsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List current account-scoped Practice positions */
+export function useListPracticePositions<TData = Awaited<ReturnType<typeof listPracticePositions>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticePositionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticePositions>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticePositions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List current account-scoped Practice positions */
+export function useListPracticePositions<TData = Awaited<ReturnType<typeof listPracticePositions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticePositionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticePositions>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticePositions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List current account-scoped Practice positions */
+export function useListPracticePositions<TData = Awaited<ReturnType<typeof listPracticePositions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticePositionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List current account-scoped Practice positions */
+export function useListPracticePositions<TData = Awaited<ReturnType<typeof listPracticePositions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticePositionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticePositions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticePositionsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticeRiskDecisionsUrl = (params?: ListPracticeRiskDecisionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/decisions?${stringifiedParams}` : `/api/v1/engine/decisions`
+}
+
+/**
+ * @summary List sanitized Practice risk decisions
+ */
+export const listPracticeRiskDecisions = async (params?: ListPracticeRiskDecisionsParams, options?: Parameters<typeof customFetch>[1]): Promise<RiskDecisionPage> => {
+
+  return customFetch<RiskDecisionPage>(getListPracticeRiskDecisionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticeRiskDecisionsQueryKey = (params?: ListPracticeRiskDecisionsParams,) => {
+    return [
+    `/api/v1/engine/decisions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticeRiskDecisionsQueryOptions = <TData = Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticeRiskDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticeRiskDecisionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticeRiskDecisions>>> = ({ signal }) => listPracticeRiskDecisions(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticeRiskDecisionsQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticeRiskDecisions>>>
+export type ListPracticeRiskDecisionsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List sanitized Practice risk decisions */
+export function useListPracticeRiskDecisions<TData = Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticeRiskDecisionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeRiskDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeRiskDecisions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized Practice risk decisions */
+export function useListPracticeRiskDecisions<TData = Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeRiskDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeRiskDecisions>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeRiskDecisions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized Practice risk decisions */
+export function useListPracticeRiskDecisions<TData = Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeRiskDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List sanitized Practice risk decisions */
+export function useListPracticeRiskDecisions<TData = Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeRiskDecisionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeRiskDecisions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticeRiskDecisionsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListPracticeReconciliationsUrl = (params?: ListPracticeReconciliationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/engine/reconciliations?${stringifiedParams}` : `/api/v1/engine/reconciliations`
+}
+
+/**
+ * @summary List account-scoped Practice reconciliation results
+ */
+export const listPracticeReconciliations = async (params?: ListPracticeReconciliationsParams, options?: Parameters<typeof customFetch>[1]): Promise<ReconciliationPage> => {
+
+  return customFetch<ReconciliationPage>(getListPracticeReconciliationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPracticeReconciliationsQueryKey = (params?: ListPracticeReconciliationsParams,) => {
+    return [
+    `/api/v1/engine/reconciliations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPracticeReconciliationsQueryOptions = <TData = Awaited<ReturnType<typeof listPracticeReconciliations>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPracticeReconciliationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPracticeReconciliationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPracticeReconciliations>>> = ({ signal }) => listPracticeReconciliations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPracticeReconciliationsQueryResult = NonNullable<Awaited<ReturnType<typeof listPracticeReconciliations>>>
+export type ListPracticeReconciliationsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List account-scoped Practice reconciliation results */
+export function useListPracticeReconciliations<TData = Awaited<ReturnType<typeof listPracticeReconciliations>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPracticeReconciliationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeReconciliations>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeReconciliations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List account-scoped Practice reconciliation results */
+export function useListPracticeReconciliations<TData = Awaited<ReturnType<typeof listPracticeReconciliations>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeReconciliationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPracticeReconciliations>>,
+          TError,
+          Awaited<ReturnType<typeof listPracticeReconciliations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List account-scoped Practice reconciliation results */
+export function useListPracticeReconciliations<TData = Awaited<ReturnType<typeof listPracticeReconciliations>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeReconciliationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List account-scoped Practice reconciliation results */
+export function useListPracticeReconciliations<TData = Awaited<ReturnType<typeof listPracticeReconciliations>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPracticeReconciliationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPracticeReconciliations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPracticeReconciliationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListDatasetsUrl = (params?: ListDatasetsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/datasets?${stringifiedParams}` : `/api/v1/datasets`
+}
+
+/**
+ * @summary List immutable historical datasets
+ */
+export const listDatasets = async (params?: ListDatasetsParams, options?: Parameters<typeof customFetch>[1]): Promise<DatasetPage> => {
+
+  return customFetch<DatasetPage>(getListDatasetsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDatasetsQueryKey = (params?: ListDatasetsParams,) => {
+    return [
+    `/api/v1/datasets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDatasetsQueryOptions = <TData = Awaited<ReturnType<typeof listDatasets>>, TError = ErrorType<ApiErrorResponse>>(params?: ListDatasetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDatasetsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDatasets>>> = ({ signal }) => listDatasets(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDatasetsQueryResult = NonNullable<Awaited<ReturnType<typeof listDatasets>>>
+export type ListDatasetsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List immutable historical datasets */
+export function useListDatasets<TData = Awaited<ReturnType<typeof listDatasets>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListDatasetsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDatasets>>,
+          TError,
+          Awaited<ReturnType<typeof listDatasets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable historical datasets */
+export function useListDatasets<TData = Awaited<ReturnType<typeof listDatasets>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListDatasetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDatasets>>,
+          TError,
+          Awaited<ReturnType<typeof listDatasets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable historical datasets */
+export function useListDatasets<TData = Awaited<ReturnType<typeof listDatasets>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListDatasetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List immutable historical datasets */
+export function useListDatasets<TData = Awaited<ReturnType<typeof listDatasets>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListDatasetsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDatasets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDatasetsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDatasetUrl = (datasetHash: string,) => {
+
+
+
+
+  return `/api/v1/datasets/${datasetHash}`
+}
+
+/**
+ * @summary Read immutable dataset metadata
+ */
+export const getDataset = async (datasetHash: string, options?: Parameters<typeof customFetch>[1]): Promise<DatasetItem> => {
+
+  return customFetch<DatasetItem>(getGetDatasetUrl(datasetHash),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDatasetQueryKey = (datasetHash: string,) => {
+    return [
+    `/api/v1/datasets/${datasetHash}`
+    ] as const;
+    }
+
+
+export const getGetDatasetQueryOptions = <TData = Awaited<ReturnType<typeof getDataset>>, TError = ErrorType<ApiErrorResponse>>(datasetHash: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDatasetQueryKey(datasetHash);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDataset>>> = ({ signal }) => getDataset(datasetHash, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: datasetHash !== null && datasetHash !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDatasetQueryResult = NonNullable<Awaited<ReturnType<typeof getDataset>>>
+export type GetDatasetQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read immutable dataset metadata */
+export function useGetDataset<TData = Awaited<ReturnType<typeof getDataset>>, TError = ErrorType<ApiErrorResponse>>(
+ datasetHash: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDataset>>,
+          TError,
+          Awaited<ReturnType<typeof getDataset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable dataset metadata */
+export function useGetDataset<TData = Awaited<ReturnType<typeof getDataset>>, TError = ErrorType<ApiErrorResponse>>(
+ datasetHash: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDataset>>,
+          TError,
+          Awaited<ReturnType<typeof getDataset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable dataset metadata */
+export function useGetDataset<TData = Awaited<ReturnType<typeof getDataset>>, TError = ErrorType<ApiErrorResponse>>(
+ datasetHash: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read immutable dataset metadata */
+export function useGetDataset<TData = Awaited<ReturnType<typeof getDataset>>, TError = ErrorType<ApiErrorResponse>>(
+ datasetHash: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDataset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDatasetQueryOptions(datasetHash,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListStrategiesUrl = (params?: ListStrategiesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/strategies?${stringifiedParams}` : `/api/v1/strategies`
+}
+
+/**
+ * @summary List approved owner strategy versions
+ */
+export const listStrategies = async (params?: ListStrategiesParams, options?: Parameters<typeof customFetch>[1]): Promise<StrategyPage> => {
+
+  return customFetch<StrategyPage>(getListStrategiesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStrategiesQueryKey = (params?: ListStrategiesParams,) => {
+    return [
+    `/api/v1/strategies`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListStrategiesQueryOptions = <TData = Awaited<ReturnType<typeof listStrategies>>, TError = ErrorType<ApiErrorResponse>>(params?: ListStrategiesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStrategiesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStrategies>>> = ({ signal }) => listStrategies(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListStrategiesQueryResult = NonNullable<Awaited<ReturnType<typeof listStrategies>>>
+export type ListStrategiesQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List approved owner strategy versions */
+export function useListStrategies<TData = Awaited<ReturnType<typeof listStrategies>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListStrategiesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStrategies>>,
+          TError,
+          Awaited<ReturnType<typeof listStrategies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner strategy versions */
+export function useListStrategies<TData = Awaited<ReturnType<typeof listStrategies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListStrategiesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStrategies>>,
+          TError,
+          Awaited<ReturnType<typeof listStrategies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner strategy versions */
+export function useListStrategies<TData = Awaited<ReturnType<typeof listStrategies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListStrategiesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner strategy versions */
+export function useListStrategies<TData = Awaited<ReturnType<typeof listStrategies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListStrategiesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStrategies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListStrategiesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListRiskPoliciesUrl = (params?: ListRiskPoliciesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/risk-policies?${stringifiedParams}` : `/api/v1/risk-policies`
+}
+
+/**
+ * @summary List approved owner risk policy versions
+ */
+export const listRiskPolicies = async (params?: ListRiskPoliciesParams, options?: Parameters<typeof customFetch>[1]): Promise<RiskPolicyPage> => {
+
+  return customFetch<RiskPolicyPage>(getListRiskPoliciesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListRiskPoliciesQueryKey = (params?: ListRiskPoliciesParams,) => {
+    return [
+    `/api/v1/risk-policies`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListRiskPoliciesQueryOptions = <TData = Awaited<ReturnType<typeof listRiskPolicies>>, TError = ErrorType<ApiErrorResponse>>(params?: ListRiskPoliciesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListRiskPoliciesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRiskPolicies>>> = ({ signal }) => listRiskPolicies(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListRiskPoliciesQueryResult = NonNullable<Awaited<ReturnType<typeof listRiskPolicies>>>
+export type ListRiskPoliciesQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List approved owner risk policy versions */
+export function useListRiskPolicies<TData = Awaited<ReturnType<typeof listRiskPolicies>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListRiskPoliciesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRiskPolicies>>,
+          TError,
+          Awaited<ReturnType<typeof listRiskPolicies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner risk policy versions */
+export function useListRiskPolicies<TData = Awaited<ReturnType<typeof listRiskPolicies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListRiskPoliciesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRiskPolicies>>,
+          TError,
+          Awaited<ReturnType<typeof listRiskPolicies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner risk policy versions */
+export function useListRiskPolicies<TData = Awaited<ReturnType<typeof listRiskPolicies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListRiskPoliciesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List approved owner risk policy versions */
+export function useListRiskPolicies<TData = Awaited<ReturnType<typeof listRiskPolicies>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListRiskPoliciesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRiskPolicies>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListRiskPoliciesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
