@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from hashlib import sha256
 from threading import Event, Thread
+from time import monotonic
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -53,7 +54,7 @@ def run_one_job(sessions: sessionmaker[Session], *, worker: str) -> bool:
         return False
     finally:
         stop.set()
-        renewal.join()
+        renewal.join(timeout=5)
 
 
 def _execute_job(
@@ -66,6 +67,12 @@ def _execute_job(
     experiment_id: str,
     lost: Event,
 ) -> bool:
+    deadline = monotonic() + 900
+
+    def checkpoint() -> None:
+        if lost.is_set() or monotonic() >= deadline:
+            raise RuntimeError("Research execution interrupted")
+
     with sessions() as db:
         inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
     with sessions() as db:
@@ -81,6 +88,7 @@ def _execute_job(
             instrument_spec=inputs.instrument,
             costs=inputs.costs,
             request=inputs.request,
+            checkpoint=checkpoint,
         )
     if lost.is_set():
         return False
