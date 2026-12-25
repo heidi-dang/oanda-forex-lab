@@ -19,6 +19,7 @@ from backend.storage.models import (
     HoldoutReleaseRecord,
     ResearchExperimentEventRecord,
     ResearchExperimentRecord,
+    ResearchJobRecord,
     ResearchTrialRecord,
 )
 
@@ -136,22 +137,57 @@ def begin_trial(
     experiment_id: str,
     owner_key: str,
     input_hash: str,
+    job_id: str | None = None,
+    lease_owner: str | None = None,
+    lease_epoch: int | None = None,
     now: datetime | None = None,
 ) -> ResearchTrialRecord:
     """Atomically allocate and persist the next development trial number."""
     _require_hash(input_hash, "trial input hash")
     instant = _utc_now(now)
     try:
+        if job_id is not None:
+            if lease_owner is None or lease_epoch is None:
+                raise ExperimentStateError("A durable trial requires an active worker lease")
+            job = session.scalar(
+                select(ResearchJobRecord)
+                .where(
+                    ResearchJobRecord.id == job_id,
+                    ResearchJobRecord.owner_key == owner_key,
+                    ResearchJobRecord.execution_mode == "simulation",
+                    ResearchJobRecord.experiment_id == experiment_id,
+                    ResearchJobRecord.state == "running",
+                    ResearchJobRecord.lease_owner == lease_owner,
+                    ResearchJobRecord.lease_epoch == lease_epoch,
+                    ResearchJobRecord.lease_expires_at > instant,
+                    ResearchJobRecord.cancel_requested_at.is_(None),
+                )
+                .with_for_update()
+            )
+            if job is None:
+                raise ExperimentStateError("The research job lease is no longer active")
         experiment = _owned_experiment(
             session, experiment_id=experiment_id, owner_key=owner_key, lock=True
         )
         if experiment.state != "development":
             raise ExperimentStateError("Trials can only be added to a development experiment")
+        if job_id is not None:
+            existing = session.scalar(
+                select(ResearchTrialRecord)
+                .where(ResearchTrialRecord.job_id == job_id)
+                .with_for_update()
+            )
+            if existing is not None:
+                if existing.experiment_id != experiment.id or existing.state != "started":
+                    raise ExperimentStateError("The durable job trial is not resumable")
+                session.commit()
+                return existing
         experiment.trial_count += 1
         experiment.version += 1
         trial = ResearchTrialRecord(
             id=str(uuid4()),
             experiment_id=experiment.id,
+            job_id=job_id,
             trial_number=experiment.trial_count,
             state="started",
             input_hash=input_hash,

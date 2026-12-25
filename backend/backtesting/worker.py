@@ -11,14 +11,29 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.backtesting.experiments import complete_trial
 from backend.backtesting.inputs import load_registered_inputs
-from backend.backtesting.jobs import claim, fail_job, heartbeat, publish_report
+from backend.backtesting.jobs import (
+    JobCancelled,
+    JobInterrupted,
+    JobTimedOut,
+    claim,
+    fail_job,
+    heartbeat,
+    publish_report,
+    requeue,
+)
 from backend.backtesting.service import run_registered_backtest
+from backend.storage.models import ResearchJobRecord
 
 
 def run_worker(sessions: sessionmaker[Session], *, worker: str, shutdown: Event) -> None:
     """Poll the offline queue until the supervisor requests shutdown."""
     while not shutdown.is_set():
-        if not run_one_job(sessions, worker=worker, shutdown=shutdown):
+        try:
+            processed = run_one_job(sessions, worker=worker, shutdown=shutdown)
+        except Exception:
+            # Keep the supervisor alive; never log user input or exception text.
+            processed = False
+        if not processed:
             shutdown.wait(1)
 
 
@@ -36,13 +51,18 @@ def run_one_job(
         owner, experiment_id = job.owner_key, job.experiment_id
     stop = Event()
     lost = Event()
+    cancelled = Event()
 
     def renew() -> None:
         while not stop.wait(15):
             try:
                 with sessions() as db:
                     if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch):
-                        lost.set()
+                        current = db.get(ResearchJobRecord, job_id)
+                        if current is not None and current.cancel_requested_at is not None:
+                            cancelled.set()
+                        else:
+                            lost.set()
                         return
             except Exception:
                 lost.set()
@@ -59,8 +79,21 @@ def run_one_job(
             owner=owner,
             experiment_id=experiment_id,
             lost=lost,
+            cancelled=cancelled,
             shutdown=shutdown,
         )
+    except JobCancelled:
+        with sessions() as db:
+            fail_job(db, job_id=job_id, worker=worker, epoch=epoch)
+        return False
+    except JobInterrupted:
+        with sessions() as db:
+            requeue(db, job_id=job_id, worker=worker, epoch=epoch)
+        return False
+    except JobTimedOut:
+        with sessions() as db:
+            fail_job(db, job_id=job_id, worker=worker, epoch=epoch, error_code="JOB_TIMEOUT")
+        return False
     except Exception:
         with sessions() as db:
             fail_job(db, job_id=job_id, worker=worker, epoch=epoch)
@@ -79,6 +112,7 @@ def _execute_job(
     owner: str,
     experiment_id: str,
     lost: Event,
+    cancelled: Event,
     shutdown: Event | None = None,
 ) -> bool:
     deadline = monotonic() + 900
@@ -88,8 +122,12 @@ def _execute_job(
         pending_trial.append((trial_id, report_id))
 
     def checkpoint() -> None:
-        if lost.is_set() or monotonic() >= deadline or (shutdown is not None and shutdown.is_set()):
-            raise RuntimeError("Research execution interrupted")
+        if cancelled.is_set():
+            raise JobCancelled()
+        if lost.is_set() or (shutdown is not None and shutdown.is_set()):
+            raise JobInterrupted()
+        if monotonic() >= deadline:
+            raise JobTimedOut()
 
     with sessions() as db:
         inputs = load_registered_inputs(db, owner_key=owner, experiment_id=experiment_id)
@@ -108,12 +146,24 @@ def _execute_job(
             request=inputs.request,
             checkpoint=checkpoint,
             defer_success=defer_success,
+            job_id=job_id,
+            lease_owner=worker,
+            lease_epoch=epoch,
         )
     if lost.is_set():
         return False
     checkpoint()
     with sessions() as db:
         if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=90):
+            current = db.get(ResearchJobRecord, job_id)
+            if current is not None and current.cancel_requested_at is not None:
+                trial_id, _report_id = pending_trial[0]
+                complete_trial(
+                    db,
+                    trial_id=trial_id,
+                    owner_key=owner,
+                    state="cancelled",
+                )
             return False
         if report.holdout_disclosure != "sealed" or report.manifest.holdout_inspected:
             raise ValueError("Unsealed research report")
@@ -145,7 +195,7 @@ def _execute_job(
             )
 
         checkpoint()
-        return publish_report(
+        published = publish_report(
             db,
             job_id=job_id,
             worker=worker,
@@ -155,3 +205,14 @@ def _execute_job(
             metrics_json=artifact,
             finalize_trial=finalize_trial,
         )
+        if not published:
+            current = db.get(ResearchJobRecord, job_id)
+            if current is not None and current.cancel_requested_at is not None:
+                trial_id, _report_id = pending_trial[0]
+                complete_trial(
+                    db,
+                    trial_id=trial_id,
+                    owner_key=owner,
+                    state="cancelled",
+                )
+        return published

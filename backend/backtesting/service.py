@@ -8,6 +8,7 @@ from hashlib import sha256
 
 from sqlalchemy.orm import Session
 
+from backend.backtesting.jobs import JobCancelled, JobInterrupted, JobTimedOut
 from backend.backtesting.experiments import (
     ExperimentStateError,
     begin_trial,
@@ -73,6 +74,9 @@ def run_registered_backtest(
     request: BacktestRequest,
     checkpoint: Callable[[], None] | None = None,
     defer_success: Callable[[str, str], None] | None = None,
+    job_id: str | None = None,
+    lease_owner: str | None = None,
+    lease_epoch: int | None = None,
 ) -> BacktestReport:
     """Run and persist one development attempt using registry-derived trial count."""
     experiment = get_experiment(
@@ -97,11 +101,34 @@ def run_registered_backtest(
         experiment_id=experiment.id,
         owner_key=owner_key,
         input_hash=input_hash,
+        job_id=job_id,
+        lease_owner=lease_owner,
+        lease_epoch=lease_epoch,
     )
     try:
         report = run_backtest(
             batch, strategy, instrument_spec, costs, request, checkpoint=checkpoint
         )
+    except JobInterrupted:
+        # A graceful restart or lost lease may retry the same durable trial.
+        raise
+    except JobCancelled:
+        complete_trial(
+            session,
+            trial_id=trial.id,
+            owner_key=owner_key,
+            state="cancelled",
+        )
+        raise
+    except JobTimedOut:
+        complete_trial(
+            session,
+            trial_id=trial.id,
+            owner_key=owner_key,
+            state="failed",
+            error_code="JOB_TIMEOUT",
+        )
+        raise
     except Exception:
         complete_trial(
             session,

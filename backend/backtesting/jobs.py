@@ -5,15 +5,53 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.storage.models import ResearchExperimentRecord, ResearchJobRecord, ResearchReportRecord
+from backend.backtesting.experiments import complete_trial
+from backend.storage.models import (
+    ResearchExperimentRecord,
+    ResearchJobRecord,
+    ResearchReportRecord,
+    ResearchTrialRecord,
+)
 
 
 class JobConflict(ValueError):
     pass
+
+
+class JobLimit(ValueError):
+    pass
+
+
+class JobCancelled(Exception):
+    """Cooperative cancellation requested by the owner."""
+
+
+class JobInterrupted(Exception):
+    """Worker shutdown or lease loss; the job may be retried safely."""
+
+
+class JobTimedOut(Exception):
+    """A bounded job exceeded its execution deadline."""
+
+
+def existing_for_key(
+    db: Session, *, owner: str, key: str, request_hash: str
+) -> ResearchJobRecord | None:
+    key_hash = sha256(key.encode()).hexdigest()
+    existing = db.scalar(
+        select(ResearchJobRecord).where(
+            ResearchJobRecord.owner_key == owner,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.idempotency_key_hash == key_hash,
+        )
+    )
+    if existing is not None and existing.request_hash != request_hash:
+        raise JobConflict("Idempotency key already bound to another request")
+    return existing
 
 
 def enqueue(
@@ -25,7 +63,24 @@ def enqueue(
         ResearchJobRecord.execution_mode == "simulation",
         ResearchJobRecord.idempotency_key_hash == key_hash,
     )
-    existing = db.scalar(query)
+    existing = existing_for_key(db, owner=owner, key=key, request_hash=request_hash)
+    if existing is not None:
+        return existing
+    if db.get_bind().dialect.name == "postgresql":
+        advisory_key = int.from_bytes(sha256(owner.encode()).digest()[:8], "big", signed=True)
+        db.execute(select(func.pg_advisory_xact_lock(advisory_key)))
+        existing = existing_for_key(db, owner=owner, key=key, request_hash=request_hash)
+        if existing is not None:
+            return existing
+    active_count = db.scalar(
+        select(func.count(ResearchJobRecord.id)).where(
+            ResearchJobRecord.owner_key == owner,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.state.in_(["queued", "running", "cancel_requested"]),
+        )
+    )
+    if (active_count or 0) >= 1:
+        raise JobLimit("Owner research job limit reached")
     if existing is None:
         experiment = db.scalar(
             select(ResearchExperimentRecord).where(
@@ -58,7 +113,7 @@ def enqueue(
             existing = db.scalar(query)
             if existing is None:
                 raise
-    if existing.request_hash != request_hash or existing.experiment_id != experiment_id:
+    if existing.request_hash != request_hash:
         raise JobConflict("Idempotency key already bound to another request")
     return existing
 
@@ -92,8 +147,8 @@ def cancel(db: Session, *, owner: str, job_id: str) -> ResearchJobRecord | None:
 
 
 def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
-    if db.get_bind().dialect.name != "postgresql":
-        raise JobConflict("Worker leasing requires PostgreSQL")
+    if db.get_bind().dialect.name not in {"postgresql", "sqlite"}:
+        raise JobConflict("Worker leasing requires a transactional database")
     if not 1 <= len(worker) <= 64:
         raise JobConflict("Invalid worker identity")
     now = datetime.now(UTC)
@@ -128,6 +183,21 @@ def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
         db.commit()
         return None
     if row.attempt >= 3:
+        trial = db.scalar(
+            select(ResearchTrialRecord)
+            .where(ResearchTrialRecord.job_id == row.id, ResearchTrialRecord.state == "started")
+            .with_for_update()
+        )
+        if trial is not None:
+            complete_trial(
+                db,
+                trial_id=trial.id,
+                owner_key=row.owner_key,
+                state="failed",
+                error_code="RETRY_LIMIT_EXCEEDED",
+                now=now,
+                commit=False,
+            )
         row.state = "failed"
         row.stage = "failed"
         row.error_code = "RETRY_LIMIT_EXCEEDED"
@@ -189,6 +259,39 @@ def heartbeat(
     return True
 
 
+def requeue(
+    db: Session, *, job_id: str, worker: str, epoch: int
+) -> bool:
+    """Release a still-owned job after graceful worker interruption."""
+    now = datetime.now(UTC)
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.lease_owner == worker,
+            ResearchJobRecord.lease_epoch == epoch,
+            ResearchJobRecord.state == "running",
+            ResearchJobRecord.cancel_requested_at.is_(None),
+            ResearchJobRecord.lease_expires_at > now,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        db.rollback()
+        return False
+    row.state = "queued"
+    row.stage = "queued"
+    row.progress = 0
+    row.lease_owner = None
+    row.lease_expires_at = None
+    row.heartbeat_at = now
+    row.updated_at = now
+    db.commit()
+    return True
+
+
 def publish_report(
     db: Session,
     *,
@@ -201,8 +304,8 @@ def publish_report(
     finalize_trial: Callable[[], None] | None = None,
 ) -> bool:
     """Atomically publish a sealed report and complete its currently leased job."""
-    if db.get_bind().dialect.name != "postgresql":
-        raise JobConflict("Report publication requires PostgreSQL")
+    if db.get_bind().dialect.name not in {"postgresql", "sqlite"}:
+        raise JobConflict("Report publication requires a transactional database")
     row = db.scalar(
         select(ResearchJobRecord)
         .where(
@@ -259,7 +362,14 @@ def publish_report(
     return True
 
 
-def fail_job(db: Session, *, job_id: str, worker: str, epoch: int) -> bool:
+def fail_job(
+    db: Session,
+    *,
+    job_id: str,
+    worker: str,
+    epoch: int,
+    error_code: str = "RESEARCH_EXECUTION_FAILED",
+) -> bool:
     """Record a sanitized terminal failure only while the worker owns the lease."""
     row = db.scalar(
         select(ResearchJobRecord)
@@ -280,7 +390,7 @@ def fail_job(db: Session, *, job_id: str, worker: str, epoch: int) -> bool:
     cancelled = row.cancel_requested_at is not None
     row.state = "cancelled" if cancelled else "failed"
     row.stage = row.state
-    row.error_code = None if cancelled else "RESEARCH_EXECUTION_FAILED"
+    row.error_code = None if cancelled else error_code
     row.completed_at = now
     row.updated_at = now
     row.lease_owner = None

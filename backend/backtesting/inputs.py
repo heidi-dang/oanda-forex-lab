@@ -49,24 +49,7 @@ def load_registered_inputs(db: Session, *, owner_key: str, experiment_id: str) -
     ).one_or_none()
     if record is None:
         raise ExperimentStateError("Approved strategy version unavailable")
-    strategy: Strategy
-    match record.strategy_id:
-        case "NO_TRADE":
-            if json.loads(record.parameters_json) != {}:
-                raise ExperimentStateError("Invalid no-trade parameters")
-            strategy = NoTradeStrategy()
-        case "EMA_CROSS":
-            strategy = EmaCrossStrategy(EmaCrossParams.model_validate_json(record.parameters_json))
-        case "RSI_REVERT":
-            strategy = RsiRevertStrategy(
-                RsiRevertParams.model_validate_json(record.parameters_json)
-            )
-        case "DONCHIAN":
-            strategy = DonchianBreakoutStrategy(
-                DonchianParams.model_validate_json(record.parameters_json)
-            )
-        case _:
-            raise ExperimentStateError("Unsupported strategy version")
+    strategy = build_strategy(record)
     configuration = json.loads(experiment.configuration_json)
     inputs = ResearchInputs(
         batch=load_candle_batch(db, experiment.dataset_hash),
@@ -85,3 +68,33 @@ def load_registered_inputs(db: Session, *, owner_key: str, experiment_id: str) -
         request=inputs.request,
     )
     return inputs
+
+
+def build_strategy(record: StrategyVersionRecord) -> Strategy:
+    """Build only an approved, recognized immutable strategy version."""
+    if not record.approved:
+        raise ExperimentStateError("Approved strategy version unavailable")
+    match record.strategy_id:
+        case "NO_TRADE":
+            if json.loads(record.parameters_json) != {}:
+                raise ExperimentStateError("Invalid no-trade parameters")
+            strategy: Strategy = NoTradeStrategy()
+        case "EMA_CROSS":
+            strategy = EmaCrossStrategy(EmaCrossParams.model_validate_json(record.parameters_json))
+        case "RSI_REVERT":
+            strategy = RsiRevertStrategy(
+                RsiRevertParams.model_validate_json(record.parameters_json)
+            )
+        case "DONCHIAN":
+            strategy = DonchianBreakoutStrategy(
+                DonchianParams.model_validate_json(record.parameters_json)
+            )
+        case _:
+            raise ExperimentStateError("Unsupported strategy version")
+    if (
+        strategy.strategy_id != record.strategy_id
+        or strategy.strategy_version != record.semantic_version
+        or strategy.parameter_hash != record.content_hash
+    ):
+        raise ExperimentStateError("Strategy version content hash does not match its parameters")
+    return strategy

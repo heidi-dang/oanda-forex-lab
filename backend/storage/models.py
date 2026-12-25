@@ -163,6 +163,7 @@ class ResearchTrialRecord(Base):
     __tablename__ = "research_trials"
     __table_args__ = (
         UniqueConstraint("experiment_id", "trial_number", name="uq_research_trial_number"),
+        UniqueConstraint("job_id", name="uq_research_trial_job"),
         CheckConstraint(
             "state IN ('started', 'succeeded', 'failed', 'cancelled')",
             name="ck_research_trial_state",
@@ -173,6 +174,9 @@ class ResearchTrialRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     experiment_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("research_experiments.id", ondelete="RESTRICT"), nullable=False
+    )
+    job_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("research_jobs.id", ondelete="RESTRICT")
     )
     trial_number: Mapped[int] = mapped_column(Integer, nullable=False)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="started")
