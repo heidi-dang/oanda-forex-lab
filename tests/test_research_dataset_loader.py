@@ -17,10 +17,10 @@ def test_dataset_round_trip_and_corruption() -> None:
     DatasetManifestRecord.__table__.create(engine)
     DatasetCandleRecord.__table__.create(engine)
     price = CandlePrice(
-        open=Decimal("1.100000000000"),
-        high=Decimal("1.100000000000"),
-        low=Decimal("1.100000000000"),
-        close=Decimal("1.100000000000"),
+        open=Decimal("1.10000"),
+        high=Decimal("1.10000"),
+        low=Decimal("1.10000"),
+        close=Decimal("1.10000"),
     )
     batch = CandleBatch.build(
         instrument="EUR_USD",
@@ -46,3 +46,9 @@ def test_dataset_round_trip_and_corruption() -> None:
         with pytest.raises(MarketDataError, match="content verification"):
             load_candle_batch(db, batch.dataset_hash)
     engine.dispose()
+
+
+def test_price_scale_does_not_change_canonical_representation() -> None:
+    short = CandlePrice.model_validate(dict.fromkeys(("o", "h", "l", "c"), "1.10000"))
+    padded = CandlePrice.model_validate(dict.fromkeys(("o", "h", "l", "c"), "1.100000000000"))
+    assert short.model_dump(mode="json") == padded.model_dump(mode="json")
