@@ -404,9 +404,9 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
 
         assert unauthenticated.status_code == 401
         assert login.status_code == 200
-        assert unavailable_jobs.status_code == 503
-        assert unavailable_jobs.json()["code"] == "service_unavailable"
-        assert unavailable_jobs.headers["x-request-id"] == unavailable_jobs.json()["requestId"]
+        assert unavailable_jobs.status_code == 200
+        assert unavailable_jobs.json()["items"] == []
+        assert unavailable_jobs.json()["nextCursor"] is None
         assert invalid_mutation.status_code == 403
         assert unavailable_job_create.status_code == 503
         assert unavailable_report.status_code == 503
