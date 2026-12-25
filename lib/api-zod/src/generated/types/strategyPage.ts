@@ -13,8 +13,8 @@ export interface StrategyPage {
   asOf: Date;
   items: StrategyItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }

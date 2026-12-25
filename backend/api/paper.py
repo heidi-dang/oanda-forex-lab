@@ -64,7 +64,7 @@ class PaperPortfolioPage(BaseModel):
     source: Literal["local_paper"]
     as_of: datetime
     items: list[PaperPortfolio]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 def _unavailable() -> NoReturn:
@@ -85,9 +85,9 @@ def create_paper_portfolio(request: PaperPortfolioCreate) -> PaperPortfolio:
 @router.get("/portfolios", response_model=PaperPortfolioPage, dependencies=[Depends(require_owner)])
 def list_paper_portfolios(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> PaperPortfolioPage:
-    del limit, offset
+    del limit, cursor
     _unavailable()
 
 

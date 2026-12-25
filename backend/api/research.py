@@ -57,7 +57,7 @@ class ResearchJobPage(BaseModel):
     source: Literal["research_jobs"]
     as_of: datetime
     items: list[ResearchJobAccepted]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class ResearchReport(BaseModel):
@@ -106,9 +106,9 @@ def create_research_job(
 @router.get("/research/jobs", response_model=ResearchJobPage, dependencies=[Depends(require_owner)])
 def list_research_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> ResearchJobPage:
-    del limit, offset
+    del limit, cursor
     _unavailable()
 
 

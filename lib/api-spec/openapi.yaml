@@ -472,12 +472,8 @@ paths:
             maximum: 100
             default: 25
         - in: query
-          name: offset
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 10000
-            default: 0
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Sanitized, account-scoped Practice activity.
@@ -508,12 +504,8 @@ paths:
             maximum: 100
             default: 25
         - in: query
-          name: offset
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 10000
-            default: 0
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Sanitized, account-scoped audit events.
@@ -563,8 +555,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
         - in: query
           name: state
           schema: { type: string, minLength: 1, maxLength: 24 }
@@ -597,8 +589,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Safe fill fields only; broker payloads and account IDs are omitted.
@@ -628,8 +620,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
         - in: query
           name: state
           schema: { type: string, minLength: 1, maxLength: 16 }
@@ -662,8 +654,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Open projected trades only; values are not simulated or inferred.
@@ -693,8 +685,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Decision state and hashes only; raw risk context is omitted.
@@ -724,8 +716,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Bounded reconciliation history for the configured account.
@@ -755,8 +747,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
         - in: query
           name: instrument
           schema: { type: string, minLength: 3, maxLength: 16 }
@@ -827,8 +819,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Bounded approved versions owned by the authenticated workspace.
@@ -859,8 +851,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Bounded approved policies owned by the authenticated workspace.
@@ -930,8 +922,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Owner-scoped job progress and safe errors.
@@ -1196,8 +1188,8 @@ paths:
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
         - in: query
-          name: offset
-          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+          name: cursor
+          schema: { type: string, maxLength: 2048 }
       responses:
         "200":
           description: Owner-scoped local-paper portfolio metadata.
@@ -1386,8 +1378,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/ActivityItem" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     AuditItem:
       type: object
       additionalProperties: false
@@ -1409,8 +1401,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/AuditItem" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     AccountSummary:
       type: object
       additionalProperties: false
@@ -1445,11 +1437,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/OrderItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     FillItem:
       type: object
       additionalProperties: false
@@ -1474,11 +1466,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/FillItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     TradeItem:
       type: object
       additionalProperties: false
@@ -1498,11 +1490,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/TradeItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     PositionItem:
       type: object
       additionalProperties: false
@@ -1520,11 +1512,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/PositionItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     RiskDecisionItem:
       type: object
       additionalProperties: false
@@ -1543,11 +1535,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/RiskDecisionItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     ReconciliationItem:
       type: object
       additionalProperties: false
@@ -1568,11 +1560,11 @@ components:
         mode: { type: string, const: practice }
         source: { type: string, const: practice }
         asOf: { type: string, format: date-time }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
         items:
           type: array
           items: { $ref: "#/components/schemas/ReconciliationItem" }
-      required: [mode, source, asOf, nextOffset, items]
+      required: [mode, source, asOf, nextCursor, items]
     ResearchJobCreate:
       type: object
       additionalProperties: false
@@ -1607,8 +1599,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/ResearchJobAccepted" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     ResearchReport:
       type: object
       properties:
@@ -1679,8 +1671,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/PaperPortfolio" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     DatasetItem:
       type: object
       additionalProperties: false
@@ -1712,8 +1704,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/DatasetItem" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     StrategyItem:
       type: object
       additionalProperties: false
@@ -1736,8 +1728,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/StrategyItem" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     RiskPolicyItem:
       type: object
       additionalProperties: false
@@ -1760,8 +1752,8 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/RiskPolicyItem" }
-        nextOffset: { type: ["integer", "null"], minimum: 0 }
-      required: [mode, source, asOf, items, nextOffset]
+        nextCursor: { type: ["string", "null"], maxLength: 2048 }
+      required: [mode, source, asOf, items, nextCursor]
     ReadinessStatus:
       type: object
       properties:

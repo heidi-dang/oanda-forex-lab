@@ -202,8 +202,7 @@ def list_orders(
         statement.order_by(
             PracticeOrderIntent.created_at.desc(),
             PracticeOrderIntent.id.desc(),
-        )
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
     next_cursor = None
     if len(rows) > limit:
@@ -349,8 +348,7 @@ def list_trades(
         statement.order_by(
             PracticeTradeProjection.updated_at.desc(),
             PracticeTradeProjection.id.desc(),
-        )
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
     next_cursor = None
     if len(rows) > limit:

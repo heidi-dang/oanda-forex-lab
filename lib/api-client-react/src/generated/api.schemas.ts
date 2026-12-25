@@ -30,10 +30,10 @@ export interface ActivityPage {
   asOf: string;
   items: ActivityItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export interface AuditItem {
@@ -51,10 +51,10 @@ export interface AuditPage {
   asOf: string;
   items: AuditItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export type AccountSummaryMode = typeof AccountSummaryMode[keyof typeof AccountSummaryMode];
@@ -108,10 +108,10 @@ export interface OrderPage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: OrderItem[];
 }
 
@@ -142,10 +142,10 @@ export interface FillPage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: FillItem[];
 }
 
@@ -165,10 +165,10 @@ export interface TradePage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: TradeItem[];
 }
 
@@ -185,10 +185,10 @@ export interface PositionPage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: PositionItem[];
 }
 
@@ -209,10 +209,10 @@ export interface RiskDecisionPage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: RiskDecisionItem[];
 }
 
@@ -239,10 +239,10 @@ export interface ReconciliationPage {
   source: 'practice';
   asOf: string;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: ReconciliationItem[];
 }
 
@@ -305,10 +305,10 @@ export interface ResearchJobPage {
   asOf: string;
   items: ResearchJobAccepted[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export type ResearchReportSealState = typeof ResearchReportSealState[keyof typeof ResearchReportSealState];
@@ -404,10 +404,10 @@ export interface PaperPortfolioPage {
   asOf: string;
   items: PaperPortfolio[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export interface DatasetItem {
@@ -435,10 +435,10 @@ export interface DatasetPage {
   asOf: string;
   items: DatasetItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export type StrategyItemParameters = { [key: string]: unknown };
@@ -460,10 +460,10 @@ export interface StrategyPage {
   asOf: string;
   items: StrategyItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export type RiskPolicyItemPolicy = { [key: string]: unknown };
@@ -485,10 +485,10 @@ export interface RiskPolicyPage {
   asOf: string;
   items: RiskPolicyItem[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }
 
 export type ReadinessStatusState = typeof ReadinessStatusState[keyof typeof ReadinessStatusState];
@@ -714,11 +714,8 @@ export type GetEngineActivityParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type GetEngineAuditParams = {
@@ -727,11 +724,8 @@ export type GetEngineAuditParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListPracticeOrdersParams = {
@@ -740,11 +734,8 @@ export type ListPracticeOrdersParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
   /**
    * @minLength 1
    * @maxLength 24
@@ -758,11 +749,8 @@ export type ListPracticeFillsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListPracticeTradesParams = {
@@ -771,11 +759,8 @@ export type ListPracticeTradesParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
   /**
    * @minLength 1
    * @maxLength 16
@@ -789,11 +774,8 @@ export type ListPracticePositionsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListPracticeRiskDecisionsParams = {
@@ -802,11 +784,8 @@ export type ListPracticeRiskDecisionsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListPracticeReconciliationsParams = {
@@ -815,11 +794,8 @@ export type ListPracticeReconciliationsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListDatasetsParams = {
@@ -828,11 +804,8 @@ export type ListDatasetsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
   /**
    * @minLength 3
    * @maxLength 16
@@ -851,11 +824,8 @@ export type ListStrategiesParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListRiskPoliciesParams = {
@@ -864,11 +834,8 @@ export type ListRiskPoliciesParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListResearchJobsParams = {
@@ -877,11 +844,8 @@ export type ListResearchJobsParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };
 
 export type ListPaperPortfoliosParams = {
@@ -890,9 +854,6 @@ export type ListPaperPortfoliosParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };

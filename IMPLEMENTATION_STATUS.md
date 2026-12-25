@@ -218,7 +218,7 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S2 | Independent simulation accounting, dated costs, stress, uncertainty | PASS — `4c89506af380fbf59029e3e6cdd2940f27720081`; Actions run 51623028144 passed |
 | S3 | Authoritative risk and bounded read adapter | PASS — `ef7c1f56feb48bae475ef72f791baf88f80db753`; Actions run 51631012351 passed |
 | S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
-| S5 | Authentication, API, and persistence remediation | In progress — auth hardening, bounded catalog/history APIs, and local verification are complete; research-job/report/export and paper API coverage plus exact-head CI remain |
+| S5 | Authentication, API, and persistence remediation | In progress — 42 typed routes, scope-bound cursor reads, local verification, and browser regressions pass; exact-head PostgreSQL CI remains |
 | S6 | Local paper and durable research jobs | Blocked — S5 gate must pass first |
 | S7 | Mobile dashboard and authenticated workflows | Blocked — S6 gate must pass first |
 | S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
@@ -449,11 +449,18 @@ submission and live trading remain unavailable. See
   and reconciliation reads. Fill and decision responses omit raw broker and
   risk-context payloads. No new migration was required; migration `0010` was
   already added in the preceding persistence work package.
-- The OpenAPI source and generated TypeScript/Zod clients describe 27 live
-  FastAPI operations. The route check also compares query/path parameter
-  names, requiredness, and bounded schema constraints.
-- `bash scripts/verify.sh`: PASS locally — 250 tests passed, 5 PostgreSQL-only
-  tests skipped because `TEST_POSTGRES_URL` is provided by CI, 84.66% total
+- Activity, audit, dataset, strategy, risk-policy, and Practice history pages
+  use signed, scope/filter-bound keyset cursors with stable timestamp/ID order.
+  The Activity screen uses cursor-based previous/next navigation.
+- The API contract includes owner-authenticated research job/report/export and
+  local-paper portfolio routes. Those 13 routes return a sanitized HTTP 503
+  until S6 supplies their workers; they do not fabricate progress or financial
+  records, and no broker transport is used.
+- OpenAPI and generated TypeScript/Zod clients describe 42 FastAPI operations.
+  The route check compares paths, methods, parameter names/requiredness/bounds,
+  body refs, and success response refs.
+- `bash scripts/verify.sh`: PASS locally — 252 tests passed, 5 PostgreSQL-only
+  tests skipped because `TEST_POSTGRES_URL` is provided by CI, 84.47% total
   coverage, Ruff, mypy, Python dependency audit, SQLite fresh/prior-revision
   migration upgrade/downgrade checks, workspace typechecks, and frontend build.
   Two upstream TestClient deprecation warnings remain.
@@ -461,18 +468,18 @@ submission and live trading remain unavailable. See
   tests cover fail-closed public state, clearing failed login passwords, and
   preventing previous-session cache leakage after logout/re-login.
 - `pnpm --filter @workspace/api-spec run codegen`: PASS.
-  `uv run --locked python -m scripts.check_openapi_contract`: PASS — 27
+  `uv run --locked python -m scripts.check_openapi_contract`: PASS — 42
   operations and query/path constraints match.
 - The API workflow restarted successfully and `/api/healthz` returned HTTP 200.
-- GitHub Actions run [51705728691](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51705728691)
-  passed on parent commit `79d64acb614cc8abbfeb572e1dc1a566c98b2225`; it predates
-  the current catalog/history additions. Current changes still need a commit
-  and exact-head Actions verification. The earlier `761a5bc` Actions run failed
-  only because the PostgreSQL restore client was newer than the CI server;
-  run 51705728691 passed after using PostgreSQL 16-matched dump/restore tools.
-- Research job create/list/cancel, report/export access, and local paper
-  portfolio API coverage remain incomplete. Do not treat the S5 gate as passed
-  or start S6 until those API requirements and exact-head CI pass.
+- GitHub Actions run [51707187170](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51707187170)
+  passed on commit `4efbc391c3e19d1626fc3a2d9dff4c082d9954df`; it predates the
+  current research/paper routes and cursor changes. Exact-head CI for current
+  changes remains pending. The earlier `761a5bc` run failed only because the
+  PostgreSQL restore client was newer than the CI server; matched PostgreSQL
+  16 tools fixed that.
+- Research and local-paper workflows remain unavailable by design until S6;
+  the typed routes currently return explicit 503 responses. S6 must replace
+  those states with persisted worker behavior after S5 passes.
 - No broker credentials or requests were used. The API still defaults to
   simulation, Practice submission remains disabled, and no broker orders,
   deployment, or main merge occurred.

@@ -13,8 +13,8 @@ export interface PaperPortfolioPage {
   asOf: Date;
   items: PaperPortfolio[];
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
 }

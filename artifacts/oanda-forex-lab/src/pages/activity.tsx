@@ -8,9 +8,10 @@ import { useWorkspaceStatus } from '@/hooks/use-workspace';
 import { formatTimestamp, humanizeCode } from '@/lib/engine-format';
 
 function HistoryPanel({ kind, title }: { kind: 'activity' | 'audit'; title: string }) {
-  const [offset, setOffset] = useState(0);
-  const activity = useGetEngineActivity({ limit: 25, offset }, { query: { enabled: kind === 'activity', retry: false } });
-  const audit = useGetEngineAudit({ limit: 25, offset }, { query: { enabled: kind === 'audit', retry: false } });
+  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
+  const cursor = cursorHistory.at(-1);
+  const activity = useGetEngineActivity({ limit: 25, cursor }, { query: { enabled: kind === 'activity', retry: false } });
+  const audit = useGetEngineAudit({ limit: 25, cursor }, { query: { enabled: kind === 'audit', retry: false } });
   const query = kind === 'activity' ? activity : audit;
   return (
     <section className="plain-panel" data-testid={`history-${kind}`}>
@@ -25,8 +26,11 @@ function HistoryPanel({ kind, title }: { kind: 'activity' | 'audit'; title: stri
             ]} />
           ))}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-            <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>
-            <button type="button" disabled={query.data.nextOffset === null} onClick={() => setOffset(query.data?.nextOffset ?? offset)}>Next</button>
+            <button type="button" disabled={cursorHistory.length === 0} onClick={() => setCursorHistory(current => current.slice(0, -1))}>Previous</button>
+            <button type="button" disabled={query.data.nextCursor === null} onClick={() => {
+              const nextCursor = query.data?.nextCursor;
+              if (nextCursor) setCursorHistory(current => [...current, nextCursor]);
+            }}>Next</button>
             <button type="button" onClick={() => void query.refetch()}>Refresh</button>
           </div>
         </>

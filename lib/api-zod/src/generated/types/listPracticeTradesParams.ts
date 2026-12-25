@@ -12,11 +12,8 @@ export type ListPracticeTradesParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
   /**
    * @minLength 1
    * @maxLength 16

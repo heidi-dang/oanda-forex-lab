@@ -12,9 +12,6 @@ export type ListStrategiesParams = {
    * @maximum 100
    */
   limit?: number;
-  /**
-   * @minimum 0
-   * @maximum 10000
-   */
-  offset?: number;
+  /** @maxLength 2048 */
+  cursor?: string;
 };

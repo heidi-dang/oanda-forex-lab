@@ -1216,6 +1216,150 @@ export const useConfirmRiskReduction = <TError = ErrorType<ApiErrorResponse>,
       return useMutation(getConfirmRiskReductionMutationOptions(options), queryClient);
     }
 
+export const getPreviewFlattenUrl = () => {
+
+
+
+
+  return `/api/v1/engine/flatten/preview`
+}
+
+/**
+ * @summary Preview all account-scoped flatten targets
+ */
+export const previewFlatten = async (riskReductionRequest: RiskReductionRequest, options?: Parameters<typeof customFetch>[1]): Promise<RiskReductionPreview> => {
+
+  return customFetch<RiskReductionPreview>(getPreviewFlattenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(riskReductionRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewFlattenMutationKey = () => ['previewFlatten'] as const;
+
+export const getPreviewFlattenMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewFlatten>>, TError,PreviewFlattenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewFlatten>>, TError,PreviewFlattenMutationVariables, TContext> => {
+
+const mutationKey = getPreviewFlattenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewFlatten>>, PreviewFlattenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewFlatten(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewFlattenMutationResult = NonNullable<Awaited<ReturnType<typeof previewFlatten>>>
+    export type PreviewFlattenMutationBody = BodyType<RiskReductionRequest>
+    export type PreviewFlattenMutationError = ErrorType<ApiErrorResponse>
+    export type PreviewFlattenMutationVariables = {data: BodyType<RiskReductionRequest>}
+
+    /** @summary Preview all account-scoped flatten targets */
+export const usePreviewFlatten = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewFlatten>>, TError,PreviewFlattenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewFlatten>>,
+        TError,
+        PreviewFlattenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewFlattenMutationOptions(options), queryClient);
+    }
+
+export const getConfirmFlattenUrl = () => {
+
+
+
+
+  return `/api/v1/engine/flatten/confirm`
+}
+
+/**
+ * @summary Confirm one recent flatten preview
+ */
+export const confirmFlatten = async (riskReductionConfirmInput: RiskReductionConfirmInput, options?: Parameters<typeof customFetch>[1]): Promise<RiskReductionPreview> => {
+
+  return customFetch<RiskReductionPreview>(getConfirmFlattenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(riskReductionConfirmInput)
+  }
+);}
+
+
+
+
+
+export const getConfirmFlattenMutationKey = () => ['confirmFlatten'] as const;
+
+export const getConfirmFlattenMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFlatten>>, TError,ConfirmFlattenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmFlatten>>, TError,ConfirmFlattenMutationVariables, TContext> => {
+
+const mutationKey = getConfirmFlattenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmFlatten>>, ConfirmFlattenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmFlatten(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmFlattenMutationResult = NonNullable<Awaited<ReturnType<typeof confirmFlatten>>>
+    export type ConfirmFlattenMutationBody = BodyType<RiskReductionConfirmInput>
+    export type ConfirmFlattenMutationError = ErrorType<ApiErrorResponse>
+    export type ConfirmFlattenMutationVariables = {data: BodyType<RiskReductionConfirmInput>}
+
+    /** @summary Confirm one recent flatten preview */
+export const useConfirmFlatten = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFlatten>>, TError,ConfirmFlattenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmFlatten>>,
+        TError,
+        ConfirmFlattenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmFlattenMutationOptions(options), queryClient);
+    }
+
 export const getResetPracticeFaultUrl = () => {
 
 

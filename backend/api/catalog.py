@@ -180,8 +180,7 @@ def list_datasets(
         statement.order_by(
             DatasetManifestRecord.created_at.desc(),
             DatasetManifestRecord.dataset_hash.desc(),
-        )
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
     return DatasetPage(
         mode="simulation",
@@ -251,8 +250,9 @@ def list_strategies(
             )
         )
     rows = db.scalars(
-        statement.order_by(StrategyVersionRecord.created_at.desc(), StrategyVersionRecord.id.desc())
-        .limit(limit + 1)
+        statement.order_by(
+            StrategyVersionRecord.created_at.desc(), StrategyVersionRecord.id.desc()
+        ).limit(limit + 1)
     ).all()
     return StrategyPage(
         mode="simulation",
@@ -321,8 +321,7 @@ def list_risk_policies(
         statement.order_by(
             RiskPolicyVersionRecord.created_at.desc(),
             RiskPolicyVersionRecord.id.desc(),
-        )
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
     return RiskPolicyPage(
         mode="simulation",

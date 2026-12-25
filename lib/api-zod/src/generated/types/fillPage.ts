@@ -12,9 +12,9 @@ export interface FillPage {
   source: 'practice';
   asOf: Date;
   /**
-     * @minimum 0
+     * @maxLength 2048
      * @nullable
      */
-  nextOffset: number | null;
+  nextCursor: string | null;
   items: FillItem[];
 }

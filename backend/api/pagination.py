@@ -39,6 +39,18 @@ def _filter_hash(filters: dict[str, Any]) -> str:
     return _digest(canonical)
 
 
+def _utc(timestamp: datetime) -> datetime:
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(UTC)
+
+
+def _cursor_secret(settings: Settings) -> bytes:
+    if settings.session_secret is None:
+        raise HTTPException(status_code=503, detail="Secure pagination is unavailable")
+    return settings.session_secret.get_secret_value().encode("utf-8")
+
+
 def decode_page_cursor(
     cursor: str | None,
     *,
@@ -56,7 +68,7 @@ def decode_page_cursor(
         payload_bytes = _decode(encoded_payload)
         signature = _decode(encoded_signature)
         expected = hmac.new(
-            settings.session_secret.get_secret_value().encode("utf-8"),
+            _cursor_secret(settings),
             payload_bytes,
             hashlib.sha256,
         ).digest()
@@ -77,9 +89,12 @@ def decode_page_cursor(
         timestamp = datetime.fromisoformat(payload["timestamp"])
         if timestamp.tzinfo is None:
             raise ValueError
-        return PagePosition(timestamp=timestamp.astimezone(UTC), item_id=payload["id"])
+        return PagePosition(timestamp=_utc(timestamp), item_id=payload["id"])
     except (ValueError, TypeError, KeyError, binascii.Error, json.JSONDecodeError):
-        raise HTTPException(status_code=422, detail="Page cursor is invalid for this query") from None
+        raise HTTPException(
+            status_code=422,
+            detail="Page cursor is invalid for this query",
+        ) from None
 
 
 def encode_page_cursor(
@@ -97,7 +112,7 @@ def encode_page_cursor(
             "scope": _digest(scope),
             "resource": resource,
             "filters": _filter_hash(filters),
-            "timestamp": timestamp.astimezone(UTC).isoformat(timespec="microseconds"),
+            "timestamp": _utc(timestamp).isoformat(timespec="microseconds"),
             "id": item_id,
         },
         sort_keys=True,
@@ -105,7 +120,7 @@ def encode_page_cursor(
         ensure_ascii=True,
     ).encode("utf-8")
     signature = hmac.new(
-        settings.session_secret.get_secret_value().encode("utf-8"),
+        _cursor_secret(settings),
         payload,
         hashlib.sha256,
     ).digest()

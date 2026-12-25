@@ -9,10 +9,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import authenticate_owner_request, get_settings
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
 from backend.brokers.oanda_practice_orders import PracticeOrderError
 from backend.brokers.oanda_read_only import PracticeAPIError
 from backend.core.config import Settings
@@ -110,7 +111,7 @@ class ActivityPage(BaseModel):
     source: Literal["practice"]
     as_of: datetime
     items: list[ActivityItem]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class AuditItem(BaseModel):
@@ -131,7 +132,7 @@ class AuditPage(BaseModel):
     source: Literal["practice"]
     as_of: datetime
     items: list[AuditItem]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class AccountSummary(BaseModel):
@@ -385,25 +386,54 @@ def confirm_flatten(
 @router.get("/activity", response_model=ActivityPage, dependencies=[Depends(require_owner)])
 def engine_activity(
     request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> ActivityPage:
     """Return bounded, sanitized persisted activity, never raw broker payloads."""
     try:
         account_hash = _service(request).account_scope_hash
     except PracticeOrderError:
         raise HTTPException(status_code=503, detail="Account activity is unavailable") from None
-    rows = db.scalars(
-        select(PracticeOrderIntent)
-        .where(
-            PracticeOrderIntent.execution_mode == "practice",
-            PracticeOrderIntent.account_hash == account_hash,
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-activity",
+        filters={},
+    )
+    statement = select(PracticeOrderIntent).where(
+        PracticeOrderIntent.execution_mode == "practice",
+        PracticeOrderIntent.account_hash == account_hash,
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeOrderIntent.created_at < position.timestamp,
+                and_(
+                    PracticeOrderIntent.created_at == position.timestamp,
+                    PracticeOrderIntent.id < position.item_id,
+                ),
+            )
         )
-        .order_by(PracticeOrderIntent.created_at.desc(), PracticeOrderIntent.id.desc())
-        .offset(offset)
-        .limit(limit + 1)
+    rows = db.scalars(
+        statement.order_by(
+            PracticeOrderIntent.created_at.desc(),
+            PracticeOrderIntent.id.desc(),
+        ).limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-activity",
+            filters={},
+            timestamp=row.created_at,
+            item_id=row.id,
+        )
     return ActivityPage(
         mode="practice",
         source="practice",
@@ -419,28 +449,54 @@ def engine_activity(
             )
             for row in rows[:limit]
         ],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_cursor=next_cursor,
     )
 
 
 @router.get("/audit", response_model=AuditPage, dependencies=[Depends(require_owner)])
 def engine_audit(
     request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> AuditPage:
     try:
         account_hash = _service(request).account_scope_hash
     except PracticeOrderError:
         raise HTTPException(status_code=503, detail="Account audit is unavailable") from None
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-audit",
+        filters={},
+    )
+    statement = select(AuditEvent).where(AuditEvent.account_hash == account_hash)
+    if position:
+        statement = statement.where(
+            or_(
+                AuditEvent.created_at < position.timestamp,
+                and_(
+                    AuditEvent.created_at == position.timestamp,
+                    AuditEvent.id < position.item_id,
+                ),
+            )
+        )
     rows = db.scalars(
-        select(AuditEvent)
-        .where(AuditEvent.account_hash == account_hash)
-        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
-        .offset(offset)
-        .limit(limit + 1)
+        statement.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-audit",
+            filters={},
+            timestamp=row.created_at,
+            item_id=row.id,
+        )
     return AuditPage(
         mode="practice",
         source="practice",
@@ -456,7 +512,7 @@ def engine_audit(
             )
             for row in rows[:limit]
         ],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_cursor=next_cursor,
     )
 
 

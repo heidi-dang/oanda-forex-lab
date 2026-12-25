@@ -5,12 +5,15 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from argon2 import PasswordHasher
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.api.auth import SESSION_COOKIE
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
 from backend.core.config import Settings
 from backend.core.identity import stable_account_hash
 from backend.main import create_app
@@ -42,23 +45,41 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
     Base.metadata.create_all(engine)
     now = datetime(2026, 12, 25, tzinfo=UTC)
     with Session(engine) as session:
-        session.add(
-            DatasetManifestRecord(
-                dataset_hash="a" * 64,
-                source="synthetic_fixture",
-                instrument="EUR_USD",
-                granularity="H1",
-                candle_count=120,
-                start_time=now,
-                end_time=now,
-                price_components="MBA",
-                alignment_timezone="UTC",
-                quality_status="validated",
-                quality_flags_json=json.dumps(["synthetic"]),
-                calendar_version="calendar-test-v1",
-                calendar_definition_json="{}",
-                created_at=now,
-            )
+        session.add_all(
+            [
+                DatasetManifestRecord(
+                    dataset_hash="a" * 64,
+                    source="synthetic_fixture",
+                    instrument="EUR_USD",
+                    granularity="H1",
+                    candle_count=120,
+                    start_time=now,
+                    end_time=now,
+                    price_components="MBA",
+                    alignment_timezone="UTC",
+                    quality_status="validated",
+                    quality_flags_json=json.dumps(["synthetic"]),
+                    calendar_version="calendar-test-v1",
+                    calendar_definition_json="{}",
+                    created_at=now,
+                ),
+                DatasetManifestRecord(
+                    dataset_hash="b" * 64,
+                    source="synthetic_fixture",
+                    instrument="EUR_USD",
+                    granularity="H1",
+                    candle_count=120,
+                    start_time=now,
+                    end_time=now,
+                    price_components="MBA",
+                    alignment_timezone="UTC",
+                    quality_status="validated",
+                    quality_flags_json=json.dumps(["synthetic"]),
+                    calendar_version="calendar-test-v1",
+                    calendar_definition_json="{}",
+                    created_at=now,
+                ),
+            ]
         )
         session.add_all(
             [
@@ -131,6 +152,10 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
             assert client.cookies.get(SESSION_COOKIE)
 
             datasets = client.get("/api/v1/datasets?limit=1")
+            dataset_page_two = client.get(
+                f"/api/v1/datasets?limit=1&cursor={datasets.json()['nextCursor']}"
+            )
+            tampered_cursor = client.get("/api/v1/datasets?cursor=invalid")
             dataset = client.get(f"/api/v1/datasets/{'a' * 64}")
             strategies = client.get("/api/v1/strategies")
             policies = client.get("/api/v1/risk-policies")
@@ -140,7 +165,12 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
         assert datasets.json()["mode"] == "simulation"
         assert datasets.json()["source"] == "dataset_registry"
         assert datasets.json()["items"][0]["qualityFlags"] == ["synthetic"]
-        assert datasets.json()["items"][0]["datasetHash"] == "a" * 64
+        assert datasets.json()["items"][0]["datasetHash"] == "b" * 64
+        assert datasets.json()["nextCursor"]
+        assert dataset_page_two.status_code == 200
+        assert dataset_page_two.json()["items"][0]["datasetHash"] == "a" * 64
+        assert dataset_page_two.json()["nextCursor"] is None
+        assert tampered_cursor.status_code == 422
         assert datasets.headers["x-request-id"]
         assert dataset.status_code == 200
         assert "candles" not in dataset.json()
@@ -314,7 +344,7 @@ def test_practice_history_is_account_scoped_bounded_and_sanitized(tmp_path: Any)
         assert reconciliations.json()["items"][0]["discrepancyCodes"] == ["synthetic_fixture"]
         assert "SYNTHETIC-PRIVATE-ACCOUNT-DO-NOT-RETURN" not in fills.text
         assert "trade-other" not in trades.text
-        assert orders.json()["nextOffset"] is None
+        assert orders.json()["nextCursor"] is None
     finally:
         engine.dispose()
 
@@ -385,3 +415,47 @@ def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_
         assert "synthetic-job" not in unavailable_job_create.text
     finally:
         engine.dispose()
+
+
+def test_page_cursors_are_bound_to_scope_resource_and_filters() -> None:
+    settings = _settings()
+    timestamp = datetime(2026, 12, 25, tzinfo=UTC)
+    filters = {"state": "blocked"}
+    cursor = encode_page_cursor(
+        settings=settings,
+        scope="owner-scope-one",
+        resource="practice-orders",
+        filters=filters,
+        timestamp=timestamp,
+        item_id="intent-1",
+    )
+
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope="owner-scope-one",
+        resource="practice-orders",
+        filters=filters,
+    )
+    assert position is not None
+    assert position.timestamp == timestamp
+    assert position.item_id == "intent-1"
+
+    with pytest.raises(HTTPException) as wrong_scope:
+        decode_page_cursor(
+            cursor,
+            settings=settings,
+            scope="owner-scope-two",
+            resource="practice-orders",
+            filters=filters,
+        )
+    with pytest.raises(HTTPException) as wrong_filter:
+        decode_page_cursor(
+            cursor,
+            settings=settings,
+            scope="owner-scope-one",
+            resource="practice-orders",
+            filters={"state": "filled"},
+        )
+    assert wrong_scope.value.status_code == 422
+    assert wrong_filter.value.status_code == 422
