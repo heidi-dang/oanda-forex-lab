@@ -17,6 +17,8 @@ from backend.api.auth import router as auth_router
 from backend.api.catalog import router as catalog_router
 from backend.api.execution import router as execution_router
 from backend.api.history import router as history_router
+from backend.api.paper import router as paper_router
+from backend.api.research import router as research_router
 from backend.brokers.oanda_practice_orders import PracticeOrderClient
 from backend.brokers.oanda_read_only import PracticeReadOnlyClient
 from backend.core.config import Settings
@@ -171,6 +173,8 @@ def create_app(
     application.include_router(catalog_router)
     application.include_router(execution_router)
     application.include_router(history_router)
+    application.include_router(research_router)
+    application.include_router(paper_router)
     return application
 
 

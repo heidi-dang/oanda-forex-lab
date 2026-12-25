@@ -352,6 +352,36 @@ def confirm_risk_reduction(
         ) from None
 
 
+@router.post(
+    "/flatten/preview",
+    response_model=RiskReductionPreview,
+    dependencies=[Depends(require_owner_mutation)],
+)
+def preview_flatten(
+    payload: RiskReductionRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> RiskReductionPreview:
+    if payload.action != "flatten":
+        raise HTTPException(status_code=422, detail="Flatten preview requires the flatten action")
+    return preview_risk_reduction(payload, request, db)
+
+
+@router.post(
+    "/flatten/confirm",
+    response_model=RiskReductionPreview,
+    dependencies=[Depends(require_recent_owner_mutation)],
+)
+def confirm_flatten(
+    payload: RiskReductionConfirmInput,
+    request: Request,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> RiskReductionPreview:
+    if not payload.confirmation.startswith("CONFIRM FLATTEN "):
+        raise HTTPException(status_code=422, detail="Flatten confirmation phrase is invalid")
+    return confirm_risk_reduction(payload, request, db)
+
+
 @router.get("/activity", response_model=ActivityPage, dependencies=[Depends(require_owner)])
 def engine_activity(
     request: Request,

@@ -317,3 +317,71 @@ def test_practice_history_is_account_scoped_bounded_and_sanitized(tmp_path: Any)
         assert orders.json()["nextOffset"] is None
     finally:
         engine.dispose()
+
+
+def test_research_and_paper_contract_routes_fail_closed_until_workers_exist(tmp_path: Any) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'worker-contracts.db'}")
+    Base.metadata.create_all(engine)
+    settings = _settings()
+    app = create_app(settings, database_engine=engine)
+    try:
+        with TestClient(app, base_url="https://lab.example") as client:
+            unauthenticated = client.get("/api/v1/research/jobs")
+            login = client.post(
+                "/api/v1/auth/login",
+                headers={"Origin": "https://lab.example"},
+                json={"password": "synthetic-catalog-owner"},
+            )
+            csrf = login.json()["csrfToken"]
+            unavailable_jobs = client.get("/api/v1/research/jobs")
+            invalid_mutation = client.post(
+                "/api/v1/research/jobs",
+                headers={"Origin": "https://lab.example", "Idempotency-Key": "synthetic-job"},
+                json={
+                    "datasetHash": "a" * 64,
+                    "strategyVersionId": "strategy-v1",
+                    "riskPolicyVersionId": "policy-v1",
+                    "costProfile": "standard",
+                },
+            )
+            unavailable_job_create = client.post(
+                "/api/v1/research/jobs",
+                headers={
+                    "Origin": "https://lab.example",
+                    "X-CSRF-Token": csrf,
+                    "Idempotency-Key": "synthetic-job",
+                },
+                json={
+                    "datasetHash": "a" * 64,
+                    "strategyVersionId": "strategy-v1",
+                    "riskPolicyVersionId": "policy-v1",
+                    "costProfile": "standard",
+                },
+            )
+            unavailable_report = client.get("/api/v1/research/reports/not-ready")
+            unavailable_paper_create = client.post(
+                "/api/v1/paper/portfolios",
+                headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf},
+                json={
+                    "name": "Synthetic paper",
+                    "currency": "AUD",
+                    "initialBalance": "10000.00",
+                    "datasetHash": "a" * 64,
+                    "strategyVersionId": "strategy-v1",
+                    "riskPolicyVersionId": "policy-v1",
+                },
+            )
+
+        assert unauthenticated.status_code == 401
+        assert login.status_code == 200
+        assert unavailable_jobs.status_code == 503
+        assert unavailable_jobs.json()["code"] == "service_unavailable"
+        assert unavailable_jobs.headers["x-request-id"] == unavailable_jobs.json()["requestId"]
+        assert invalid_mutation.status_code == 403
+        assert unavailable_job_create.status_code == 503
+        assert unavailable_report.status_code == 503
+        assert unavailable_paper_create.status_code == 503
+        assert "worker" not in unavailable_job_create.text.lower()
+        assert "synthetic-job" not in unavailable_job_create.text
+    finally:
+        engine.dispose()

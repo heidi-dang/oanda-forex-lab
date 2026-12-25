@@ -9,11 +9,12 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import get_settings
 from backend.api.execution import _service, require_owner
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
 from backend.brokers.oanda_practice_orders import PracticeOrderError
 from backend.brokers.oanda_schemas import BrokerTransaction
 from backend.core.config import Settings
@@ -39,7 +40,7 @@ class PageModel(BaseModel):
     mode: Literal["practice"]
     source: Literal["practice"]
     as_of: datetime
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class OrderItem(BaseModel):
@@ -150,12 +151,12 @@ def _account_scope(request: Request, settings: Settings) -> str:
         raise HTTPException(status_code=503, detail="Practice history is unavailable") from None
 
 
-def _page_meta(offset: int, limit: int, has_next: bool) -> dict[str, object]:
+def _page_meta(next_cursor: str | None) -> dict[str, object]:
     return {
         "mode": "practice",
         "source": "practice",
         "as_of": datetime.now(UTC),
-        "next_offset": offset + limit if has_next else None,
+        "next_cursor": next_cursor,
     }
 
 
@@ -169,26 +170,54 @@ def list_orders(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
     state: Annotated[str | None, Query(min_length=1, max_length=24)] = None,
 ) -> OrderPage:
     account_hash = _account_scope(request, settings)
+    filters = {"state": state}
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-orders",
+        filters=filters,
+    )
     statement = select(PracticeOrderIntent).where(
         PracticeOrderIntent.execution_mode == "practice",
         PracticeOrderIntent.account_hash == account_hash,
     )
     if state:
         statement = statement.where(PracticeOrderIntent.state == state)
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeOrderIntent.created_at < position.timestamp,
+                and_(
+                    PracticeOrderIntent.created_at == position.timestamp,
+                    PracticeOrderIntent.id < position.item_id,
+                ),
+            )
+        )
     rows = db.scalars(
         statement.order_by(
             PracticeOrderIntent.created_at.desc(),
             PracticeOrderIntent.id.desc(),
         )
-        .offset(offset)
         .limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-orders",
+            filters=filters,
+            timestamp=row.created_at,
+            item_id=row.id,
+        )
     return OrderPage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=[
             OrderItem(
                 id=row.id,
@@ -211,22 +240,36 @@ def list_fills(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> FillPage:
     account_hash = _account_scope(request, settings)
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-fills",
+        filters={},
+    )
+    statement = select(PracticeBrokerTransaction).where(
+        PracticeBrokerTransaction.execution_mode == "practice",
+        PracticeBrokerTransaction.account_hash == account_hash,
+        PracticeBrokerTransaction.transaction_type == "ORDER_FILL",
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeBrokerTransaction.received_at < position.timestamp,
+                and_(
+                    PracticeBrokerTransaction.received_at == position.timestamp,
+                    PracticeBrokerTransaction.id < position.item_id,
+                ),
+            )
+        )
     rows = db.scalars(
-        select(PracticeBrokerTransaction)
-        .where(
-            PracticeBrokerTransaction.execution_mode == "practice",
-            PracticeBrokerTransaction.account_hash == account_hash,
-            PracticeBrokerTransaction.transaction_type == "ORDER_FILL",
-        )
-        .order_by(
+        statement.order_by(
             PracticeBrokerTransaction.received_at.desc(),
-            PracticeBrokerTransaction.transaction_id.desc(),
-        )
-        .offset(offset)
-        .limit(limit + 1)
+            PracticeBrokerTransaction.id.desc(),
+        ).limit(limit + 1)
     ).all()
     items: list[FillItem] = []
     for row in rows[:limit]:
@@ -251,8 +294,19 @@ def list_fills(
                 observed_at=transaction.time,
             )
         )
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-fills",
+            filters={},
+            timestamp=row.received_at,
+            item_id=row.id,
+        )
     return FillPage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=items,
     )
 
@@ -263,26 +317,54 @@ def list_trades(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
     state: Annotated[str | None, Query(min_length=1, max_length=16)] = None,
 ) -> TradePage:
     account_hash = _account_scope(request, settings)
+    filters = {"state": state}
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-trades",
+        filters=filters,
+    )
     statement = select(PracticeTradeProjection).where(
         PracticeTradeProjection.execution_mode == "practice",
         PracticeTradeProjection.account_hash == account_hash,
     )
     if state:
         statement = statement.where(PracticeTradeProjection.state == state)
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeTradeProjection.updated_at < position.timestamp,
+                and_(
+                    PracticeTradeProjection.updated_at == position.timestamp,
+                    PracticeTradeProjection.id < position.item_id,
+                ),
+            )
+        )
     rows = db.scalars(
         statement.order_by(
             PracticeTradeProjection.updated_at.desc(),
             PracticeTradeProjection.id.desc(),
         )
-        .offset(offset)
         .limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-trades",
+            filters=filters,
+            timestamp=row.updated_at,
+            item_id=row.id,
+        )
     return TradePage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=[
             TradeItem(
                 id=row.broker_trade_id,
@@ -304,25 +386,50 @@ def list_positions(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> PositionPage:
     account_hash = _account_scope(request, settings)
-    rows = db.scalars(
-        select(PracticeTradeProjection)
-        .where(
-            PracticeTradeProjection.execution_mode == "practice",
-            PracticeTradeProjection.account_hash == account_hash,
-            PracticeTradeProjection.state == "open",
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-positions",
+        filters={},
+    )
+    statement = select(PracticeTradeProjection).where(
+        PracticeTradeProjection.execution_mode == "practice",
+        PracticeTradeProjection.account_hash == account_hash,
+        PracticeTradeProjection.state == "open",
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeTradeProjection.updated_at < position.timestamp,
+                and_(
+                    PracticeTradeProjection.updated_at == position.timestamp,
+                    PracticeTradeProjection.id < position.item_id,
+                ),
+            )
         )
-        .order_by(
+    rows = db.scalars(
+        statement.order_by(
             PracticeTradeProjection.updated_at.desc(),
             PracticeTradeProjection.id.desc(),
-        )
-        .offset(offset)
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-positions",
+            filters={},
+            timestamp=row.updated_at,
+            item_id=row.id,
+        )
     return PositionPage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=[
             PositionItem(
                 id=row.broker_trade_id,
@@ -342,24 +449,49 @@ def list_risk_decisions(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> RiskDecisionPage:
     account_hash = _account_scope(request, settings)
-    rows = db.scalars(
-        select(PracticeOrderIntent)
-        .where(
-            PracticeOrderIntent.execution_mode == "practice",
-            PracticeOrderIntent.account_hash == account_hash,
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-decisions",
+        filters={},
+    )
+    statement = select(PracticeOrderIntent).where(
+        PracticeOrderIntent.execution_mode == "practice",
+        PracticeOrderIntent.account_hash == account_hash,
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeOrderIntent.created_at < position.timestamp,
+                and_(
+                    PracticeOrderIntent.created_at == position.timestamp,
+                    PracticeOrderIntent.id < position.item_id,
+                ),
+            )
         )
-        .order_by(
+    rows = db.scalars(
+        statement.order_by(
             PracticeOrderIntent.created_at.desc(),
             PracticeOrderIntent.id.desc(),
-        )
-        .offset(offset)
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-decisions",
+            filters={},
+            timestamp=row.created_at,
+            item_id=row.id,
+        )
     return RiskDecisionPage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=[
             RiskDecisionItem(
                 id=row.id,
@@ -384,21 +516,35 @@ def list_reconciliations(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> ReconciliationPage:
     account_hash = _account_scope(request, settings)
-    rows = db.scalars(
-        select(PracticeReconciliationRecord)
-        .where(
-            PracticeReconciliationRecord.execution_mode == "practice",
-            PracticeReconciliationRecord.account_hash == account_hash,
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=account_hash,
+        resource="practice-reconciliations",
+        filters={},
+    )
+    statement = select(PracticeReconciliationRecord).where(
+        PracticeReconciliationRecord.execution_mode == "practice",
+        PracticeReconciliationRecord.account_hash == account_hash,
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                PracticeReconciliationRecord.created_at < position.timestamp,
+                and_(
+                    PracticeReconciliationRecord.created_at == position.timestamp,
+                    PracticeReconciliationRecord.id < position.item_id,
+                ),
+            )
         )
-        .order_by(
+    rows = db.scalars(
+        statement.order_by(
             PracticeReconciliationRecord.created_at.desc(),
             PracticeReconciliationRecord.id.desc(),
-        )
-        .offset(offset)
-        .limit(limit + 1)
+        ).limit(limit + 1)
     ).all()
     items: list[ReconciliationItem] = []
     for row in rows[:limit]:
@@ -426,7 +572,18 @@ def list_reconciliations(
                 created_at=row.created_at,
             )
         )
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit - 1]
+        next_cursor = encode_page_cursor(
+            settings=settings,
+            scope=account_hash,
+            resource="practice-reconciliations",
+            filters={},
+            timestamp=row.created_at,
+            item_id=row.id,
+        )
     return ReconciliationPage(
-        **_page_meta(offset, limit, len(rows) > limit),
+        **_page_meta(next_cursor),
         items=items,
     )

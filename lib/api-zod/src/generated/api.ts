@@ -768,3 +768,452 @@ export const ListRiskPoliciesResponse = zod.object({
 })),
   "nextOffset": zod.int().min(listRiskPoliciesResponseNextOffsetMin).nullable()
 })
+
+
+/**
+ * @summary Request an idempotent simulation research job
+ */
+export const createResearchJobHeaderIdempotencyKeyMin = 1;
+export const createResearchJobHeaderIdempotencyKeyMax = 128;
+
+
+
+export const CreateResearchJobHeader = zod.object({
+  "Idempotency-Key": zod.string().min(createResearchJobHeaderIdempotencyKeyMin).max(createResearchJobHeaderIdempotencyKeyMax)
+})
+
+export const createResearchJobBodyDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const createResearchJobBodyStrategyVersionIdMin = 1;
+export const createResearchJobBodyStrategyVersionIdMax = 80;
+
+export const createResearchJobBodyRiskPolicyVersionIdMin = 1;
+export const createResearchJobBodyRiskPolicyVersionIdMax = 80;
+
+
+
+export const CreateResearchJobBody = zod.object({
+  "datasetHash": zod.string().regex(createResearchJobBodyDatasetHashRegExp),
+  "strategyVersionId": zod.string().min(createResearchJobBodyStrategyVersionIdMin).max(createResearchJobBodyStrategyVersionIdMax),
+  "riskPolicyVersionId": zod.string().min(createResearchJobBodyRiskPolicyVersionIdMin).max(createResearchJobBodyRiskPolicyVersionIdMax),
+  "costProfile": zod.enum(['standard', 'stress_1_5x', 'stress_2x'])
+})
+
+export const createResearchJobResponseProgressMin = 0;
+export const createResearchJobResponseProgressMax = 100;
+
+
+
+export const CreateResearchJobResponse = zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(createResearchJobResponseProgressMin).max(createResearchJobResponseProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})
+
+
+/**
+ * @summary List bounded owner research jobs
+ */
+export const listResearchJobsQueryLimitDefault = 25;
+export const listResearchJobsQueryLimitMin = 1;
+export const listResearchJobsQueryLimitMax = 100;
+
+export const listResearchJobsQueryOffsetDefault = 0;
+export const listResearchJobsQueryOffsetMin = 0;
+export const listResearchJobsQueryOffsetMax = 10000;
+
+
+
+export const ListResearchJobsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listResearchJobsQueryLimitMin).max(listResearchJobsQueryLimitMax).default(listResearchJobsQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listResearchJobsQueryOffsetMin).max(listResearchJobsQueryOffsetMax).default(listResearchJobsQueryOffsetDefault)
+})
+
+export const listResearchJobsResponseItemsItemProgressMin = 0;
+export const listResearchJobsResponseItemsItemProgressMax = 100;
+
+export const listResearchJobsResponseNextOffsetMin = 0;
+
+
+
+export const ListResearchJobsResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("research_jobs"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(listResearchJobsResponseItemsItemProgressMin).max(listResearchJobsResponseItemsItemProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})),
+  "nextOffset": zod.int().min(listResearchJobsResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary Read one owner-scoped research job
+ */
+export const getResearchJobPathJobIdMin = 1;
+export const getResearchJobPathJobIdMax = 80;
+
+
+
+export const GetResearchJobParams = zod.object({
+  "job_id": zod.coerce.string().min(getResearchJobPathJobIdMin).max(getResearchJobPathJobIdMax)
+})
+
+export const getResearchJobResponseProgressMin = 0;
+export const getResearchJobResponseProgressMax = 100;
+
+
+
+export const GetResearchJobResponse = zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(getResearchJobResponseProgressMin).max(getResearchJobResponseProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})
+
+
+/**
+ * @summary Request cooperative owner job cancellation
+ */
+export const cancelResearchJobPathJobIdMin = 1;
+export const cancelResearchJobPathJobIdMax = 80;
+
+
+
+export const CancelResearchJobParams = zod.object({
+  "job_id": zod.coerce.string().min(cancelResearchJobPathJobIdMin).max(cancelResearchJobPathJobIdMax)
+})
+
+export const CancelResearchJobHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const cancelResearchJobResponseProgressMin = 0;
+export const cancelResearchJobResponseProgressMax = 100;
+
+
+
+export const CancelResearchJobResponse = zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(cancelResearchJobResponseProgressMin).max(cancelResearchJobResponseProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})
+
+
+/**
+ * @summary Freeze immutable owner experiment inputs
+ */
+export const freezeResearchExperimentPathExperimentIdMin = 1;
+export const freezeResearchExperimentPathExperimentIdMax = 80;
+
+
+
+export const FreezeResearchExperimentParams = zod.object({
+  "experiment_id": zod.coerce.string().min(freezeResearchExperimentPathExperimentIdMin).max(freezeResearchExperimentPathExperimentIdMax)
+})
+
+export const FreezeResearchExperimentHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const freezeResearchExperimentResponseProgressMin = 0;
+export const freezeResearchExperimentResponseProgressMax = 100;
+
+
+
+export const FreezeResearchExperimentResponse = zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(freezeResearchExperimentResponseProgressMin).max(freezeResearchExperimentResponseProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})
+
+
+/**
+ * @summary Request audited release of a sealed owner experiment
+ */
+export const releaseResearchExperimentPathExperimentIdMin = 1;
+export const releaseResearchExperimentPathExperimentIdMax = 80;
+
+
+
+export const ReleaseResearchExperimentParams = zod.object({
+  "experiment_id": zod.coerce.string().min(releaseResearchExperimentPathExperimentIdMin).max(releaseResearchExperimentPathExperimentIdMax)
+})
+
+export const ReleaseResearchExperimentHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const releaseResearchExperimentResponseProgressMin = 0;
+export const releaseResearchExperimentResponseProgressMax = 100;
+
+
+
+export const ReleaseResearchExperimentResponse = zod.object({
+  "jobId": zod.string(),
+  "experimentId": zod.string(),
+  "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  "progress": zod.int().min(releaseResearchExperimentResponseProgressMin).max(releaseResearchExperimentResponseProgressMax),
+  "stage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "cancelRequested": zod.boolean(),
+  "errorCode": zod.string().nullable()
+})
+
+
+/**
+ * @summary Read a successfully published owner research report
+ */
+export const getResearchReportPathReportIdMin = 1;
+export const getResearchReportPathReportIdMax = 80;
+
+
+
+export const GetResearchReportParams = zod.object({
+  "report_id": zod.coerce.string().min(getResearchReportPathReportIdMin).max(getResearchReportPathReportIdMax)
+})
+
+export const GetResearchReportResponse = zod.object({
+  "reportId": zod.string(),
+  "jobId": zod.string(),
+  "manifestHash": zod.string(),
+  "artifactHash": zod.string(),
+  "sealState": zod.enum(['sealed', 'released']),
+  "visibleMetrics": zod.record(zod.string(), zod.string().nullable()),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Read a safe owner research export
+ */
+export const GetResearchExportParams = zod.object({
+  "kind": zod.enum(['manifest', 'metrics', 'trades', 'equity', 'csv'])
+})
+
+export const GetResearchExportResponse = zod.object({
+  "exportId": zod.string(),
+  "kind": zod.enum(['manifest', 'metrics', 'trades', 'equity', 'csv']),
+  "contentType": zod.string(),
+  "artifactHash": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Create an isolated local simulation portfolio
+ */
+export const CreatePaperPortfolioHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const createPaperPortfolioBodyNameMin = 1;
+export const createPaperPortfolioBodyNameMax = 80;
+
+export const createPaperPortfolioBodyCurrencyRegExp = new RegExp('^[A-Z]{3}$');
+export const createPaperPortfolioBodyInitialBalanceOneExclusiveMin = 0;
+
+export const createPaperPortfolioBodyDatasetHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const createPaperPortfolioBodyStrategyVersionIdMin = 1;
+export const createPaperPortfolioBodyStrategyVersionIdMax = 80;
+
+export const createPaperPortfolioBodyRiskPolicyVersionIdMin = 1;
+export const createPaperPortfolioBodyRiskPolicyVersionIdMax = 80;
+
+
+
+export const CreatePaperPortfolioBody = zod.object({
+  "name": zod.string().min(createPaperPortfolioBodyNameMin).max(createPaperPortfolioBodyNameMax),
+  "currency": zod.string().regex(createPaperPortfolioBodyCurrencyRegExp),
+  "initialBalance": zod.union([zod.number().gt(createPaperPortfolioBodyInitialBalanceOneExclusiveMin),zod.string()]),
+  "datasetHash": zod.string().regex(createPaperPortfolioBodyDatasetHashRegExp),
+  "strategyVersionId": zod.string().min(createPaperPortfolioBodyStrategyVersionIdMin).max(createPaperPortfolioBodyStrategyVersionIdMax),
+  "riskPolicyVersionId": zod.string().min(createPaperPortfolioBodyRiskPolicyVersionIdMin).max(createPaperPortfolioBodyRiskPolicyVersionIdMax)
+})
+
+export const CreatePaperPortfolioResponse = zod.object({
+  "portfolioId": zod.string(),
+  "name": zod.string(),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "currency": zod.string(),
+  "initialBalance": zod.string(),
+  "state": zod.enum(['paused', 'running', 'fault']),
+  "generation": zod.int(),
+  "datasetHash": zod.string(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List bounded owner local-paper portfolios
+ */
+export const listPaperPortfoliosQueryLimitDefault = 25;
+export const listPaperPortfoliosQueryLimitMin = 1;
+export const listPaperPortfoliosQueryLimitMax = 100;
+
+export const listPaperPortfoliosQueryOffsetDefault = 0;
+export const listPaperPortfoliosQueryOffsetMin = 0;
+export const listPaperPortfoliosQueryOffsetMax = 10000;
+
+
+
+export const ListPaperPortfoliosQueryParams = zod.object({
+  "limit": zod.coerce.number().int().min(listPaperPortfoliosQueryLimitMin).max(listPaperPortfoliosQueryLimitMax).default(listPaperPortfoliosQueryLimitDefault),
+  "offset": zod.coerce.number().int().min(listPaperPortfoliosQueryOffsetMin).max(listPaperPortfoliosQueryOffsetMax).default(listPaperPortfoliosQueryOffsetDefault)
+})
+
+export const listPaperPortfoliosResponseNextOffsetMin = 0;
+
+
+
+export const ListPaperPortfoliosResponse = zod.object({
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "asOf": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "portfolioId": zod.string(),
+  "name": zod.string(),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "currency": zod.string(),
+  "initialBalance": zod.string(),
+  "state": zod.enum(['paused', 'running', 'fault']),
+  "generation": zod.int(),
+  "datasetHash": zod.string(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})),
+  "nextOffset": zod.int().min(listPaperPortfoliosResponseNextOffsetMin).nullable()
+})
+
+
+/**
+ * @summary Read one owner local-paper portfolio
+ */
+export const getPaperPortfolioPathPortfolioIdMin = 1;
+export const getPaperPortfolioPathPortfolioIdMax = 80;
+
+
+
+export const GetPaperPortfolioParams = zod.object({
+  "portfolio_id": zod.coerce.string().min(getPaperPortfolioPathPortfolioIdMin).max(getPaperPortfolioPathPortfolioIdMax)
+})
+
+export const GetPaperPortfolioResponse = zod.object({
+  "portfolioId": zod.string(),
+  "name": zod.string(),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "currency": zod.string(),
+  "initialBalance": zod.string(),
+  "state": zod.enum(['paused', 'running', 'fault']),
+  "generation": zod.int(),
+  "datasetHash": zod.string(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Start a local-paper replay after recent owner authentication
+ */
+export const startPaperPortfolioPathPortfolioIdMin = 1;
+export const startPaperPortfolioPathPortfolioIdMax = 80;
+
+
+
+export const StartPaperPortfolioParams = zod.object({
+  "portfolio_id": zod.coerce.string().min(startPaperPortfolioPathPortfolioIdMin).max(startPaperPortfolioPathPortfolioIdMax)
+})
+
+export const StartPaperPortfolioHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const StartPaperPortfolioResponse = zod.object({
+  "portfolioId": zod.string(),
+  "name": zod.string(),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "currency": zod.string(),
+  "initialBalance": zod.string(),
+  "state": zod.enum(['paused', 'running', 'fault']),
+  "generation": zod.int(),
+  "datasetHash": zod.string(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Pause a local-paper replay
+ */
+export const pausePaperPortfolioPathPortfolioIdMin = 1;
+export const pausePaperPortfolioPathPortfolioIdMax = 80;
+
+
+
+export const PausePaperPortfolioParams = zod.object({
+  "portfolio_id": zod.coerce.string().min(pausePaperPortfolioPathPortfolioIdMin).max(pausePaperPortfolioPathPortfolioIdMax)
+})
+
+export const PausePaperPortfolioHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const PausePaperPortfolioResponse = zod.object({
+  "portfolioId": zod.string(),
+  "name": zod.string(),
+  "mode": zod.literal("simulation"),
+  "source": zod.literal("local_paper"),
+  "currency": zod.string(),
+  "initialBalance": zod.string(),
+  "state": zod.enum(['paused', 'running', 'fault']),
+  "generation": zod.int(),
+  "datasetHash": zod.string(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})

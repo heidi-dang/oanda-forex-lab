@@ -18,6 +18,10 @@ tags:
     description: Owner-authenticated, fail-closed Practice lifecycle controls
   - name: catalog
     description: Owner-authenticated immutable dataset and version registries
+  - name: research
+    description: Owner-authenticated research job and report contract
+  - name: paper
+    description: Simulation-only local paper portfolio contract
 paths:
   /healthz:
     get:
@@ -344,6 +348,76 @@ paths:
         "403":
           $ref: "#/components/responses/ApiError"
         "409":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/flatten/preview:
+    post:
+      operationId: previewFlatten
+      tags: [engine]
+      summary: Preview all account-scoped flatten targets
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskReductionRequest"
+      responses:
+        "200":
+          description: Expiring exact flatten preview; no broker order is submitted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RiskReductionPreview" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/engine/flatten/confirm:
+    post:
+      operationId: confirmFlatten
+      tags: [engine]
+      summary: Confirm one recent flatten preview
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskReductionConfirmInput"
+      responses:
+        "200":
+          description: Idempotent mock-only flatten outcome; production transport is absent.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RiskReductionPreview" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "422":
           $ref: "#/components/responses/ApiError"
         "503":
           $ref: "#/components/responses/ApiError"
@@ -805,6 +879,443 @@ paths:
           $ref: "#/components/responses/ApiError"
         default:
           $ref: "#/components/responses/ApiError"
+  /v1/research/jobs:
+    post:
+      operationId: createResearchJob
+      tags: [research]
+      summary: Request an idempotent simulation research job
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResearchJobCreate" }
+      responses:
+        "202":
+          description: Job accepted for bounded offline processing.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+    get:
+      operationId: listResearchJobs
+      tags: [research]
+      summary: List bounded owner research jobs
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Owner-scoped job progress and safe errors.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/research/jobs/{job_id}:
+    get:
+      operationId: getResearchJob
+      tags: [research]
+      summary: Read one owner-scoped research job
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Job state, progress, stage, timestamps, and safe error code.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/research/jobs/{job_id}/cancel:
+    post:
+      operationId: cancelResearchJob
+      tags: [research]
+      summary: Request cooperative owner job cancellation
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: path
+          name: job_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "202":
+          description: Cancellation request accepted or terminal job returned unchanged.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/research/experiments/{experiment_id}/freeze:
+    post:
+      operationId: freezeResearchExperiment
+      tags: [research]
+      summary: Freeze immutable owner experiment inputs
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: path
+          name: experiment_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Freeze result and immutable manifest reference.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/research/experiments/{experiment_id}/release:
+    post:
+      operationId: releaseResearchExperiment
+      tags: [research]
+      summary: Request audited release of a sealed owner experiment
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: path
+          name: experiment_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Audited release result after recent owner authentication.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/research/reports/{report_id}:
+    get:
+      operationId: getResearchReport
+      tags: [research]
+      summary: Read a successfully published owner research report
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: report_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Immutable report whose sealed holdout metrics remain hidden.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchReport" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/exports/{kind}:
+    get:
+      operationId: getResearchExport
+      tags: [research]
+      summary: Read a safe owner research export
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: kind
+          required: true
+          schema:
+            type: string
+            enum: [manifest, metrics, trades, equity, csv]
+      responses:
+        "200":
+          description: Successful artifact export with CSV injection protections.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResearchExport" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios:
+    post:
+      operationId: createPaperPortfolio
+      tags: [paper]
+      summary: Create an isolated local simulation portfolio
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaperPortfolioCreate" }
+      responses:
+        "201":
+          description: New local-only portfolio, created paused.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperPortfolio" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+    get:
+      operationId: listPaperPortfolios
+      tags: [paper]
+      summary: List bounded owner local-paper portfolios
+      security:
+        - ownerSession: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      responses:
+        "200":
+          description: Owner-scoped local-paper portfolio metadata.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperPortfolioPage" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "422":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios/{portfolio_id}:
+    get:
+      operationId: getPaperPortfolio
+      tags: [paper]
+      summary: Read one owner local-paper portfolio
+      security:
+        - ownerSession: []
+      parameters:
+        - in: path
+          name: portfolio_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Owner-scoped local-paper portfolio state.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperPortfolio" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios/{portfolio_id}/start:
+    post:
+      operationId: startPaperPortfolio
+      tags: [paper]
+      summary: Start a local-paper replay after recent owner authentication
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: path
+          name: portfolio_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Authoritative local-paper state after start request.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperPortfolio" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/paper/portfolios/{portfolio_id}/pause:
+    post:
+      operationId: pausePaperPortfolio
+      tags: [paper]
+      summary: Pause a local-paper replay
+      security:
+        - ownerSession: []
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: { type: string }
+        - in: path
+          name: portfolio_id
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        "200":
+          description: Authoritative local-paper state after pause request.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaperPortfolio" }
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "503":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
 components:
   headers:
     RequestId:
@@ -1062,6 +1573,114 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ReconciliationItem" }
       required: [mode, source, asOf, nextOffset, items]
+    ResearchJobCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        datasetHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        strategyVersionId: { type: string, minLength: 1, maxLength: 80 }
+        riskPolicyVersionId: { type: string, minLength: 1, maxLength: 80 }
+        costProfile: { type: string, enum: [standard, stress_1_5x, stress_2x] }
+      required: [datasetHash, strategyVersionId, riskPolicyVersionId, costProfile]
+    ResearchJobAccepted:
+      type: object
+      properties:
+        jobId: { type: string }
+        experimentId: { type: string }
+        state: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        stage: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        cancelRequested: { type: boolean }
+        errorCode: { type: ["string", "null"] }
+      required:
+        [jobId, experimentId, state, progress, stage, createdAt, updatedAt,
+         cancelRequested, errorCode]
+    ResearchJobPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: research_jobs }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchJobAccepted" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
+    ResearchReport:
+      type: object
+      properties:
+        reportId: { type: string }
+        jobId: { type: string }
+        manifestHash: { type: string }
+        artifactHash: { type: string }
+        sealState: { type: string, enum: [sealed, released] }
+        visibleMetrics:
+          type: object
+          additionalProperties:
+            type: ["string", "null"]
+        createdAt: { type: string, format: date-time }
+      required:
+        [reportId, jobId, manifestHash, artifactHash, sealState, visibleMetrics, createdAt]
+    ResearchExport:
+      type: object
+      properties:
+        exportId: { type: string }
+        kind: { type: string, enum: [manifest, metrics, trades, equity, csv] }
+        contentType: { type: string }
+        artifactHash: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [exportId, kind, contentType, artifactHash, createdAt]
+    PaperPortfolioCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        initialBalance:
+          anyOf:
+            - { type: number, exclusiveMinimum: 0 }
+            - { type: string }
+        datasetHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+        strategyVersionId: { type: string, minLength: 1, maxLength: 80 }
+        riskPolicyVersionId: { type: string, minLength: 1, maxLength: 80 }
+      required:
+        [name, currency, initialBalance, datasetHash, strategyVersionId,
+         riskPolicyVersionId]
+    PaperPortfolio:
+      type: object
+      properties:
+        portfolioId: { type: string }
+        name: { type: string }
+        mode: { type: string, const: simulation }
+        source: { type: string, const: local_paper }
+        currency: { type: string }
+        initialBalance: { type: string }
+        state: { type: string, enum: [paused, running, fault] }
+        generation: { type: integer }
+        datasetHash: { type: string }
+        strategyVersionId: { type: string }
+        riskPolicyVersionId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required:
+        [portfolioId, name, mode, source, currency, initialBalance, state,
+         generation, datasetHash, strategyVersionId, riskPolicyVersionId,
+         createdAt, updatedAt]
+    PaperPortfolioPage:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: { type: string, const: simulation }
+        source: { type: string, const: local_paper }
+        asOf: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PaperPortfolio" }
+        nextOffset: { type: ["integer", "null"], minimum: 0 }
+      required: [mode, source, asOf, items, nextOffset]
     DatasetItem:
       type: object
       additionalProperties: false

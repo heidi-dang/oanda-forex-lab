@@ -39,20 +39,30 @@ import type {
   GetEngineAuditParams,
   HealthStatus,
   ListDatasetsParams,
+  ListPaperPortfoliosParams,
   ListPracticeFillsParams,
   ListPracticeOrdersParams,
   ListPracticePositionsParams,
   ListPracticeReconciliationsParams,
   ListPracticeRiskDecisionsParams,
   ListPracticeTradesParams,
+  ListResearchJobsParams,
   ListRiskPoliciesParams,
   ListStrategiesParams,
   LoginInput,
   OrderPage,
+  PaperPortfolio,
+  PaperPortfolioCreate,
+  PaperPortfolioPage,
   PositionPage,
   ReadinessStatus,
   ReconciliationPage,
   ReconciliationResult,
+  ResearchExport,
+  ResearchJobAccepted,
+  ResearchJobCreate,
+  ResearchJobPage,
+  ResearchReport,
   ResetFaultInput,
   RiskDecisionPage,
   RiskPolicyPage,
@@ -2661,3 +2671,1133 @@ export function useListRiskPolicies<TData = Awaited<ReturnType<typeof listRiskPo
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+
+export const getCreateResearchJobUrl = () => {
+
+
+
+
+  return `/api/v1/research/jobs`
+}
+
+/**
+ * @summary Request an idempotent simulation research job
+ */
+export const createResearchJob = async (researchJobCreate: ResearchJobCreate, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+
+  return customFetch<ResearchJobAccepted>(getCreateResearchJobUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(researchJobCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateResearchJobMutationKey = () => ['createResearchJob'] as const;
+
+export const getCreateResearchJobMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createResearchJob>>, TError,CreateResearchJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createResearchJob>>, TError,CreateResearchJobMutationVariables, TContext> => {
+
+const mutationKey = getCreateResearchJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createResearchJob>>, CreateResearchJobMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createResearchJob(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateResearchJobMutationResult = NonNullable<Awaited<ReturnType<typeof createResearchJob>>>
+    export type CreateResearchJobMutationBody = BodyType<ResearchJobCreate>
+    export type CreateResearchJobMutationError = ErrorType<ApiErrorResponse>
+    export type CreateResearchJobMutationVariables = {data: BodyType<ResearchJobCreate>}
+
+    /** @summary Request an idempotent simulation research job */
+export const useCreateResearchJob = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createResearchJob>>, TError,CreateResearchJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createResearchJob>>,
+        TError,
+        CreateResearchJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateResearchJobMutationOptions(options), queryClient);
+    }
+
+export const getListResearchJobsUrl = (params?: ListResearchJobsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/research/jobs?${stringifiedParams}` : `/api/v1/research/jobs`
+}
+
+/**
+ * @summary List bounded owner research jobs
+ */
+export const listResearchJobs = async (params?: ListResearchJobsParams, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobPage> => {
+
+  return customFetch<ResearchJobPage>(getListResearchJobsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListResearchJobsQueryKey = (params?: ListResearchJobsParams,) => {
+    return [
+    `/api/v1/research/jobs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListResearchJobsQueryOptions = <TData = Awaited<ReturnType<typeof listResearchJobs>>, TError = ErrorType<ApiErrorResponse>>(params?: ListResearchJobsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListResearchJobsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listResearchJobs>>> = ({ signal }) => listResearchJobs(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListResearchJobsQueryResult = NonNullable<Awaited<ReturnType<typeof listResearchJobs>>>
+export type ListResearchJobsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded owner research jobs */
+export function useListResearchJobs<TData = Awaited<ReturnType<typeof listResearchJobs>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListResearchJobsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listResearchJobs>>,
+          TError,
+          Awaited<ReturnType<typeof listResearchJobs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner research jobs */
+export function useListResearchJobs<TData = Awaited<ReturnType<typeof listResearchJobs>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListResearchJobsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listResearchJobs>>,
+          TError,
+          Awaited<ReturnType<typeof listResearchJobs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner research jobs */
+export function useListResearchJobs<TData = Awaited<ReturnType<typeof listResearchJobs>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListResearchJobsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner research jobs */
+export function useListResearchJobs<TData = Awaited<ReturnType<typeof listResearchJobs>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListResearchJobsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listResearchJobs>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListResearchJobsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetResearchJobUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/research/jobs/${jobId}`
+}
+
+/**
+ * @summary Read one owner-scoped research job
+ */
+export const getResearchJob = async (jobId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+
+  return customFetch<ResearchJobAccepted>(getGetResearchJobUrl(jobId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetResearchJobQueryKey = (jobId: string,) => {
+    return [
+    `/api/v1/research/jobs/${jobId}`
+    ] as const;
+    }
+
+
+export const getGetResearchJobQueryOptions = <TData = Awaited<ReturnType<typeof getResearchJob>>, TError = ErrorType<ApiErrorResponse>>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetResearchJobQueryKey(jobId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getResearchJob>>> = ({ signal }) => getResearchJob(jobId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: jobId !== null && jobId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetResearchJobQueryResult = NonNullable<Awaited<ReturnType<typeof getResearchJob>>>
+export type GetResearchJobQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read one owner-scoped research job */
+export function useGetResearchJob<TData = Awaited<ReturnType<typeof getResearchJob>>, TError = ErrorType<ApiErrorResponse>>(
+ jobId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchJob>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchJob>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner-scoped research job */
+export function useGetResearchJob<TData = Awaited<ReturnType<typeof getResearchJob>>, TError = ErrorType<ApiErrorResponse>>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchJob>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchJob>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner-scoped research job */
+export function useGetResearchJob<TData = Awaited<ReturnType<typeof getResearchJob>>, TError = ErrorType<ApiErrorResponse>>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner-scoped research job */
+export function useGetResearchJob<TData = Awaited<ReturnType<typeof getResearchJob>>, TError = ErrorType<ApiErrorResponse>>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchJob>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetResearchJobQueryOptions(jobId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelResearchJobUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/research/jobs/${jobId}/cancel`
+}
+
+/**
+ * @summary Request cooperative owner job cancellation
+ */
+export const cancelResearchJob = async (jobId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+
+  return customFetch<ResearchJobAccepted>(getCancelResearchJobUrl(jobId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelResearchJobMutationKey = () => ['cancelResearchJob'] as const;
+
+export const getCancelResearchJobMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelResearchJob>>, TError,CancelResearchJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelResearchJob>>, TError,CancelResearchJobMutationVariables, TContext> => {
+
+const mutationKey = getCancelResearchJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelResearchJob>>, CancelResearchJobMutationVariables> = (props) => {
+          const {jobId} = props ?? {};
+
+          return  cancelResearchJob(jobId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelResearchJobMutationResult = NonNullable<Awaited<ReturnType<typeof cancelResearchJob>>>
+
+    export type CancelResearchJobMutationError = ErrorType<ApiErrorResponse>
+    export type CancelResearchJobMutationVariables = {jobId: string}
+
+    /** @summary Request cooperative owner job cancellation */
+export const useCancelResearchJob = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelResearchJob>>, TError,CancelResearchJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelResearchJob>>,
+        TError,
+        CancelResearchJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelResearchJobMutationOptions(options), queryClient);
+    }
+
+export const getFreezeResearchExperimentUrl = (experimentId: string,) => {
+
+
+
+
+  return `/api/v1/research/experiments/${experimentId}/freeze`
+}
+
+/**
+ * @summary Freeze immutable owner experiment inputs
+ */
+export const freezeResearchExperiment = async (experimentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+
+  return customFetch<ResearchJobAccepted>(getFreezeResearchExperimentUrl(experimentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getFreezeResearchExperimentMutationKey = () => ['freezeResearchExperiment'] as const;
+
+export const getFreezeResearchExperimentMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof freezeResearchExperiment>>, TError,FreezeResearchExperimentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof freezeResearchExperiment>>, TError,FreezeResearchExperimentMutationVariables, TContext> => {
+
+const mutationKey = getFreezeResearchExperimentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof freezeResearchExperiment>>, FreezeResearchExperimentMutationVariables> = (props) => {
+          const {experimentId} = props ?? {};
+
+          return  freezeResearchExperiment(experimentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FreezeResearchExperimentMutationResult = NonNullable<Awaited<ReturnType<typeof freezeResearchExperiment>>>
+
+    export type FreezeResearchExperimentMutationError = ErrorType<ApiErrorResponse>
+    export type FreezeResearchExperimentMutationVariables = {experimentId: string}
+
+    /** @summary Freeze immutable owner experiment inputs */
+export const useFreezeResearchExperiment = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof freezeResearchExperiment>>, TError,FreezeResearchExperimentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof freezeResearchExperiment>>,
+        TError,
+        FreezeResearchExperimentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFreezeResearchExperimentMutationOptions(options), queryClient);
+    }
+
+export const getReleaseResearchExperimentUrl = (experimentId: string,) => {
+
+
+
+
+  return `/api/v1/research/experiments/${experimentId}/release`
+}
+
+/**
+ * @summary Request audited release of a sealed owner experiment
+ */
+export const releaseResearchExperiment = async (experimentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchJobAccepted> => {
+
+  return customFetch<ResearchJobAccepted>(getReleaseResearchExperimentUrl(experimentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getReleaseResearchExperimentMutationKey = () => ['releaseResearchExperiment'] as const;
+
+export const getReleaseResearchExperimentMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof releaseResearchExperiment>>, TError,ReleaseResearchExperimentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof releaseResearchExperiment>>, TError,ReleaseResearchExperimentMutationVariables, TContext> => {
+
+const mutationKey = getReleaseResearchExperimentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof releaseResearchExperiment>>, ReleaseResearchExperimentMutationVariables> = (props) => {
+          const {experimentId} = props ?? {};
+
+          return  releaseResearchExperiment(experimentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReleaseResearchExperimentMutationResult = NonNullable<Awaited<ReturnType<typeof releaseResearchExperiment>>>
+
+    export type ReleaseResearchExperimentMutationError = ErrorType<ApiErrorResponse>
+    export type ReleaseResearchExperimentMutationVariables = {experimentId: string}
+
+    /** @summary Request audited release of a sealed owner experiment */
+export const useReleaseResearchExperiment = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof releaseResearchExperiment>>, TError,ReleaseResearchExperimentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof releaseResearchExperiment>>,
+        TError,
+        ReleaseResearchExperimentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReleaseResearchExperimentMutationOptions(options), queryClient);
+    }
+
+export const getGetResearchReportUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/v1/research/reports/${reportId}`
+}
+
+/**
+ * @summary Read a successfully published owner research report
+ */
+export const getResearchReport = async (reportId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResearchReport> => {
+
+  return customFetch<ResearchReport>(getGetResearchReportUrl(reportId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetResearchReportQueryKey = (reportId: string,) => {
+    return [
+    `/api/v1/research/reports/${reportId}`
+    ] as const;
+    }
+
+
+export const getGetResearchReportQueryOptions = <TData = Awaited<ReturnType<typeof getResearchReport>>, TError = ErrorType<ApiErrorResponse>>(reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetResearchReportQueryKey(reportId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getResearchReport>>> = ({ signal }) => getResearchReport(reportId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reportId !== null && reportId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetResearchReportQueryResult = NonNullable<Awaited<ReturnType<typeof getResearchReport>>>
+export type GetResearchReportQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read a successfully published owner research report */
+export function useGetResearchReport<TData = Awaited<ReturnType<typeof getResearchReport>>, TError = ErrorType<ApiErrorResponse>>(
+ reportId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchReport>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a successfully published owner research report */
+export function useGetResearchReport<TData = Awaited<ReturnType<typeof getResearchReport>>, TError = ErrorType<ApiErrorResponse>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchReport>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a successfully published owner research report */
+export function useGetResearchReport<TData = Awaited<ReturnType<typeof getResearchReport>>, TError = ErrorType<ApiErrorResponse>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a successfully published owner research report */
+export function useGetResearchReport<TData = Awaited<ReturnType<typeof getResearchReport>>, TError = ErrorType<ApiErrorResponse>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetResearchReportQueryOptions(reportId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetResearchExportUrl = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',) => {
+
+
+
+
+  return `/api/v1/exports/${kind}`
+}
+
+/**
+ * @summary Read a safe owner research export
+ */
+export const getResearchExport = async (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: Parameters<typeof customFetch>[1]): Promise<ResearchExport> => {
+
+  return customFetch<ResearchExport>(getGetResearchExportUrl(kind),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetResearchExportQueryKey = (kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv',) => {
+    return [
+    `/api/v1/exports/${kind}`
+    ] as const;
+    }
+
+
+export const getGetResearchExportQueryOptions = <TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetResearchExportQueryKey(kind);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getResearchExport>>> = ({ signal }) => getResearchExport(kind, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: kind !== null && kind !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetResearchExportQueryResult = NonNullable<Awaited<ReturnType<typeof getResearchExport>>>
+export type GetResearchExportQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read a safe owner research export */
+export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchExport>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a safe owner research export */
+export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResearchExport>>,
+          TError,
+          Awaited<ReturnType<typeof getResearchExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a safe owner research export */
+export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read a safe owner research export */
+export function useGetResearchExport<TData = Awaited<ReturnType<typeof getResearchExport>>, TError = ErrorType<ApiErrorResponse>>(
+ kind: 'manifest' | 'metrics' | 'trades' | 'equity' | 'csv', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getResearchExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetResearchExportQueryOptions(kind,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreatePaperPortfolioUrl = () => {
+
+
+
+
+  return `/api/v1/paper/portfolios`
+}
+
+/**
+ * @summary Create an isolated local simulation portfolio
+ */
+export const createPaperPortfolio = async (paperPortfolioCreate: PaperPortfolioCreate, options?: Parameters<typeof customFetch>[1]): Promise<PaperPortfolio> => {
+
+  return customFetch<PaperPortfolio>(getCreatePaperPortfolioUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(paperPortfolioCreate)
+  }
+);}
+
+
+
+
+
+export const getCreatePaperPortfolioMutationKey = () => ['createPaperPortfolio'] as const;
+
+export const getCreatePaperPortfolioMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPaperPortfolio>>, TError,CreatePaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPaperPortfolio>>, TError,CreatePaperPortfolioMutationVariables, TContext> => {
+
+const mutationKey = getCreatePaperPortfolioMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPaperPortfolio>>, CreatePaperPortfolioMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPaperPortfolio(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePaperPortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof createPaperPortfolio>>>
+    export type CreatePaperPortfolioMutationBody = BodyType<PaperPortfolioCreate>
+    export type CreatePaperPortfolioMutationError = ErrorType<ApiErrorResponse>
+    export type CreatePaperPortfolioMutationVariables = {data: BodyType<PaperPortfolioCreate>}
+
+    /** @summary Create an isolated local simulation portfolio */
+export const useCreatePaperPortfolio = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPaperPortfolio>>, TError,CreatePaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPaperPortfolio>>,
+        TError,
+        CreatePaperPortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePaperPortfolioMutationOptions(options), queryClient);
+    }
+
+export const getListPaperPortfoliosUrl = (params?: ListPaperPortfoliosParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/paper/portfolios?${stringifiedParams}` : `/api/v1/paper/portfolios`
+}
+
+/**
+ * @summary List bounded owner local-paper portfolios
+ */
+export const listPaperPortfolios = async (params?: ListPaperPortfoliosParams, options?: Parameters<typeof customFetch>[1]): Promise<PaperPortfolioPage> => {
+
+  return customFetch<PaperPortfolioPage>(getListPaperPortfoliosUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPaperPortfoliosQueryKey = (params?: ListPaperPortfoliosParams,) => {
+    return [
+    `/api/v1/paper/portfolios`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPaperPortfoliosQueryOptions = <TData = Awaited<ReturnType<typeof listPaperPortfolios>>, TError = ErrorType<ApiErrorResponse>>(params?: ListPaperPortfoliosParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPaperPortfoliosQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPaperPortfolios>>> = ({ signal }) => listPaperPortfolios(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPaperPortfoliosQueryResult = NonNullable<Awaited<ReturnType<typeof listPaperPortfolios>>>
+export type ListPaperPortfoliosQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary List bounded owner local-paper portfolios */
+export function useListPaperPortfolios<TData = Awaited<ReturnType<typeof listPaperPortfolios>>, TError = ErrorType<ApiErrorResponse>>(
+ params: undefined |  ListPaperPortfoliosParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPaperPortfolios>>,
+          TError,
+          Awaited<ReturnType<typeof listPaperPortfolios>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner local-paper portfolios */
+export function useListPaperPortfolios<TData = Awaited<ReturnType<typeof listPaperPortfolios>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPaperPortfoliosParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPaperPortfolios>>,
+          TError,
+          Awaited<ReturnType<typeof listPaperPortfolios>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner local-paper portfolios */
+export function useListPaperPortfolios<TData = Awaited<ReturnType<typeof listPaperPortfolios>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPaperPortfoliosParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List bounded owner local-paper portfolios */
+export function useListPaperPortfolios<TData = Awaited<ReturnType<typeof listPaperPortfolios>>, TError = ErrorType<ApiErrorResponse>>(
+ params?: ListPaperPortfoliosParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPaperPortfolios>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPaperPortfoliosQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPaperPortfolioUrl = (portfolioId: string,) => {
+
+
+
+
+  return `/api/v1/paper/portfolios/${portfolioId}`
+}
+
+/**
+ * @summary Read one owner local-paper portfolio
+ */
+export const getPaperPortfolio = async (portfolioId: string, options?: Parameters<typeof customFetch>[1]): Promise<PaperPortfolio> => {
+
+  return customFetch<PaperPortfolio>(getGetPaperPortfolioUrl(portfolioId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPaperPortfolioQueryKey = (portfolioId: string,) => {
+    return [
+    `/api/v1/paper/portfolios/${portfolioId}`
+    ] as const;
+    }
+
+
+export const getGetPaperPortfolioQueryOptions = <TData = Awaited<ReturnType<typeof getPaperPortfolio>>, TError = ErrorType<ApiErrorResponse>>(portfolioId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPaperPortfolioQueryKey(portfolioId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPaperPortfolio>>> = ({ signal }) => getPaperPortfolio(portfolioId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: portfolioId !== null && portfolioId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPaperPortfolioQueryResult = NonNullable<Awaited<ReturnType<typeof getPaperPortfolio>>>
+export type GetPaperPortfolioQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Read one owner local-paper portfolio */
+export function useGetPaperPortfolio<TData = Awaited<ReturnType<typeof getPaperPortfolio>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolio>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner local-paper portfolio */
+export function useGetPaperPortfolio<TData = Awaited<ReturnType<typeof getPaperPortfolio>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPaperPortfolio>>,
+          TError,
+          Awaited<ReturnType<typeof getPaperPortfolio>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner local-paper portfolio */
+export function useGetPaperPortfolio<TData = Awaited<ReturnType<typeof getPaperPortfolio>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read one owner local-paper portfolio */
+export function useGetPaperPortfolio<TData = Awaited<ReturnType<typeof getPaperPortfolio>>, TError = ErrorType<ApiErrorResponse>>(
+ portfolioId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPaperPortfolio>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPaperPortfolioQueryOptions(portfolioId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartPaperPortfolioUrl = (portfolioId: string,) => {
+
+
+
+
+  return `/api/v1/paper/portfolios/${portfolioId}/start`
+}
+
+/**
+ * @summary Start a local-paper replay after recent owner authentication
+ */
+export const startPaperPortfolio = async (portfolioId: string, options?: Parameters<typeof customFetch>[1]): Promise<PaperPortfolio> => {
+
+  return customFetch<PaperPortfolio>(getStartPaperPortfolioUrl(portfolioId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartPaperPortfolioMutationKey = () => ['startPaperPortfolio'] as const;
+
+export const getStartPaperPortfolioMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPaperPortfolio>>, TError,StartPaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startPaperPortfolio>>, TError,StartPaperPortfolioMutationVariables, TContext> => {
+
+const mutationKey = getStartPaperPortfolioMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startPaperPortfolio>>, StartPaperPortfolioMutationVariables> = (props) => {
+          const {portfolioId} = props ?? {};
+
+          return  startPaperPortfolio(portfolioId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartPaperPortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof startPaperPortfolio>>>
+
+    export type StartPaperPortfolioMutationError = ErrorType<ApiErrorResponse>
+    export type StartPaperPortfolioMutationVariables = {portfolioId: string}
+
+    /** @summary Start a local-paper replay after recent owner authentication */
+export const useStartPaperPortfolio = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startPaperPortfolio>>, TError,StartPaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startPaperPortfolio>>,
+        TError,
+        StartPaperPortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartPaperPortfolioMutationOptions(options), queryClient);
+    }
+
+export const getPausePaperPortfolioUrl = (portfolioId: string,) => {
+
+
+
+
+  return `/api/v1/paper/portfolios/${portfolioId}/pause`
+}
+
+/**
+ * @summary Pause a local-paper replay
+ */
+export const pausePaperPortfolio = async (portfolioId: string, options?: Parameters<typeof customFetch>[1]): Promise<PaperPortfolio> => {
+
+  return customFetch<PaperPortfolio>(getPausePaperPortfolioUrl(portfolioId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPausePaperPortfolioMutationKey = () => ['pausePaperPortfolio'] as const;
+
+export const getPausePaperPortfolioMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pausePaperPortfolio>>, TError,PausePaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pausePaperPortfolio>>, TError,PausePaperPortfolioMutationVariables, TContext> => {
+
+const mutationKey = getPausePaperPortfolioMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pausePaperPortfolio>>, PausePaperPortfolioMutationVariables> = (props) => {
+          const {portfolioId} = props ?? {};
+
+          return  pausePaperPortfolio(portfolioId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PausePaperPortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof pausePaperPortfolio>>>
+
+    export type PausePaperPortfolioMutationError = ErrorType<ApiErrorResponse>
+    export type PausePaperPortfolioMutationVariables = {portfolioId: string}
+
+    /** @summary Pause a local-paper replay */
+export const usePausePaperPortfolio = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pausePaperPortfolio>>, TError,PausePaperPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof pausePaperPortfolio>>,
+        TError,
+        PausePaperPortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPausePaperPortfolioMutationOptions(options), queryClient);
+    }

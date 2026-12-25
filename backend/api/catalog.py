@@ -8,10 +8,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from backend.api.auth import get_settings
 from backend.api.execution import require_owner
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
+from backend.core.config import Settings
 from backend.storage.database import get_db_session
 from backend.storage.models import (
     AuthSession,
@@ -52,7 +55,7 @@ class DatasetPage(BaseModel):
     source: Literal["dataset_registry"]
     as_of: datetime
     items: list[DatasetItem]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class VersionItem(BaseModel):
@@ -74,7 +77,7 @@ class StrategyPage(BaseModel):
     source: Literal["owner_strategy_registry"]
     as_of: datetime
     items: list[VersionItem]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 class RiskPolicyItem(BaseModel):
@@ -96,7 +99,7 @@ class RiskPolicyPage(BaseModel):
     source: Literal["owner_risk_policy_registry"]
     as_of: datetime
     items: list[RiskPolicyItem]
-    next_offset: int | None
+    next_cursor: str | None
 
 
 def _decoded_object(raw: str, label: str) -> dict[str, Any]:
@@ -140,25 +143,44 @@ def _dataset_item(row: DatasetManifestRecord) -> DatasetItem:
     )
 
 
-@router.get("/datasets", response_model=DatasetPage, dependencies=[Depends(require_owner)])
+@router.get("/datasets", response_model=DatasetPage)
 def list_datasets(
+    owner: Annotated[AuthSession, Depends(require_owner)],
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
     instrument: Annotated[str | None, Query(min_length=3, max_length=16)] = None,
     granularity: Annotated[str | None, Query(min_length=2, max_length=8)] = None,
 ) -> DatasetPage:
+    filters = {"instrument": instrument, "granularity": granularity}
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=owner.owner_key,
+        resource="datasets",
+        filters=filters,
+    )
     statement = select(DatasetManifestRecord)
     if instrument:
         statement = statement.where(DatasetManifestRecord.instrument == instrument)
     if granularity:
         statement = statement.where(DatasetManifestRecord.granularity == granularity)
+    if position:
+        statement = statement.where(
+            or_(
+                DatasetManifestRecord.created_at < position.timestamp,
+                and_(
+                    DatasetManifestRecord.created_at == position.timestamp,
+                    DatasetManifestRecord.dataset_hash < position.item_id,
+                ),
+            )
+        )
     rows = db.scalars(
         statement.order_by(
             DatasetManifestRecord.created_at.desc(),
             DatasetManifestRecord.dataset_hash.desc(),
         )
-        .offset(offset)
         .limit(limit + 1)
     ).all()
     return DatasetPage(
@@ -166,7 +188,18 @@ def list_datasets(
         source="dataset_registry",
         as_of=datetime.now(UTC),
         items=[_dataset_item(row) for row in rows[:limit]],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_cursor=(
+            encode_page_cursor(
+                settings=settings,
+                scope=owner.owner_key,
+                resource="datasets",
+                filters=filters,
+                timestamp=rows[limit - 1].created_at,
+                item_id=rows[limit - 1].dataset_hash,
+            )
+            if len(rows) > limit
+            else None
+        ),
     )
 
 
@@ -191,18 +224,34 @@ def get_dataset(
 @router.get("/strategies", response_model=StrategyPage)
 def list_strategies(
     owner: Annotated[AuthSession, Depends(require_owner)],
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> StrategyPage:
-    rows = db.scalars(
-        select(StrategyVersionRecord)
-        .where(
-            StrategyVersionRecord.owner_key == owner.owner_key,
-            StrategyVersionRecord.approved.is_(True),
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=owner.owner_key,
+        resource="strategies",
+        filters={},
+    )
+    statement = select(StrategyVersionRecord).where(
+        StrategyVersionRecord.owner_key == owner.owner_key,
+        StrategyVersionRecord.approved.is_(True),
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                StrategyVersionRecord.created_at < position.timestamp,
+                and_(
+                    StrategyVersionRecord.created_at == position.timestamp,
+                    StrategyVersionRecord.id < position.item_id,
+                ),
+            )
         )
-        .order_by(StrategyVersionRecord.created_at.desc(), StrategyVersionRecord.id.desc())
-        .offset(offset)
+    rows = db.scalars(
+        statement.order_by(StrategyVersionRecord.created_at.desc(), StrategyVersionRecord.id.desc())
         .limit(limit + 1)
     ).all()
     return StrategyPage(
@@ -221,7 +270,18 @@ def list_strategies(
             )
             for row in rows[:limit]
         ],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_cursor=(
+            encode_page_cursor(
+                settings=settings,
+                scope=owner.owner_key,
+                resource="strategies",
+                filters={},
+                timestamp=rows[limit - 1].created_at,
+                item_id=rows[limit - 1].id,
+            )
+            if len(rows) > limit
+            else None
+        ),
     )
 
 
@@ -231,18 +291,37 @@ def list_strategies(
 )
 def list_risk_policies(
     owner: Annotated[AuthSession, Depends(require_owner)],
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> RiskPolicyPage:
-    rows = db.scalars(
-        select(RiskPolicyVersionRecord)
-        .where(
-            RiskPolicyVersionRecord.owner_key == owner.owner_key,
-            RiskPolicyVersionRecord.approved.is_(True),
+    position = decode_page_cursor(
+        cursor,
+        settings=settings,
+        scope=owner.owner_key,
+        resource="risk-policies",
+        filters={},
+    )
+    statement = select(RiskPolicyVersionRecord).where(
+        RiskPolicyVersionRecord.owner_key == owner.owner_key,
+        RiskPolicyVersionRecord.approved.is_(True),
+    )
+    if position:
+        statement = statement.where(
+            or_(
+                RiskPolicyVersionRecord.created_at < position.timestamp,
+                and_(
+                    RiskPolicyVersionRecord.created_at == position.timestamp,
+                    RiskPolicyVersionRecord.id < position.item_id,
+                ),
+            )
         )
-        .order_by(RiskPolicyVersionRecord.created_at.desc(), RiskPolicyVersionRecord.id.desc())
-        .offset(offset)
+    rows = db.scalars(
+        statement.order_by(
+            RiskPolicyVersionRecord.created_at.desc(),
+            RiskPolicyVersionRecord.id.desc(),
+        )
         .limit(limit + 1)
     ).all()
     return RiskPolicyPage(
@@ -261,5 +340,16 @@ def list_risk_policies(
             )
             for row in rows[:limit]
         ],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_cursor=(
+            encode_page_cursor(
+                settings=settings,
+                scope=owner.owner_key,
+                resource="risk-policies",
+                filters={},
+                timestamp=rows[limit - 1].created_at,
+                item_id=rows[limit - 1].id,
+            )
+            if len(rows) > limit
+            else None
+        ),
     )

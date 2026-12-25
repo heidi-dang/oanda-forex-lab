@@ -246,6 +246,170 @@ export interface ReconciliationPage {
   items: ReconciliationItem[];
 }
 
+export type ResearchJobCreateCostProfile = typeof ResearchJobCreateCostProfile[keyof typeof ResearchJobCreateCostProfile];
+
+
+export const ResearchJobCreateCostProfile = {
+  standard: 'standard',
+  stress_1_5x: 'stress_1_5x',
+  stress_2x: 'stress_2x',
+} as const;
+
+export interface ResearchJobCreate {
+  /** @pattern ^[a-f0-9]{64}$ */
+  datasetHash: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  strategyVersionId: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  riskPolicyVersionId: string;
+  costProfile: ResearchJobCreateCostProfile;
+}
+
+export type ResearchJobAcceptedState = typeof ResearchJobAcceptedState[keyof typeof ResearchJobAcceptedState];
+
+
+export const ResearchJobAcceptedState = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ResearchJobAccepted {
+  jobId: string;
+  experimentId: string;
+  state: ResearchJobAcceptedState;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  progress: number;
+  stage: string;
+  createdAt: string;
+  updatedAt: string;
+  cancelRequested: boolean;
+  /** @nullable */
+  errorCode: string | null;
+}
+
+export interface ResearchJobPage {
+  mode: 'simulation';
+  source: 'research_jobs';
+  asOf: string;
+  items: ResearchJobAccepted[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
+export type ResearchReportSealState = typeof ResearchReportSealState[keyof typeof ResearchReportSealState];
+
+
+export const ResearchReportSealState = {
+  sealed: 'sealed',
+  released: 'released',
+} as const;
+
+export type ResearchReportVisibleMetrics = {[key: string]: string | null};
+
+export interface ResearchReport {
+  reportId: string;
+  jobId: string;
+  manifestHash: string;
+  artifactHash: string;
+  sealState: ResearchReportSealState;
+  visibleMetrics: ResearchReportVisibleMetrics;
+  createdAt: string;
+}
+
+export type ResearchExportKind = typeof ResearchExportKind[keyof typeof ResearchExportKind];
+
+
+export const ResearchExportKind = {
+  manifest: 'manifest',
+  metrics: 'metrics',
+  trades: 'trades',
+  equity: 'equity',
+  csv: 'csv',
+} as const;
+
+export interface ResearchExport {
+  exportId: string;
+  kind: ResearchExportKind;
+  contentType: string;
+  artifactHash: string;
+  createdAt: string;
+}
+
+export interface PaperPortfolioCreate {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /** @pattern ^[A-Z]{3}$ */
+  currency: string;
+  initialBalance: number | string;
+  /** @pattern ^[a-f0-9]{64}$ */
+  datasetHash: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  strategyVersionId: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  riskPolicyVersionId: string;
+}
+
+export type PaperPortfolioState = typeof PaperPortfolioState[keyof typeof PaperPortfolioState];
+
+
+export const PaperPortfolioState = {
+  paused: 'paused',
+  running: 'running',
+  fault: 'fault',
+} as const;
+
+export interface PaperPortfolio {
+  portfolioId: string;
+  name: string;
+  mode: 'simulation';
+  source: 'local_paper';
+  currency: string;
+  initialBalance: string;
+  state: PaperPortfolioState;
+  generation: number;
+  datasetHash: string;
+  strategyVersionId: string;
+  riskPolicyVersionId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaperPortfolioPage {
+  mode: 'simulation';
+  source: 'local_paper';
+  asOf: string;
+  items: PaperPortfolio[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  nextOffset: number | null;
+}
+
 export interface DatasetItem {
   /** @pattern ^[a-f0-9]{64}$ */
   datasetHash: string;
@@ -695,6 +859,32 @@ export type ListStrategiesParams = {
 };
 
 export type ListRiskPoliciesParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListResearchJobsParams = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  offset?: number;
+};
+
+export type ListPaperPortfoliosParams = {
   /**
    * @minimum 1
    * @maximum 100
