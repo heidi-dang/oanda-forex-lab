@@ -155,8 +155,9 @@ def list_research_jobs(
         )
     rows = list(
         db.scalars(
-            query.order_by(ResearchJobRecord.created_at.desc(), ResearchJobRecord.id.desc())
-            .limit(limit + 1)
+            query.order_by(ResearchJobRecord.created_at.desc(), ResearchJobRecord.id.desc()).limit(
+                limit + 1
+            )
         )
     )
     page = rows[:limit]
