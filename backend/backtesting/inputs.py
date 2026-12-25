@@ -60,7 +60,9 @@ def load_registered_inputs(
         case "EMA_CROSS":
             strategy = EmaCrossStrategy(EmaCrossParams.model_validate_json(record.parameters_json))
         case "RSI_REVERT":
-            strategy = RsiRevertStrategy(RsiRevertParams.model_validate_json(record.parameters_json))
+            strategy = RsiRevertStrategy(
+                RsiRevertParams.model_validate_json(record.parameters_json)
+            )
         case "DONCHIAN":
             strategy = DonchianBreakoutStrategy(
                 DonchianParams.model_validate_json(record.parameters_json)
