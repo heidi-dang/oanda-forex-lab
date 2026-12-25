@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from hashlib import sha256
 
 from sqlalchemy.orm import Session
@@ -70,6 +71,7 @@ def run_registered_backtest(
     instrument_spec: InstrumentSpec,
     costs: SimulationCosts,
     request: BacktestRequest,
+    checkpoint: Callable[[], None] | None = None,
 ) -> BacktestReport:
     """Run and persist one development attempt using registry-derived trial count."""
     experiment = get_experiment(
@@ -96,7 +98,7 @@ def run_registered_backtest(
         input_hash=input_hash,
     )
     try:
-        report = run_backtest(batch, strategy, instrument_spec, costs, request)
+        report = run_backtest(batch, strategy, instrument_spec, costs, request, checkpoint=checkpoint)
     except Exception:
         complete_trial(
             session,
