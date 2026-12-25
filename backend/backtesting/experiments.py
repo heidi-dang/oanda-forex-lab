@@ -182,6 +182,7 @@ def complete_trial(
     now: datetime | None = None,
     report_id: str | None = None,
     error_code: str | None = None,
+    commit: bool = True,
 ) -> ResearchTrialRecord:
     """Finalize a started trial without erasing failed or cancelled attempts."""
     instant = _utc_now(now)
@@ -219,7 +220,10 @@ def complete_trial(
             instant,
             {"trial_number": trial.trial_number, "error_code": error_code},
         )
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
     except Exception:
         session.rollback()
         raise
