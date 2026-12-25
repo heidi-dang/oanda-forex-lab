@@ -1357,7 +1357,11 @@ class PracticeExecutionService:
         if baseline_currency != state.currency:
             return ["ACCOUNT_CURRENCY_CHANGED"]
 
-        fills = [transaction for transaction in transactions if transaction.transaction_type == "ORDER_FILL"]
+        fills = [
+            transaction
+            for transaction in transactions
+            if transaction.transaction_type == "ORDER_FILL"
+        ]
         if any(
             transaction.account_balance is None
             or transaction.realized_pl is None
@@ -1370,7 +1374,11 @@ class PracticeExecutionService:
             return ["ORDER_FILL_FINANCIALS_INCOMPLETE"]
 
         expected_realized_pl = baseline_realized_pl + sum(
-            (transaction.realized_pl for transaction in fills if transaction.realized_pl is not None),
+            (
+                transaction.realized_pl
+                for transaction in fills
+                if transaction.realized_pl is not None
+            ),
             Decimal("0"),
         )
         expected_financing = baseline_financing + sum(
