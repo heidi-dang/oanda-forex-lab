@@ -99,7 +99,9 @@ def run_registered_backtest(
         input_hash=input_hash,
     )
     try:
-        report = run_backtest(batch, strategy, instrument_spec, costs, request, checkpoint=checkpoint)
+        report = run_backtest(
+            batch, strategy, instrument_spec, costs, request, checkpoint=checkpoint
+        )
     except Exception:
         complete_trial(
             session,
