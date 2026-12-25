@@ -72,6 +72,7 @@ def run_registered_backtest(
     costs: SimulationCosts,
     request: BacktestRequest,
     checkpoint: Callable[[], None] | None = None,
+    defer_success: Callable[[str, str], None] | None = None,
 ) -> BacktestReport:
     """Run and persist one development attempt using registry-derived trial count."""
     experiment = get_experiment(
@@ -108,13 +109,16 @@ def run_registered_backtest(
             error_code="BACKTEST_FAILED",
         )
         raise
-    complete_trial(
-        session,
-        trial_id=trial.id,
-        owner_key=owner_key,
-        state="succeeded",
-        report_id=report.manifest.report_id,
-    )
+    if defer_success is None:
+        complete_trial(
+            session,
+            trial_id=trial.id,
+            owner_key=owner_key,
+            state="succeeded",
+            report_id=report.manifest.report_id,
+        )
+    else:
+        defer_success(trial.id, report.manifest.report_id)
     return _attach_registry_metadata(report, trial_number=trial.trial_number)
 
 
