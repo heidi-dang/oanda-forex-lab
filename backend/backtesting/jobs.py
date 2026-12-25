@@ -1,0 +1,177 @@
+"""Simulation-only durable job queue. Each operation owns its transaction."""
+
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from uuid import uuid4
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.storage.models import ResearchExperimentRecord, ResearchJobRecord
+
+
+class JobConflict(ValueError):
+    pass
+
+
+def enqueue(
+    db: Session, *, owner: str, experiment_id: str, key: str, request_hash: str
+) -> ResearchJobRecord:
+    key_hash = sha256(key.encode()).hexdigest()
+    query = select(ResearchJobRecord).where(
+        ResearchJobRecord.owner_key == owner,
+        ResearchJobRecord.execution_mode == "simulation",
+        ResearchJobRecord.idempotency_key_hash == key_hash,
+    )
+    existing = db.scalar(query)
+    if existing is None:
+        experiment = db.scalar(
+            select(ResearchExperimentRecord).where(
+                ResearchExperimentRecord.id == experiment_id,
+                ResearchExperimentRecord.owner_key == owner,
+                ResearchExperimentRecord.state == "development",
+            )
+        )
+        if experiment is None:
+            raise JobConflict("Development experiment unavailable")
+        now = datetime.now(UTC)
+        existing = ResearchJobRecord(
+            id=str(uuid4()),
+            owner_key=owner,
+            execution_mode="simulation",
+            experiment_id=experiment_id,
+            idempotency_key_hash=key_hash,
+            request_hash=request_hash,
+            state="queued",
+            progress=0,
+            stage="queued",
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(existing)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = db.scalar(query)
+            if existing is None:
+                raise
+    if existing.request_hash != request_hash or existing.experiment_id != experiment_id:
+        raise JobConflict("Idempotency key already bound to another request")
+    return existing
+
+
+def cancel(db: Session, *, owner: str, job_id: str) -> ResearchJobRecord | None:
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.owner_key == owner,
+            ResearchJobRecord.execution_mode == "simulation",
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    now = datetime.now(UTC)
+    if row.state in {"queued", "running"}:
+        row.cancel_requested_at = now
+        row.updated_at = now
+        if row.state == "queued":
+            row.state = "cancelled"
+            row.stage = "cancelled"
+            row.completed_at = now
+        else:
+            row.state = "cancel_requested"
+            row.stage = "cancel_requested"
+    db.commit()
+    return row
+
+
+def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
+    if db.get_bind().dialect.name != "postgresql":
+        raise JobConflict("Worker leasing requires PostgreSQL")
+    if not 1 <= len(worker) <= 64:
+        raise JobConflict("Invalid worker identity")
+    now = datetime.now(UTC)
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.execution_mode == "simulation",
+            or_(
+                ResearchJobRecord.state == "queued",
+                and_(
+                    ResearchJobRecord.state.in_(["running", "cancel_requested"]),
+                    ResearchJobRecord.lease_expires_at <= now,
+                ),
+            ),
+        )
+        .order_by(ResearchJobRecord.created_at, ResearchJobRecord.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        db.commit()
+        return None
+    row.lease_epoch += 1
+    row.updated_at = now
+    if row.cancel_requested_at is not None or row.state == "cancel_requested":
+        row.state = "cancelled"
+        row.stage = "cancelled"
+        row.completed_at = now
+        row.lease_owner = None
+        row.lease_expires_at = None
+        db.commit()
+        return None
+    row.attempt += 1
+    row.state = "running"
+    row.stage = "running"
+    row.progress = 0
+    row.lease_owner = worker
+    row.heartbeat_at = now
+    row.lease_expires_at = now + timedelta(seconds=60)
+    db.commit()
+    return row
+
+
+def heartbeat(
+    db: Session, *, job_id: str, worker: str, epoch: int, progress: int
+) -> bool:
+    now = datetime.now(UTC)
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.lease_owner == worker,
+            ResearchJobRecord.lease_epoch == epoch,
+            ResearchJobRecord.lease_expires_at > now,
+            ResearchJobRecord.state.in_(["running", "cancel_requested"]),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        db.rollback()
+        return False
+    if row.cancel_requested_at is not None or row.state == "cancel_requested":
+        row.state = "cancelled"
+        row.stage = "cancelled"
+        row.completed_at = now
+        row.updated_at = now
+        row.lease_owner = None
+        row.lease_expires_at = None
+        db.commit()
+        return False
+    if not row.progress <= progress <= 99:
+        db.rollback()
+        raise JobConflict("Invalid job progress")
+    row.progress = progress
+    row.heartbeat_at = now
+    row.updated_at = now
+    row.lease_expires_at = now + timedelta(seconds=60)
+    db.commit()
+    return True
