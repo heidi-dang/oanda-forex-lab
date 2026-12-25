@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session
+
+from backend.api.auth import get_settings
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
+from backend.core.config import Settings
+from backend.storage.database import get_db_session
+from backend.storage.models import AuthSession, ResearchJobRecord
 
 from backend.api.execution import (
     require_owner,
@@ -82,6 +90,22 @@ class ResearchExport(BaseModel):
     created_at: datetime
 
 
+def _job_item(row: ResearchJobRecord) -> ResearchJobAccepted:
+    return ResearchJobAccepted(
+        job_id=row.id,
+        experiment_id=row.experiment_id,
+        state=TypeAdapter(Literal["queued", "running", "succeeded", "failed", "cancelled"]).validate_python(
+            "running" if row.state == "cancel_requested" else row.state
+        ),
+        progress=row.progress,
+        stage=row.stage,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        cancel_requested=row.cancel_requested_at is not None,
+        error_code=row.error_code,
+    )
+
+
 def _unavailable() -> NoReturn:
     raise HTTPException(status_code=503, detail="Research worker is unavailable")
 
@@ -105,11 +129,55 @@ def create_research_job(
 
 @router.get("/research/jobs", response_model=ResearchJobPage, dependencies=[Depends(require_owner)])
 def list_research_jobs(
+    owner: Annotated[AuthSession, Depends(require_owner)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
 ) -> ResearchJobPage:
-    del limit, cursor
-    _unavailable()
+    filters: dict[str, object] = {}
+    position = decode_page_cursor(
+        cursor, settings=settings, scope=owner.owner_key, resource="research_jobs", filters=filters
+    )
+    query = select(ResearchJobRecord).where(
+        ResearchJobRecord.owner_key == owner.owner_key,
+        ResearchJobRecord.execution_mode == "simulation",
+    )
+    if position is not None:
+        query = query.where(
+            or_(
+                ResearchJobRecord.created_at < position.timestamp,
+                and_(
+                    ResearchJobRecord.created_at == position.timestamp,
+                    ResearchJobRecord.id < position.item_id,
+                ),
+            )
+        )
+    rows = list(
+        db.scalars(
+            query.order_by(ResearchJobRecord.created_at.desc(), ResearchJobRecord.id.desc())
+            .limit(limit + 1)
+        )
+    )
+    page = rows[:limit]
+    return ResearchJobPage(
+        mode="simulation",
+        source="research_jobs",
+        as_of=datetime.now(UTC),
+        items=[_job_item(row) for row in page],
+        next_cursor=(
+            encode_page_cursor(
+                settings=settings,
+                scope=owner.owner_key,
+                resource="research_jobs",
+                filters=filters,
+                timestamp=page[-1].created_at,
+                item_id=page[-1].id,
+            )
+            if len(rows) > limit
+            else None
+        ),
+    )
 
 
 @router.get(
@@ -119,9 +187,19 @@ def list_research_jobs(
 )
 def get_research_job(
     job_id: Annotated[str, Path(min_length=1, max_length=80)],
+    owner: Annotated[AuthSession, Depends(require_owner)],
+    db: Annotated[Session, Depends(get_db_session)],
 ) -> ResearchJobAccepted:
-    del job_id
-    _unavailable()
+    row = db.scalar(
+        select(ResearchJobRecord).where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.owner_key == owner.owner_key,
+            ResearchJobRecord.execution_mode == "simulation",
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Research job not found")
+    return _job_item(row)
 
 
 @router.post(
