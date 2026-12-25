@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal, NoReturn
+from typing import Annotated, Literal, NoReturn, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -91,12 +91,13 @@ class ResearchExport(BaseModel):
 
 
 def _job_item(row: ResearchJobRecord) -> ResearchJobAccepted:
+    state = "running" if row.state == "cancel_requested" else row.state
+    if state not in ("queued", "running", "succeeded", "failed", "cancelled"):
+        raise ValueError("Invalid persisted research job state")
     return ResearchJobAccepted(
         job_id=row.id,
         experiment_id=row.experiment_id,
-        state=TypeAdapter(
-            Literal["queued", "running", "succeeded", "failed", "cancelled"]
-        ).validate_python("running" if row.state == "cancel_requested" else row.state),
+        state=cast(Literal["queued", "running", "succeeded", "failed", "cancelled"], state),
         progress=row.progress,
         stage=row.stage,
         created_at=row.created_at,
