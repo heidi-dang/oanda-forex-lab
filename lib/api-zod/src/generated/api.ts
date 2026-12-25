@@ -942,6 +942,8 @@ export const CreateResearchJobBody = zod.object({
 })
 })
 
+export const createResearchJobResponseExperimentVersionMin = 1;
+
 export const createResearchJobResponseProgressMin = 0;
 export const createResearchJobResponseProgressMax = 100;
 
@@ -950,6 +952,8 @@ export const createResearchJobResponseProgressMax = 100;
 export const CreateResearchJobResponse = zod.object({
   "jobId": zod.string(),
   "experimentId": zod.string(),
+  "experimentVersion": zod.int().min(createResearchJobResponseExperimentVersionMin),
+  "reportId": zod.string().nullable(),
   "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   "progress": zod.int().min(createResearchJobResponseProgressMin).max(createResearchJobResponseProgressMax),
   "stage": zod.string(),
@@ -976,6 +980,8 @@ export const ListResearchJobsQueryParams = zod.object({
   "cursor": zod.coerce.string().max(listResearchJobsQueryCursorMax).optional()
 })
 
+export const listResearchJobsResponseItemsItemExperimentVersionMin = 1;
+
 export const listResearchJobsResponseItemsItemProgressMin = 0;
 export const listResearchJobsResponseItemsItemProgressMax = 100;
 
@@ -990,6 +996,8 @@ export const ListResearchJobsResponse = zod.object({
   "items": zod.array(zod.object({
   "jobId": zod.string(),
   "experimentId": zod.string(),
+  "experimentVersion": zod.int().min(listResearchJobsResponseItemsItemExperimentVersionMin),
+  "reportId": zod.string().nullable(),
   "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   "progress": zod.int().min(listResearchJobsResponseItemsItemProgressMin).max(listResearchJobsResponseItemsItemProgressMax),
   "stage": zod.string(),
@@ -1014,6 +1022,8 @@ export const GetResearchJobParams = zod.object({
   "job_id": zod.coerce.string().min(getResearchJobPathJobIdMin).max(getResearchJobPathJobIdMax)
 })
 
+export const getResearchJobResponseExperimentVersionMin = 1;
+
 export const getResearchJobResponseProgressMin = 0;
 export const getResearchJobResponseProgressMax = 100;
 
@@ -1022,6 +1032,8 @@ export const getResearchJobResponseProgressMax = 100;
 export const GetResearchJobResponse = zod.object({
   "jobId": zod.string(),
   "experimentId": zod.string(),
+  "experimentVersion": zod.int().min(getResearchJobResponseExperimentVersionMin),
+  "reportId": zod.string().nullable(),
   "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   "progress": zod.int().min(getResearchJobResponseProgressMin).max(getResearchJobResponseProgressMax),
   "stage": zod.string(),
@@ -1048,6 +1060,8 @@ export const CancelResearchJobHeader = zod.object({
   "X-CSRF-Token": zod.string()
 })
 
+export const cancelResearchJobResponseExperimentVersionMin = 1;
+
 export const cancelResearchJobResponseProgressMin = 0;
 export const cancelResearchJobResponseProgressMax = 100;
 
@@ -1056,6 +1070,8 @@ export const cancelResearchJobResponseProgressMax = 100;
 export const CancelResearchJobResponse = zod.object({
   "jobId": zod.string(),
   "experimentId": zod.string(),
+  "experimentVersion": zod.int().min(cancelResearchJobResponseExperimentVersionMin),
+  "reportId": zod.string().nullable(),
   "state": zod.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   "progress": zod.int().min(cancelResearchJobResponseProgressMin).max(cancelResearchJobResponseProgressMax),
   "stage": zod.string(),

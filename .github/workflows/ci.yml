@@ -165,6 +165,8 @@ jobs:
         run: pnpm --filter @workspace/oanda-forex-lab exec playwright install --with-deps chromium
       - name: Public safety dashboard browser smoke test
         run: pnpm --filter @workspace/oanda-forex-lab run test:e2e
+      - name: Authenticated same-origin FastAPI dashboard browser test
+        run: pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack
       - name: Save browser traces
         if: always()
         uses: actions/upload-artifact@v4

@@ -10,6 +10,10 @@ import type { ResearchJobAcceptedState } from './researchJobAcceptedState';
 export interface ResearchJobAccepted {
   jobId: string;
   experimentId: string;
+  /** @minimum 1 */
+  experimentVersion: number;
+  /** @nullable */
+  reportId: string | null;
   state: ResearchJobAcceptedState;
   /**
      * @minimum 0

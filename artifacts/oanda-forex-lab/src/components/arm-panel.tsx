@@ -43,7 +43,7 @@ export function ArmPanel({ conditions, submissionEnabled, armed, lastReconciledA
   const allMet = conditions.every((condition) => condition.met === true);
   const phraseMatches = form.watch('confirmation') === ARM_PHRASE;
 
-  if (armed) {
+  if (armed && submissionEnabled === true) {
     return <p className="action-note" data-testid="status-arm-armed">The engine is already armed for Practice. Pause it to stop new submissions.</p>;
   }
 
@@ -63,7 +63,7 @@ export function ArmPanel({ conditions, submissionEnabled, armed, lastReconciledA
         <div className="hard-block" data-testid="status-arm-blocked">
           <LockKeyhole size={18} aria-hidden="true" />
           <p>{submissionEnabled === false
-            ? 'Arming is blocked. Order submission is disabled on the server and cannot be enabled from this workspace.'
+            ? 'Arming is blocked in this workspace. Practice order submission is never enabled or initiated here.'
             : 'Arming is blocked until the server confirms its order submission setting.'}</p>
         </div>
       ) : (

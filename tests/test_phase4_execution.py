@@ -983,6 +983,38 @@ def test_concurrent_practice_submissions_cannot_bypass_executor_lock(tmp_path: A
         engine.dispose()
 
 
+def test_fault_reset_requires_fresh_clean_reconciliation_without_broker_access() -> None:
+    engine, session = _db_session()
+    settings = _submission_settings(
+        execution_mode="simulation",
+        broker_order_submission_enabled=False,
+        practice_order_submission_approved=False,
+        practice_account_is_dedicated=False,
+        practice_client_extensions_supported=False,
+        oanda_practice_token=None,
+    )
+    service = _service(settings=settings)
+    try:
+        service.startup_pause(session)
+        service.emergency_stop(session)
+        with pytest.raises(PracticeOrderError):
+            service.reset_fault(session, confirmation="RESET PRACTICE FAULT")
+
+        control = service.read_control(session)
+        assert control is not None and control.state == "fault"
+        control.reconciliation_healthy = True
+        control.last_reconciled_at = NOW
+        session.commit()
+
+        reset = service.reset_fault(session, confirmation="RESET PRACTICE FAULT")
+        assert reset.state == "paused"
+        assert reset.latch_reason == "owner_fault_reset"
+        assert service.order_client is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
 def test_runtime_always_starts_paused_and_converts_lost_send_ack_to_unknown() -> None:
     engine, session = _db_session()
     fake_order = FakeOrderClient(error=PracticeSubmissionUncertain("synthetic timeout"))

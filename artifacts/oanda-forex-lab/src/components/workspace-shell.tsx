@@ -34,12 +34,13 @@ function WorkspaceNav({ variant }: { variant: 'sidebar' | 'mobile' }) {
 }
 
 function ModeBar() {
-  const { mode, modeLabel, engine, engineQuery } = useWorkspaceStatus();
+  const { mode, modeLabel, engine, engineQuery, systemQuery } = useWorkspaceStatus();
   const engineLabel = engine ? engine.state : engineQuery.isLoading ? 'checking' : 'unconfirmed';
   return (
     <div className={`mode-bar mode-bar-${mode ?? 'unknown'}`} role="status">
       <strong data-testid="status-mode">{modeLabel}</strong>
       <span>Engine <b data-testid="status-mode-engine">{engineLabel}</b></span>
+      {(engineQuery.isFetching || systemQuery.isFetching) && <small className="status-refreshing">Refreshing server state</small>}
     </div>
   );
 }

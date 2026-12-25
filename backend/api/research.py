@@ -84,6 +84,8 @@ class ResearchJobAccepted(BaseModel):
 
     job_id: str
     experiment_id: str
+    experiment_version: int = Field(ge=1)
+    report_id: str | None
     state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     progress: int = Field(ge=0, le=100)
     stage: str
@@ -144,13 +146,17 @@ class ResearchExperimentStatus(BaseModel):
     holdout_released_at: datetime | None
 
 
-def _job_item(row: ResearchJobRecord) -> ResearchJobAccepted:
+def _job_item(
+    row: ResearchJobRecord, *, experiment_version: int, report_id: str | None
+) -> ResearchJobAccepted:
     state = "running" if row.state == "cancel_requested" else row.state
     if state not in ("queued", "running", "succeeded", "failed", "cancelled"):
         raise ValueError("Invalid persisted research job state")
     return ResearchJobAccepted(
         job_id=row.id,
         experiment_id=row.experiment_id,
+        experiment_version=experiment_version,
+        report_id=report_id,
         state=cast(Literal["queued", "running", "succeeded", "failed", "cancelled"], state),
         progress=row.progress,
         stage=row.stage,
@@ -159,6 +165,25 @@ def _job_item(row: ResearchJobRecord) -> ResearchJobAccepted:
         cancel_requested=row.cancel_requested_at is not None,
         error_code=row.error_code,
     )
+
+
+def _job_item_from_db(db: Session, row: ResearchJobRecord) -> ResearchJobAccepted:
+    experiment_version = db.scalar(
+        select(ResearchExperimentRecord.version).where(
+            ResearchExperimentRecord.id == row.experiment_id,
+            ResearchExperimentRecord.owner_key == row.owner_key,
+        )
+    )
+    if experiment_version is None:
+        raise ValueError("Research job has no scoped experiment")
+    report_id = db.scalar(
+        select(ResearchReportRecord.id).where(
+            ResearchReportRecord.job_id == row.id,
+            ResearchReportRecord.owner_key == row.owner_key,
+            ResearchReportRecord.execution_mode == row.execution_mode,
+        )
+    )
+    return _job_item(row, experiment_version=experiment_version, report_id=report_id)
 
 
 def _unavailable() -> NoReturn:
@@ -265,7 +290,7 @@ def create_research_job(
     except JobConflict:
         raise HTTPException(status_code=409, detail="Idempotency key conflict") from None
     if existing is not None:
-        return _job_item(existing)
+        return _job_item_from_db(db, existing)
 
     try:
         ensure_owner_capacity(db, owner=owner.owner_key)
@@ -344,7 +369,7 @@ def create_research_job(
         ) from None
     except (ValueError, TypeError):
         raise HTTPException(status_code=422, detail="Research inputs are invalid") from None
-    return _job_item(job)
+    return _job_item_from_db(db, job)
 
 
 @router.get("/research/jobs", response_model=ResearchJobPage, dependencies=[Depends(require_owner)])
@@ -385,11 +410,47 @@ def list_research_jobs(
         )
     )
     page = rows[:limit]
+    experiment_ids = {row.experiment_id for row in page}
+    job_ids = {row.id for row in page}
+    experiment_versions = (
+        dict(
+            db.execute(
+                select(ResearchExperimentRecord.id, ResearchExperimentRecord.version).where(
+                    ResearchExperimentRecord.id.in_(experiment_ids),
+                    ResearchExperimentRecord.owner_key == owner.owner_key,
+                )
+            ).all()
+        )
+        if experiment_ids
+        else {}
+    )
+    report_ids = (
+        dict(
+            db.execute(
+                select(ResearchReportRecord.job_id, ResearchReportRecord.id).where(
+                    ResearchReportRecord.job_id.in_(job_ids),
+                    ResearchReportRecord.owner_key == owner.owner_key,
+                    ResearchReportRecord.execution_mode == "simulation",
+                )
+            ).all()
+        )
+        if job_ids
+        else {}
+    )
+    if any(row.experiment_id not in experiment_versions for row in page):
+        raise ValueError("Research job has no scoped experiment")
     return ResearchJobPage(
         mode="simulation",
         source="research_jobs",
         as_of=datetime.now(UTC),
-        items=[_job_item(row) for row in page],
+        items=[
+            _job_item(
+                row,
+                experiment_version=experiment_versions[row.experiment_id],
+                report_id=report_ids.get(row.id),
+            )
+            for row in page
+        ],
         next_cursor=(
             encode_page_cursor(
                 settings=settings,
@@ -424,7 +485,7 @@ def get_research_job(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Research job not found")
-    return _job_item(row)
+    return _job_item_from_db(db, row)
 
 
 @router.post(
@@ -441,7 +502,7 @@ def cancel_research_job(
     row = cancel(db, owner=owner.owner_key, job_id=job_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Research job not found")
-    return _job_item(row)
+    return _job_item_from_db(db, row)
 
 
 @router.post(

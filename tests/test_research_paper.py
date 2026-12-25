@@ -534,6 +534,8 @@ def test_owner_api_runs_research_report_export_and_paper_replay(tmp_path: Path) 
             assert queued.status_code == 202, queued.text
             assert repeated.status_code == 202
             assert repeated.json()["jobId"] == queued.json()["jobId"]
+            assert queued.json()["experimentVersion"] == 1
+            assert queued.json()["reportId"] is None
             assert conflict.status_code == 409
             assert second_job.status_code == 429
 
@@ -547,11 +549,21 @@ def test_owner_api_runs_research_report_export_and_paper_replay(tmp_path: Path) 
                     )
                 )
                 assert report_row is not None
+                assert job.json()["reportId"] == report_row.id
                 report = BacktestReport.model_validate_json(report_row.metrics_json)
                 visible_split = next(
                     split for split in report.split_reports if split.visible and split.cases
                 )
                 visible_case = visible_split.cases[0]
+            listed_jobs = client.get("/api/v1/research/jobs")
+            assert listed_jobs.status_code == 200
+            listed_job = next(
+                item
+                for item in listed_jobs.json()["items"]
+                if item["jobId"] == queued.json()["jobId"]
+            )
+            assert listed_job["reportId"] == report_row.id
+            assert listed_job["experimentVersion"] == job.json()["experimentVersion"]
 
             report_response = client.get(f"/api/v1/research/reports/{report_row.id}")
             exported = client.get(

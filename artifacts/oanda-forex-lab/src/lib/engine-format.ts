@@ -25,7 +25,7 @@ export function errorStatus(error: unknown): number | null {
   return null;
 }
 
-export type EngineAction = 'reconcile' | 'pause' | 'arm' | 'stop';
+export type EngineAction = 'reconcile' | 'pause' | 'arm' | 'stop' | 'reset';
 
 export function describeActionError(action: EngineAction, error: unknown): { title: string; detail: string } {
   const status = errorStatus(error);

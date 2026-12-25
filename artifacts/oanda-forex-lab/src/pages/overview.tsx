@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { getHealthCheckQueryKey, getReadinessCheckQueryKey, useGetAccountSummary, useHealthCheck, useReadinessCheck } from '@workspace/api-client-react';
-import { ArrowRight } from 'lucide-react';
+import { getHealthCheckQueryKey, getListPracticePositionsQueryKey, getReadinessCheckQueryKey, useGetAccountSummary, useHealthCheck, useListPracticePositions, useReadinessCheck } from '@workspace/api-client-react';
+import { ArrowRight, BriefcaseBusiness } from 'lucide-react';
 import { Link } from 'wouter';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { FactList, LoadingBlock, PageHeading, QueryNotice, StatusPill } from '@/components/workspace-ui';
@@ -12,10 +12,10 @@ function Signal({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function AccountPanel() {
-  const query = useGetAccountSummary({
-    query: { retry: false, refetchOnWindowFocus: false },
-  });
+  const query = useGetAccountSummary({ query: { retry: false, refetchOnWindowFocus: false } });
   const account = query.isError ? undefined : query.data;
+  const positionsQuery = useListPracticePositions({ limit: 20 }, { query: { queryKey: getListPracticePositionsQueryKey({ limit: 20 }), retry: false } });
+  const positions = positionsQuery.isError ? undefined : positionsQuery.data;
   return (
     <section className="plain-panel" data-testid="account-summary">
       <h2>Account summary</h2>
@@ -23,14 +23,33 @@ function AccountPanel() {
         <QueryNotice title="Account unavailable" detail="Current account values could not be verified." onRetry={() => void query.refetch()} testId="account-summary-error" />
       ) : account?.available ? (
         <FactList facts={[
-          { label: 'Balance', value: `${account.balance} ${account.currency}`, testId: 'account-balance' },
-          { label: 'Net asset value', value: `${account.nav} ${account.currency}`, testId: 'account-nav' },
-          { label: 'Available margin', value: `${account.marginAvailable} ${account.currency}`, testId: 'account-margin' },
+          { label: 'Balance', value: account.balance !== null && account.currency ? `${account.balance} ${account.currency}` : 'Unknown', testId: 'account-balance' },
+          { label: 'Net asset value', value: account.nav !== null && account.currency ? `${account.nav} ${account.currency}` : 'Unknown', testId: 'account-nav' },
+          { label: 'Available margin', value: account.marginAvailable !== null && account.currency ? `${account.marginAvailable} ${account.currency}` : 'Unknown', testId: 'account-margin' },
           { label: 'Source', value: account.source === 'practice_read_only' ? 'OANDA Practice read-only' : 'Unavailable', testId: 'account-source' },
           { label: 'As of', value: account.asOf ? formatTimestamp(account.asOf) : 'Unknown', testId: 'account-observed' },
         ]} />
-      ) : <p>No broker account summary is available in the current mode.</p>}
+      ) : <p>No account summary is available in the current mode.</p>}
+      {query.isFetching && !query.isLoading && <p className="freshness-note" role="status">Refresh pending · values above are the previous observed snapshot, not a confirmed current reading.</p>}
+      <p className="source-caption">Source: {account?.source ?? 'unavailable'} · Practice data is read-only and is never represented as local paper.</p>
       <button type="button" className="inline-retry" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh account summary</button>
+    </section>
+  );
+}
+
+function PositionsPanel() {
+  const query = useListPracticePositions({ limit: 20 }, { query: { queryKey: getListPracticePositionsQueryKey({ limit: 20 }), retry: false } });
+  const page = query.isError ? undefined : query.data;
+  return (
+    <section className="plain-panel">
+      <div className="section-title-row"><div><p className="eyebrow">PRACTICE · READ ONLY</p><h2>Open positions</h2></div><BriefcaseBusiness size={19} aria-hidden="true" /></div>
+      {query.isLoading ? <LoadingBlock lines={3} /> : query.isError || !page ? <QueryNotice title="Positions unavailable" detail="The Practice position read could not be confirmed." onRetry={() => void query.refetch()} /> :
+        page.items.length === 0 ? <p>No Practice positions were reported at this time.</p> :
+          <div className="record-list">{page.items.map((item) => <div className="record-row" key={item.id}>
+            <strong>{item.instrument}</strong><span className="mono">{item.signedUnits} units</span><span>Entry {item.entryPrice}</span><small>{formatTimestamp(item.observedAt)}</small>
+          </div>)}</div>}
+      {query.isFetching && !query.isLoading && <p className="freshness-note" role="status">Refresh pending · the shown position snapshot may no longer be current.</p>}
+      <p className="source-caption">Source: {page?.source ?? 'unavailable'} · Snapshot {page?.asOf ? formatTimestamp(page.asOf) : 'unknown'}</p>
     </section>
   );
 }
@@ -70,6 +89,18 @@ function OverviewContent() {
       </section>
 
       <AccountPanel />
+      <PositionsPanel />
+      <section className="plain-panel" aria-labelledby="performance-title">
+        <p className="eyebrow">NOT REPORTED BY CURRENT ACCOUNT CONTRACT</p>
+        <h2 id="performance-title">Performance and risk</h2>
+        <dl className="metric-grid">
+          <div><dt>Realized P&amp;L</dt><dd>Unknown</dd></div>
+          <div><dt>Unrealized P&amp;L</dt><dd>Unknown</dd></div>
+          <div><dt>Risk utilization</dt><dd>Unknown</dd></div>
+          <div><dt>Account freshness</dt><dd>Available on account snapshot</dd></div>
+        </dl>
+        <p className="source-caption">The current account-summary API exposes balance, NAV and available margin only. No P&amp;L or risk value is inferred from position prices.</p>
+      </section>
 
       <div className="section-heading"><h2>Service</h2></div>
       <section className="signal-grid" aria-label="Service status">

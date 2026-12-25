@@ -1763,6 +1763,8 @@ components:
       properties:
         jobId: { type: string }
         experimentId: { type: string }
+        experimentVersion: { type: integer, minimum: 1 }
+        reportId: { type: ["string", "null"] }
         state: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         stage: { type: string }
@@ -1771,7 +1773,7 @@ components:
         cancelRequested: { type: boolean }
         errorCode: { type: ["string", "null"] }
       required:
-        [jobId, experimentId, state, progress, stage, createdAt, updatedAt,
+        [jobId, experimentId, experimentVersion, reportId, state, progress, stage, createdAt, updatedAt,
          cancelRequested, errorCode]
     ResearchJobPage:
       type: object

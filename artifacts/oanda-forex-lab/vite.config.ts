@@ -37,6 +37,7 @@ const configuredHosts = [
   .map((host) => host.trim().toLowerCase())
   .filter(Boolean);
 const allowedHosts = [...new Set(configuredHosts)];
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET;
 
 export default defineConfig({
   base: basePath,
@@ -80,6 +81,14 @@ export default defineConfig({
     strictPort: true,
     host: '0.0.0.0',
     allowedHosts,
+    proxy: apiProxyTarget
+      ? {
+          '/api': {
+            target: apiProxyTarget,
+            changeOrigin: false,
+          },
+        }
+      : undefined,
     fs: {
       strict: true,
     },
