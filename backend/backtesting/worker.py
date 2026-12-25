@@ -9,6 +9,7 @@ from time import monotonic
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.backtesting.experiments import complete_trial
 from backend.backtesting.inputs import load_registered_inputs
 from backend.backtesting.jobs import claim, fail_job, heartbeat, publish_report
 from backend.backtesting.service import run_registered_backtest
@@ -68,6 +69,10 @@ def _execute_job(
     lost: Event,
 ) -> bool:
     deadline = monotonic() + 900
+    pending_trial: list[tuple[str, str]] = []
+
+    def defer_success(trial_id: str, report_id: str) -> None:
+        pending_trial.append((trial_id, report_id))
 
     def checkpoint() -> None:
         if lost.is_set() or monotonic() >= deadline:
@@ -89,6 +94,7 @@ def _execute_job(
             costs=inputs.costs,
             request=inputs.request,
             checkpoint=checkpoint,
+            defer_success=defer_success,
         )
     if lost.is_set():
         return False
@@ -112,6 +118,19 @@ def _execute_job(
             separators=(",", ":"),
             allow_nan=False,
         )
+        trial_id, report_id = pending_trial[0]
+
+        def finalize_trial() -> None:
+            complete_trial(
+                db,
+                trial_id=trial_id,
+                owner_key=owner,
+                state="succeeded",
+                report_id=report_id,
+                commit=False,
+            )
+
+        checkpoint()
         return publish_report(
             db,
             job_id=job_id,
@@ -120,4 +139,5 @@ def _execute_job(
             manifest_hash=sha256(manifest.encode()).hexdigest(),
             artifact_hash=sha256(artifact.encode()).hexdigest(),
             metrics_json=artifact,
+            finalize_trial=finalize_trial,
         )
