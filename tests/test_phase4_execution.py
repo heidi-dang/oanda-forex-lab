@@ -55,10 +55,12 @@ from backend.risk.context import (
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
 from backend.storage.models import (
     AuditEvent,
+    AuthSession,
     Base,
     PracticeBrokerTransaction,
     PracticeOrderIntent,
     PracticeReconciliationRecord,
+    PracticeRiskReductionIntent,
     PracticeRiskSnapshotRecord,
     PracticeRuntimeControl,
     PracticeTradeProjection,
@@ -1886,6 +1888,17 @@ def test_owner_controls_require_session_csrf_origin_and_recent_auth(tmp_path: An
     ) as client:
         assert client.get("/api/v1/engine/status").status_code == 401
         assert client.post("/api/v1/engine/pause").status_code == 401
+        reduction_confirmation = {
+            "previewId": "00000000-0000-4000-8000-000000000001",
+            "confirmation": "CONFIRM FLATTEN deadbeef00",
+        }
+        assert (
+            client.post(
+                "/api/v1/engine/risk-reductions/confirm",
+                json=reduction_confirmation,
+            ).status_code
+            == 401
+        )
         login = client.post(
             "/api/v1/auth/login",
             headers={"Origin": "https://lab.example"},
@@ -1893,6 +1906,72 @@ def test_owner_controls_require_session_csrf_origin_and_recent_auth(tmp_path: An
         )
         assert login.status_code == 200
         csrf_token = login.json()["csrfToken"]
+        confirm_url = "/api/v1/engine/risk-reductions/confirm"
+        confirm_headers = {
+            "Origin": "https://lab.example",
+            "X-CSRF-Token": csrf_token,
+        }
+        assert (
+            client.post(
+                confirm_url,
+                json=reduction_confirmation,
+                headers={"Origin": "https://lab.example"},
+            ).status_code
+            == 403
+        )
+        session_token = client.cookies.get(SESSION_COOKIE)
+        assert session_token is not None
+        with Session(engine) as auth_session:
+            persisted_session = auth_session.scalar(
+                select(AuthSession).where(
+                    AuthSession.token_hash == hashlib.sha256(session_token.encode()).hexdigest()
+                )
+            )
+            assert persisted_session is not None
+            persisted_session.created_at = datetime.now(UTC) - timedelta(minutes=6)
+            auth_session.commit()
+        assert (
+            client.post(
+                confirm_url,
+                json=reduction_confirmation,
+                headers=confirm_headers,
+            ).status_code
+            == 403
+        )
+        with Session(engine) as auth_session:
+            persisted_session = auth_session.scalar(
+                select(AuthSession).where(
+                    AuthSession.token_hash == hashlib.sha256(session_token.encode()).hexdigest()
+                )
+            )
+            assert persisted_session is not None
+            persisted_session.created_at = datetime.now(UTC)
+            auth_session.commit()
+        with Session(engine) as reduction_session:
+            reduction_session.add(
+                PracticeRiskReductionIntent(
+                    id="00000000-0000-4000-8000-000000000001",
+                    execution_mode="practice",
+                    account_hash=stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY),
+                    action="flatten",
+                    idempotency_key_hash="f" * 64,
+                    plan_hash="deadbeef00" + "0" * 54,
+                    plan_json='{"request":{"action":"flatten","target_id":null,"requested_units":null},"targets":[]}',
+                    state="previewed",
+                    expires_at=datetime.now(UTC) + timedelta(minutes=1),
+                    created_at=datetime.now(UTC),
+                    updated_at=datetime.now(UTC),
+                )
+            )
+            reduction_session.commit()
+        assert (
+            client.post(
+                confirm_url,
+                json=reduction_confirmation,
+                headers=confirm_headers,
+            ).status_code
+            == 503
+        )
         assert (
             client.post(
                 "/api/v1/engine/pause",
