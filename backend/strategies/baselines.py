@@ -23,8 +23,11 @@ TIMEFRAME_DURATION = {"M15": timedelta(minutes=15), "H1": timedelta(hours=1)}
 class Strategy(Protocol):
     strategy_id: str
     strategy_version: str
-    parameter_hash: str
-    history_lookback: int
+    @property
+    def parameter_hash(self) -> str: ...
+
+    @property
+    def history_lookback(self) -> int: ...
 
     def on_bar(
         self,
