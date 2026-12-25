@@ -8,7 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.storage.models import ResearchExperimentRecord, ResearchJobRecord
+from backend.storage.models import ResearchExperimentRecord, ResearchJobRecord, ResearchReportRecord
 
 
 class JobConflict(ValueError):
@@ -183,4 +183,68 @@ def heartbeat(
     row.updated_at = now
     row.lease_expires_at = now + timedelta(seconds=60)
     db.commit()
+    return True
+
+
+def publish_report(
+    db: Session,
+    *,
+    job_id: str,
+    worker: str,
+    epoch: int,
+    manifest_hash: str,
+    artifact_hash: str,
+    metrics_json: str,
+) -> bool:
+    """Atomically publish a sealed report and complete its currently leased job."""
+    if db.get_bind().dialect.name != "postgresql":
+        raise JobConflict("Report publication requires PostgreSQL")
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.lease_owner == worker,
+            ResearchJobRecord.lease_epoch == epoch,
+            ResearchJobRecord.state == "running",
+            ResearchJobRecord.cancel_requested_at.is_(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    now = datetime.now(UTC)
+    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
+        db.rollback()
+        return False
+    if any(
+        len(value) != 64 or any(char not in "0123456789abcdef" for char in value)
+        for value in (manifest_hash, artifact_hash)
+    ):
+        db.rollback()
+        raise JobConflict("Invalid report digest")
+    db.add(
+        ResearchReportRecord(
+            id=str(uuid4()),
+            job_id=row.id,
+            owner_key=row.owner_key,
+            execution_mode="simulation",
+            manifest_hash=manifest_hash,
+            artifact_hash=artifact_hash,
+            metrics_json=metrics_json,
+            holdout_state="sealed",
+            created_at=now,
+        )
+    )
+    row.state = "succeeded"
+    row.stage = "succeeded"
+    row.progress = 100
+    row.completed_at = now
+    row.updated_at = now
+    row.lease_owner = None
+    row.lease_expires_at = None
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return True
