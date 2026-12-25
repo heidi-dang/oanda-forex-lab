@@ -126,6 +126,15 @@ def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
         row.lease_expires_at = None
         db.commit()
         return None
+    if row.attempt >= 3:
+        row.state = "failed"
+        row.stage = "failed"
+        row.error_code = "RETRY_LIMIT_EXCEEDED"
+        row.completed_at = now
+        row.lease_owner = None
+        row.lease_expires_at = None
+        db.commit()
+        return None
     row.attempt += 1
     row.state = "running"
     row.stage = "running"
