@@ -161,7 +161,8 @@ def heartbeat(db: Session, *, job_id: str, worker: str, epoch: int, progress: in
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if row is None:
+    now = datetime.now(UTC)
+    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
         db.rollback()
         return False
     if row.cancel_requested_at is not None or row.state == "cancel_requested":
@@ -245,4 +246,34 @@ def publish_report(
     except Exception:
         db.rollback()
         raise
+    return True
+
+
+def fail_job(db: Session, *, job_id: str, worker: str, epoch: int) -> bool:
+    """Record a sanitized terminal failure only while the worker owns the lease."""
+    row = db.scalar(
+        select(ResearchJobRecord)
+        .where(
+            ResearchJobRecord.id == job_id,
+            ResearchJobRecord.execution_mode == "simulation",
+            ResearchJobRecord.lease_owner == worker,
+            ResearchJobRecord.lease_epoch == epoch,
+            ResearchJobRecord.state.in_(["running", "cancel_requested"]),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    now = datetime.now(UTC)
+    if row is None or row.lease_expires_at is None or row.lease_expires_at <= now:
+        db.rollback()
+        return False
+    cancelled = row.cancel_requested_at is not None
+    row.state = "cancelled" if cancelled else "failed"
+    row.stage = row.state
+    row.error_code = None if cancelled else "RESEARCH_EXECUTION_FAILED"
+    row.completed_at = now
+    row.updated_at = now
+    row.lease_owner = None
+    row.lease_expires_at = None
+    db.commit()
     return True
