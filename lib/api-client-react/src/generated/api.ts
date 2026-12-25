@@ -33,6 +33,9 @@ import type {
   LoginInput,
   ReadinessStatus,
   ReconciliationResult,
+  RiskReductionConfirmInput,
+  RiskReductionPreview,
+  RiskReductionRequest,
   SessionStatus,
   SystemStatus
 } from './api.schemas';
@@ -1032,5 +1035,149 @@ export const useEmergencyStopPractice = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getEmergencyStopPracticeMutationOptions(options), queryClient);
+    }
+
+export const getPreviewRiskReductionUrl = () => {
+
+
+
+
+  return `/api/v1/engine/risk-reductions/preview`
+}
+
+/**
+ * @summary Preview an expiring account-scoped risk reduction
+ */
+export const previewRiskReduction = async (riskReductionRequest: RiskReductionRequest, options?: Parameters<typeof customFetch>[1]): Promise<RiskReductionPreview> => {
+
+  return customFetch<RiskReductionPreview>(getPreviewRiskReductionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(riskReductionRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewRiskReductionMutationKey = () => ['previewRiskReduction'] as const;
+
+export const getPreviewRiskReductionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext> => {
+
+const mutationKey = getPreviewRiskReductionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewRiskReduction>>, PreviewRiskReductionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewRiskReduction(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewRiskReductionMutationResult = NonNullable<Awaited<ReturnType<typeof previewRiskReduction>>>
+    export type PreviewRiskReductionMutationBody = BodyType<RiskReductionRequest>
+    export type PreviewRiskReductionMutationError = ErrorType<void>
+    export type PreviewRiskReductionMutationVariables = {data: BodyType<RiskReductionRequest>}
+
+    /** @summary Preview an expiring account-scoped risk reduction */
+export const usePreviewRiskReduction = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewRiskReduction>>, TError,PreviewRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewRiskReduction>>,
+        TError,
+        PreviewRiskReductionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewRiskReductionMutationOptions(options), queryClient);
+    }
+
+export const getConfirmRiskReductionUrl = () => {
+
+
+
+
+  return `/api/v1/engine/risk-reductions/confirm`
+}
+
+/**
+ * @summary Confirm a recent risk-reduction preview
+ */
+export const confirmRiskReduction = async (riskReductionConfirmInput: RiskReductionConfirmInput, options?: Parameters<typeof customFetch>[1]): Promise<RiskReductionPreview> => {
+
+  return customFetch<RiskReductionPreview>(getConfirmRiskReductionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(riskReductionConfirmInput)
+  }
+);}
+
+
+
+
+
+export const getConfirmRiskReductionMutationKey = () => ['confirmRiskReduction'] as const;
+
+export const getConfirmRiskReductionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext> => {
+
+const mutationKey = getConfirmRiskReductionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmRiskReduction>>, ConfirmRiskReductionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmRiskReduction(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmRiskReductionMutationResult = NonNullable<Awaited<ReturnType<typeof confirmRiskReduction>>>
+    export type ConfirmRiskReductionMutationBody = BodyType<RiskReductionConfirmInput>
+    export type ConfirmRiskReductionMutationError = ErrorType<void>
+    export type ConfirmRiskReductionMutationVariables = {data: BodyType<RiskReductionConfirmInput>}
+
+    /** @summary Confirm a recent risk-reduction preview */
+export const useConfirmRiskReduction = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmRiskReduction>>, TError,ConfirmRiskReductionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmRiskReduction>>,
+        TError,
+        ConfirmRiskReductionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmRiskReductionMutationOptions(options), queryClient);
     }
 

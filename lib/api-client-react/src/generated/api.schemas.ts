@@ -86,6 +86,7 @@ export const EngineStatusState = {
   paused: 'paused',
   armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;
 
 export interface EngineStatus {
@@ -133,6 +134,83 @@ export interface ReconciliationResult {
   lastTransactionId: string;
   discrepancies: string[];
   createdAt: string;
+}
+
+export type RiskReductionRequestAction = typeof RiskReductionRequestAction[keyof typeof RiskReductionRequestAction];
+
+
+export const RiskReductionRequestAction = {
+  cancel_order: 'cancel_order',
+  close_trade: 'close_trade',
+  flatten: 'flatten',
+} as const;
+
+export interface RiskReductionRequest {
+  action: RiskReductionRequestAction;
+  /**
+     * @minLength 16
+     * @maxLength 128
+     */
+  idempotencyKey: string;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  targetId?: string;
+  /** @pattern ^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$ */
+  requestedUnits?: string;
+}
+
+export interface RiskReductionConfirmInput {
+  previewId: string;
+  /** @pattern ^CONFIRM (CANCEL_ORDER|CLOSE_TRADE|FLATTEN) [a-f0-9]{10}$ */
+  confirmation: string;
+}
+
+export type RiskReductionTargetKind = typeof RiskReductionTargetKind[keyof typeof RiskReductionTargetKind];
+
+
+export const RiskReductionTargetKind = {
+  cancel_order: 'cancel_order',
+  close_trade: 'close_trade',
+} as const;
+
+export interface RiskReductionTarget {
+  kind: RiskReductionTargetKind;
+  targetId: string;
+  /** @nullable */
+  signedUnits: string | null;
+}
+
+export type RiskReductionPreviewAction = typeof RiskReductionPreviewAction[keyof typeof RiskReductionPreviewAction];
+
+
+export const RiskReductionPreviewAction = {
+  cancel_order: 'cancel_order',
+  close_trade: 'close_trade',
+  flatten: 'flatten',
+} as const;
+
+export type RiskReductionPreviewState = typeof RiskReductionPreviewState[keyof typeof RiskReductionPreviewState];
+
+
+export const RiskReductionPreviewState = {
+  previewed: 'previewed',
+  submitting: 'submitting',
+  completed: 'completed',
+  partial: 'partial',
+  unknown: 'unknown',
+  expired: 'expired',
+} as const;
+
+export interface RiskReductionPreview {
+  id: string;
+  action: RiskReductionPreviewAction;
+  state: RiskReductionPreviewState;
+  targets: RiskReductionTarget[];
+  confirmation: string;
+  expiresAt: string;
+  mockOnly: true;
 }
 
 export const ArmInputValue = {

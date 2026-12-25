@@ -129,7 +129,7 @@ paths:
         - ownerSession: []
       responses:
         "200":
-          description: Paused, armed, or faulted state without account identifiers.
+          description: Authoritative state, or unavailable if account identity is not configured.
           content:
             application/json:
               schema:
@@ -226,6 +226,64 @@ paths:
           description: Owner session is required.
         "403":
           description: CSRF or origin validation failed.
+  /v1/engine/risk-reductions/preview:
+    post:
+      operationId: previewRiskReduction
+      tags: [engine]
+      summary: Preview an expiring account-scoped risk reduction
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskReductionRequest"
+      responses:
+        "200":
+          description: Scoped plan. Mutation remains disabled outside mock tests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskReductionPreview"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF or origin validation failed.
+        "409":
+          description: Current account state cannot safely support a reduction preview.
+  /v1/engine/risk-reductions/confirm:
+    post:
+      operationId: confirmRiskReduction
+      tags: [engine]
+      summary: Confirm a recent risk-reduction preview
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskReductionConfirmInput"
+      responses:
+        "200":
+          description: Idempotent outcome; unknown or partial results are never retried.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskReductionPreview"
+        "401":
+          description: Owner session is required.
+        "403":
+          description: CSRF, origin, or recent-auth validation failed.
+        "409":
+          description: Confirmation is expired, mismatched, or no longer safe.
+        "503":
+          description: Mock-only reduction transport is not configured.
 components:
   securitySchemes:
     ownerSession:
@@ -317,7 +375,7 @@ components:
           enum: [simulation, practice]
         state:
           type: string
-          enum: [paused, armed, fault]
+          enum: [paused, armed, fault, unavailable]
         generation:
           type: integer
           minimum: 0
@@ -374,6 +432,72 @@ components:
         - lastTransactionId
         - discrepancies
         - createdAt
+    RiskReductionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [cancel_order, close_trade, flatten]
+        idempotencyKey:
+          type: string
+          minLength: 16
+          maxLength: 128
+        targetId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        requestedUnits:
+          type: string
+          pattern: "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+      required: [action, idempotencyKey]
+    RiskReductionConfirmInput:
+      type: object
+      additionalProperties: false
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        confirmation:
+          type: string
+          pattern: "^CONFIRM (CANCEL_ORDER|CLOSE_TRADE|FLATTEN) [a-f0-9]{10}$"
+      required: [previewId, confirmation]
+    RiskReductionTarget:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [cancel_order, close_trade]
+        targetId:
+          type: string
+        signedUnits:
+          type: [string, "null"]
+      required: [kind, targetId, signedUnits]
+    RiskReductionPreview:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [cancel_order, close_trade, flatten]
+        state:
+          type: string
+          enum: [previewed, submitting, completed, partial, unknown, expired]
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskReductionTarget"
+        confirmation:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        mockOnly:
+          type: boolean
+          const: true
+      required: [id, action, state, targets, confirmation, expiresAt, mockOnly]
     ArmInput:
       type: object
       properties:

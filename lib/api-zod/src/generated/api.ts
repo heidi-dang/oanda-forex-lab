@@ -87,7 +87,7 @@ export const getEngineStatusResponseGenerationMin = 0;
 
 export const GetEngineStatusResponse = zod.object({
   "mode": zod.enum(['simulation', 'practice']),
-  "state": zod.enum(['paused', 'armed', 'fault']),
+  "state": zod.enum(['paused', 'armed', 'fault', 'unavailable']),
   "generation": zod.int().min(getEngineStatusResponseGenerationMin),
   "latchReason": zod.string().nullable(),
   "reconciliationHealthy": zod.boolean(),
@@ -167,6 +167,74 @@ export const EmergencyStopPracticeResponse = zod.object({
   "state": zod.enum(['paused', 'armed', 'fault']),
   "generation": zod.int().min(emergencyStopPracticeResponseGenerationMin),
   "latchReason": zod.string().nullable()
+})
+
+
+/**
+ * @summary Preview an expiring account-scoped risk reduction
+ */
+export const PreviewRiskReductionHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const previewRiskReductionBodyIdempotencyKeyMin = 16;
+export const previewRiskReductionBodyIdempotencyKeyMax = 128;
+
+export const previewRiskReductionBodyTargetIdMin = 1;
+export const previewRiskReductionBodyTargetIdMax = 64;
+
+export const previewRiskReductionBodyRequestedUnitsRegExp = new RegExp('^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$');
+
+
+export const PreviewRiskReductionBody = zod.object({
+  "action": zod.enum(['cancel_order', 'close_trade', 'flatten']),
+  "idempotencyKey": zod.string().min(previewRiskReductionBodyIdempotencyKeyMin).max(previewRiskReductionBodyIdempotencyKeyMax),
+  "targetId": zod.string().min(previewRiskReductionBodyTargetIdMin).max(previewRiskReductionBodyTargetIdMax).optional(),
+  "requestedUnits": zod.string().regex(previewRiskReductionBodyRequestedUnitsRegExp).optional()
+})
+
+export const PreviewRiskReductionResponse = zod.object({
+  "id": zod.uuid(),
+  "action": zod.enum(['cancel_order', 'close_trade', 'flatten']),
+  "state": zod.enum(['previewed', 'submitting', 'completed', 'partial', 'unknown', 'expired']),
+  "targets": zod.array(zod.object({
+  "kind": zod.enum(['cancel_order', 'close_trade']),
+  "targetId": zod.string(),
+  "signedUnits": zod.string().nullable()
+})),
+  "confirmation": zod.string(),
+  "expiresAt": zod.coerce.date(),
+  "mockOnly": zod.literal(true)
+})
+
+
+/**
+ * @summary Confirm a recent risk-reduction preview
+ */
+export const ConfirmRiskReductionHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const confirmRiskReductionBodyConfirmationRegExp = new RegExp('^CONFIRM (CANCEL_ORDER|CLOSE_TRADE|FLATTEN) [a-f0-9]{10}$');
+
+
+export const ConfirmRiskReductionBody = zod.object({
+  "previewId": zod.uuid(),
+  "confirmation": zod.string().regex(confirmRiskReductionBodyConfirmationRegExp)
+})
+
+export const ConfirmRiskReductionResponse = zod.object({
+  "id": zod.uuid(),
+  "action": zod.enum(['cancel_order', 'close_trade', 'flatten']),
+  "state": zod.enum(['previewed', 'submitting', 'completed', 'partial', 'unknown', 'expired']),
+  "targets": zod.array(zod.object({
+  "kind": zod.enum(['cancel_order', 'close_trade']),
+  "targetId": zod.string(),
+  "signedUnits": zod.string().nullable()
+})),
+  "confirmation": zod.string(),
+  "expiresAt": zod.coerce.date(),
+  "mockOnly": zod.literal(true)
 })
 
 

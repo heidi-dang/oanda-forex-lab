@@ -5,16 +5,24 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import authenticate_owner_request, get_settings
+from backend.brokers.oanda_practice_orders import PracticeOrderError
 from backend.brokers.oanda_read_only import PracticeAPIError
 from backend.core.config import Settings
 from backend.execution.practice import PracticeExecutionService
+from backend.execution.reductions import (
+    RiskReductionDisabled,
+    RiskReductionPreview,
+    RiskReductionRequest,
+    RiskReductionService,
+)
 from backend.storage.database import get_db_session
 from backend.storage.models import AuditEvent, PracticeOrderIntent
 
@@ -38,11 +46,27 @@ class ResetFaultInput(BaseModel):
     confirmation: Literal["RESET PRACTICE FAULT"]
 
 
+class RiskReductionConfirmInput(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        alias_generator=_camel_case,
+        populate_by_name=True,
+    )
+
+    preview_id: UUID
+    confirmation: str = Field(
+        pattern=r"^CONFIRM (CANCEL_ORDER|CLOSE_TRADE|FLATTEN) [a-f0-9]{10}$",
+        min_length=26,
+        max_length=64,
+    )
+
+
 class EngineStatus(BaseModel):
     model_config = ConfigDict(alias_generator=lambda n: _camel_case(n), populate_by_name=True)
 
     mode: Literal["simulation", "practice"]
-    state: Literal["paused", "armed", "fault"]
+    state: Literal["paused", "armed", "fault", "unavailable"]
     generation: int
     latch_reason: str | None
     reconciliation_healthy: bool
@@ -70,6 +94,10 @@ class ReconciliationResult(BaseModel):
 
 def _service(request: Request) -> PracticeExecutionService:
     return cast(PracticeExecutionService, request.app.state.practice_execution)
+
+
+def _risk_reductions(request: Request) -> RiskReductionService:
+    return cast(RiskReductionService, request.app.state.risk_reductions)
 
 
 def require_owner(
@@ -111,7 +139,7 @@ def engine_status(
     control = _service(request).read_control(db)
     return EngineStatus(
         mode=settings.execution_mode,
-        state=control.state if control is not None else "paused",
+        state=control.state if control is not None else "unavailable",
         generation=control.generation if control is not None else 0,
         latch_reason=control.latch_reason if control is not None else None,
         reconciliation_healthy=control.reconciliation_healthy if control is not None else False,
@@ -222,8 +250,56 @@ def reset_practice_fault(
     )
 
 
+@router.post(
+    "/risk-reductions/preview",
+    response_model=RiskReductionPreview,
+    dependencies=[Depends(require_owner_mutation)],
+)
+def preview_risk_reduction(
+    payload: RiskReductionRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> RiskReductionPreview:
+    try:
+        return _risk_reductions(request).preview(db, payload)
+    except PracticeOrderError:
+        raise HTTPException(
+            status_code=409,
+            detail="Risk-reduction preview is unavailable or no longer safe",
+        ) from None
+
+
+@router.post(
+    "/risk-reductions/confirm",
+    response_model=RiskReductionPreview,
+    dependencies=[Depends(require_recent_owner_mutation)],
+)
+def confirm_risk_reduction(
+    payload: RiskReductionConfirmInput,
+    request: Request,
+    db: Annotated[Session, Depends(get_db_session)],
+) -> RiskReductionPreview:
+    try:
+        return _risk_reductions(request).confirm(
+            db,
+            preview_id=str(payload.preview_id),
+            confirmation=payload.confirmation,
+        )
+    except RiskReductionDisabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Mock-only reduction transport is not configured",
+        ) from None
+    except PracticeOrderError:
+        raise HTTPException(
+            status_code=409,
+            detail="Risk-reduction confirmation is unavailable",
+        ) from None
+
+
 @router.get("/activity", dependencies=[Depends(require_owner)])
 def engine_activity(
+    request: Request,
     db: Annotated[Session, Depends(get_db_session)],
     limit: int = 50,
     offset: int = 0,
@@ -231,8 +307,16 @@ def engine_activity(
     """Return bounded, sanitized persisted activity, never raw broker payloads."""
     if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
         raise HTTPException(status_code=422, detail="Invalid pagination")
+    try:
+        account_hash = _service(request).account_scope_hash
+    except PracticeOrderError:
+        raise HTTPException(status_code=503, detail="Account activity is unavailable") from None
     rows = db.scalars(
         select(PracticeOrderIntent)
+        .where(
+            PracticeOrderIntent.execution_mode == "practice",
+            PracticeOrderIntent.account_hash == account_hash,
+        )
         .order_by(PracticeOrderIntent.created_at.desc(), PracticeOrderIntent.id.desc())
         .offset(offset)
         .limit(limit + 1)
@@ -254,14 +338,20 @@ def engine_activity(
 
 @router.get("/audit", dependencies=[Depends(require_owner)])
 def engine_audit(
+    request: Request,
     db: Annotated[Session, Depends(get_db_session)],
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, object]:
     if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
         raise HTTPException(status_code=422, detail="Invalid pagination")
+    try:
+        account_hash = _service(request).account_scope_hash
+    except PracticeOrderError:
+        raise HTTPException(status_code=503, detail="Account audit is unavailable") from None
     rows = db.scalars(
         select(AuditEvent)
+        .where(AuditEvent.account_hash == account_hash)
         .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
         .offset(offset)
         .limit(limit + 1)

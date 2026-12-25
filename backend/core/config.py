@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     practice_client_extensions_supported: bool = False
     oanda_practice_token: SecretStr | None = Field(default=None, repr=False)
     oanda_practice_account_id: SecretStr | None = Field(default=None, repr=False)
+    practice_account_hash_key: SecretStr | None = Field(default=None, repr=False)
     database_url: SecretStr | None = Field(default=None, repr=False)
     session_secret: SecretStr | None = Field(default=None, repr=False)
     owner_password_hash: SecretStr | None = Field(default=None, repr=False)
@@ -44,6 +45,11 @@ class Settings(BaseSettings):
     def enforce_safe_startup(self) -> Settings:
         if self.session_secret is not None and len(self.session_secret.get_secret_value()) < 32:
             raise ValueError("SESSION_SECRET must contain at least 32 characters")
+        if (
+            self.practice_account_hash_key is not None
+            and len(self.practice_account_hash_key.get_secret_value()) < 32
+        ):
+            raise ValueError("PRACTICE_ACCOUNT_HASH_KEY must contain at least 32 characters")
         if self.app_public_origin is not None:
             parsed = urlsplit(self.app_public_origin)
             if (
@@ -73,6 +79,8 @@ class Settings(BaseSettings):
                 raise ValueError("Practice order submission requires a dedicated Practice account")
             if not self.practice_client_extensions_supported:
                 raise ValueError("Practice account order correlation must be verified")
+            if self.practice_account_hash_key is None:
+                raise ValueError("Stable Practice account identity key is required")
             if self.database_url is None or not self.database_url.get_secret_value().startswith(
                 ("postgres://", "postgresql://", "postgresql+psycopg://")
             ):
@@ -99,6 +107,13 @@ class Settings(BaseSettings):
     @property
     def practice_credentials_configured(self) -> bool:
         return self.oanda_practice_token is not None and self.oanda_practice_account_id is not None
+
+    @property
+    def practice_identity_configured(self) -> bool:
+        return (
+            self.oanda_practice_account_id is not None
+            and self.practice_account_hash_key is not None
+        )
 
     @property
     def owner_auth_configured(self) -> bool:

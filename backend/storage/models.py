@@ -216,6 +216,11 @@ class ResearchExperimentEventRecord(Base):
 class PracticeRuntimeControl(Base):
     __tablename__ = "practice_runtime_control"
     __table_args__ = (
+        UniqueConstraint(
+            "execution_mode",
+            "account_hash",
+            name="uq_practice_control_mode_account",
+        ),
         CheckConstraint("execution_mode = 'practice'", name="ck_practice_control_mode"),
         CheckConstraint(
             "state IN ('paused', 'armed', 'fault')",
@@ -223,8 +228,9 @@ class PracticeRuntimeControl(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(16), primary_key=True, default="practice")
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
     execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str | None] = mapped_column(String(64))
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="paused")
     generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     latch_reason: Mapped[str | None] = mapped_column(String(64))
@@ -413,13 +419,52 @@ class PracticeReconciliationRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class PracticeRiskReductionIntent(Base):
+    __tablename__ = "practice_risk_reduction_intents"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'practice'", name="ck_practice_reduction_mode"),
+        CheckConstraint(
+            "action IN ('cancel_order', 'close_trade', 'flatten')",
+            name="ck_practice_reduction_action",
+        ),
+        CheckConstraint(
+            "state IN ('previewed', 'submitting', 'completed', 'partial', 'unknown', 'expired')",
+            name="ck_practice_reduction_state",
+        ),
+        UniqueConstraint(
+            "account_hash",
+            "idempotency_key_hash",
+            name="uq_practice_reduction_account_idempotency",
+        ),
+        Index("ix_practice_reduction_account_created", "account_hash", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="practice")
+    account_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    idempotency_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_json: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    dispatch_cutoff_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_created_at", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_created_at", "created_at"),
+        Index("ix_audit_events_account_created", "account_hash", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     actor: Mapped[str] = mapped_column(String(24), nullable=False)
     event_type: Mapped[str] = mapped_column(String(48), nullable=False)
     request_id: Mapped[str] = mapped_column(String(36), nullable=False)
     context_json: Mapped[str] = mapped_column(Text, nullable=False)
+    account_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

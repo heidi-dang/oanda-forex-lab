@@ -13,6 +13,7 @@ from backend.core.config import (
     Settings,
     validate_practice_origin,
 )
+from backend.core.identity import practice_control_id, stable_account_hash
 from backend.core.status import get_readiness_status, get_system_status
 from backend.storage.models import Base, PracticeRuntimeControl
 
@@ -69,6 +70,7 @@ def test_practice_status_uses_persisted_control_and_freshness() -> None:
         practice_client_extensions_supported=True,
         oanda_practice_token="synthetic-test-token",
         oanda_practice_account_id="111-222-3333333-444",
+        practice_account_hash_key="k" * 32,
         database_url="postgresql://synthetic:synthetic@localhost/synthetic",
         session_secret="s" * 32,
         owner_password_hash="$argon2id$synthetic-placeholder",
@@ -79,15 +81,19 @@ def test_practice_status_uses_persisted_control_and_freshness() -> None:
         connection.execute(
             text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
         )
-        connection.execute(
-            text("INSERT INTO alembic_version VALUES ('0005_practice_risk_snapshots')")
-        )
+        connection.execute(text("INSERT INTO alembic_version VALUES ('0008_account_scoped_audit')"))
     now = datetime.now(UTC)
+    account_hash = stable_account_hash(
+        "111-222-3333333-444",
+        "k" * 32,
+    )
+    control_id = practice_control_id(account_hash)
     with Session(engine) as session:
         session.add(
             PracticeRuntimeControl(
-                id="practice",
+                id=control_id,
                 execution_mode="practice",
+                account_hash=account_hash,
                 state="armed",
                 generation=4,
                 reconciliation_healthy=True,
@@ -105,7 +111,7 @@ def test_practice_status_uses_persisted_control_and_freshness() -> None:
     assert "practice_engine_fault" in stale_readiness.reasons
 
     with Session(engine) as session:
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, control_id)
         assert control is not None
         control.last_reconciled_at = datetime.now(UTC) - timedelta(seconds=1)
         session.commit()
@@ -113,7 +119,7 @@ def test_practice_status_uses_persisted_control_and_freshness() -> None:
     assert get_readiness_status(settings, engine).ready is True
 
     with Session(engine) as session:
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, control_id)
         assert control is not None
         control.state = "fault"
         control.latch_reason = "test_fault"
@@ -132,6 +138,7 @@ def test_practice_submission_needs_separate_owner_and_account_approval() -> None
         "practice_client_extensions_supported": True,
         "oanda_practice_token": "synthetic-test-token",
         "oanda_practice_account_id": "111-222-3333333-444",
+        "practice_account_hash_key": "k" * 32,
         "database_url": "postgresql://synthetic:synthetic@localhost/synthetic",
         "session_secret": "s" * 32,
         "owner_password_hash": "$argon2id$synthetic-placeholder",

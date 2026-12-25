@@ -17,11 +17,13 @@ from sqlalchemy.orm import Session
 
 from backend.brokers.oanda_practice_orders import PracticeSubmissionUncertain
 from backend.core.config import Settings
+from backend.core.identity import practice_control_id, stable_account_hash
 from backend.execution.practice import PracticeExecutionService
 from backend.risk.engine import RiskEngine, RiskPolicy
 from backend.storage.models import Base, PracticeOrderIntent, PracticeRuntimeControl
 from tests.conftest import install_external_network_deny
 from tests.test_phase4_execution import (
+    ACCOUNT_HASH_KEY,
     FAKE_ACCOUNT_ID,
     FAKE_TOKEN,
     NOW,
@@ -103,6 +105,7 @@ def _service(
         practice_client_extensions_supported=True,
         oanda_practice_token=FAKE_TOKEN,
         oanda_practice_account_id=FAKE_ACCOUNT_ID,
+        practice_account_hash_key=ACCOUNT_HASH_KEY,
         database_url=database_url,
         session_secret=SESSION_KEY,
         owner_password_hash=OWNER_HASH,
@@ -115,6 +118,10 @@ def _service(
         clock=lambda: NOW,
         allow_test_submission=True,
     )
+
+
+def _control_id() -> str:
+    return practice_control_id(stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY))
 
 
 def _pg_engine(database_url: str, schema: str) -> Any:
@@ -263,7 +270,7 @@ def test_two_postgres_processes_admit_same_signal_at_most_once(
     assert not any(message[0] == "error" for message in messages)
     with Session(postgres_harness.engine) as session:
         intents = list(session.query(PracticeOrderIntent).all())
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, _control_id())
     assert len(intents) == 1
     assert intents[0].state == "unknown"
     assert control is not None and control.state == "fault"
@@ -330,7 +337,7 @@ def test_pause_waits_for_admitted_send_and_preserves_unknown_fault(
     assert sum(message[0] == "send" for message in messages) == 1
     assert any(message[0] == "pause_done" for message in messages)
     with Session(postgres_harness.engine) as session:
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, _control_id())
         intent = session.query(PracticeOrderIntent).one()
     assert control is not None and control.state == "fault"
     assert control.latch_reason == "unknown_submission"
@@ -416,7 +423,7 @@ def test_lost_advisory_connection_retains_reservation_and_blocks_new_entry(
     recovery_service = _service(postgres_harness.database_url, results)
     with Session(postgres_harness.engine, expire_on_commit=False) as session:
         recovery_service.startup_pause(session)
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, _control_id())
         intent = session.query(PracticeOrderIntent).filter_by(state="unknown").one()
     assert control is not None and control.state == "fault"
     assert intent.error_code == "RECOVERED_SUBMISSION_UNKNOWN"

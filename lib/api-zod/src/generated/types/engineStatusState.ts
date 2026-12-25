@@ -13,4 +13,5 @@ export const EngineStatusState = {
   paused: 'paused',
   armed: 'armed',
   fault: 'fault',
+  unavailable: 'unavailable',
 } as const;

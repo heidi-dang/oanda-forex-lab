@@ -19,6 +19,7 @@ from backend.brokers.oanda_read_only import PracticeReadOnlyClient
 from backend.core.config import Settings
 from backend.core.status import get_readiness_status, get_system_status
 from backend.execution.practice import PracticeExecutionService
+from backend.execution.reductions import RiskReductionService
 from backend.storage.database import create_database_engine, create_session_factory
 
 
@@ -36,6 +37,7 @@ def create_app(
     if (
         resolved_settings.execution_mode == "practice"
         and resolved_settings.practice_credentials_configured
+        and resolved_settings.practice_identity_configured
     ):
         read_client = PracticeReadOnlyClient(resolved_settings)
     order_client = None
@@ -51,10 +53,18 @@ def create_app(
             and engine.dialect.name == "sqlite"
         ),
     )
+    risk_reductions = RiskReductionService(
+        resolved_settings,
+        practice_execution,
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        if engine is not None:
+        if (
+            engine is not None
+            and resolved_settings.execution_mode == "practice"
+            and resolved_settings.practice_identity_configured
+        ):
             required_tables = {
                 "practice_runtime_control",
                 "practice_order_intents",
@@ -104,6 +114,7 @@ def create_app(
     application.state.database_engine = engine
     application.state.session_factory = create_session_factory(engine)
     application.state.practice_execution = practice_execution
+    application.state.risk_reductions = risk_reductions
     application.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=resolved_settings.allowed_hosts(),

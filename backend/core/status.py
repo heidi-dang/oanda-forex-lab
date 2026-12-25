@@ -10,6 +10,7 @@ from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.core.config import Settings
+from backend.core.identity import practice_account_hash
 from backend.storage.models import PracticeRuntimeControl
 
 RuntimeState = Literal["paused", "armed", "fault", "unavailable"]
@@ -31,7 +32,20 @@ REQUIRED_TABLES = {
     "practice_broker_transactions",
     "practice_trade_projections",
     "practice_reconciliation_records",
+    "practice_risk_reduction_intents",
     "audit_events",
+}
+REQUIRED_COLUMNS = {
+    "practice_runtime_control": {
+        "account_hash",
+        "last_account_balance",
+        "last_account_realized_pl",
+        "last_account_financing",
+        "last_account_commission",
+        "last_account_guaranteed_fees",
+    },
+    "practice_order_intents": {"dispatch_cutoff_at"},
+    "audit_events": {"account_hash"},
 }
 
 
@@ -60,8 +74,12 @@ class ReadinessStatus(BaseModel):
     broker_order_submission_enabled: bool
 
 
-def _control_state(engine: Engine | None) -> tuple[RuntimeState, bool, datetime | None]:
-    if engine is None:
+def _control_state(
+    settings: Settings,
+    engine: Engine | None,
+) -> tuple[RuntimeState, bool, datetime | None]:
+    account_hash = practice_account_hash(settings)
+    if engine is None or account_hash is None:
         return "unavailable", False, None
     try:
         with engine.connect() as connection:
@@ -70,7 +88,10 @@ def _control_state(engine: Engine | None) -> tuple[RuntimeState, bool, datetime 
                     PracticeRuntimeControl.state,
                     PracticeRuntimeControl.reconciliation_healthy,
                     PracticeRuntimeControl.last_reconciled_at,
-                ).where(PracticeRuntimeControl.id == "practice")
+                ).where(
+                    PracticeRuntimeControl.execution_mode == "practice",
+                    PracticeRuntimeControl.account_hash == account_hash,
+                )
             ).one_or_none()
     except SQLAlchemyError:
         return "unavailable", False, None
@@ -104,7 +125,7 @@ def _runtime_state(
 
 
 def get_system_status(settings: Settings, engine: Engine | None = None) -> SystemStatus:
-    control = _control_state(engine)
+    control = _control_state(settings, engine)
     return SystemStatus(
         mode=settings.execution_mode,
         state=_runtime_state(settings, control),
@@ -126,16 +147,25 @@ def get_readiness_status(settings: Settings, engine: Engine | None = None) -> Re
         try:
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-                tables = set(inspect(connection).get_table_names())
-            if not REQUIRED_TABLES.issubset(tables):
+                schema_inspector = inspect(connection)
+                tables = set(schema_inspector.get_table_names())
+                missing_columns = any(
+                    not columns
+                    <= {column["name"] for column in schema_inspector.get_columns(table)}
+                    for table, columns in REQUIRED_COLUMNS.items()
+                    if table in tables
+                )
+            if not REQUIRED_TABLES.issubset(tables) or missing_columns:
                 reasons.append("database_migrations_pending")
-            control = _control_state(engine)
+            control = _control_state(settings, engine)
         except SQLAlchemyError:
             reasons.append("database_unavailable")
     state = _runtime_state(settings, control)
     if settings.execution_mode == "practice":
         if not settings.practice_credentials_configured:
             reasons.append("practice_credentials_unavailable")
+        if not settings.practice_identity_configured:
+            reasons.append("practice_account_identity_unavailable")
         if state == "unavailable":
             reasons.append("practice_runtime_state_unavailable")
         elif state == "fault":

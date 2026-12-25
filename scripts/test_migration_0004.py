@@ -1,10 +1,10 @@
-"""Verify migration 0004 preserves legacy market data and quarantines its provenance."""
+"""Verify legacy-data preservation and execution-account migration safety."""
 
 from __future__ import annotations
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import DBAPIError
 
 from backend.core.config import Settings
@@ -50,10 +50,21 @@ def main() -> None:
             ),
             {"hash": LEGACY_HASH, "time": LEGACY_TIME},
         )
+        connection.execute(
+            text(
+                "INSERT INTO practice_runtime_control "
+                "(id, execution_mode, state, generation, latch_reason, last_transaction_id, "
+                "last_reconciled_at, reconciliation_healthy, updated_at) "
+                "VALUES ('practice', 'practice', 'armed', 4, NULL, '77', :time, true, :time)"
+            ),
+            {"time": LEGACY_TIME},
+        )
         connection.commit()
 
     config = Config("alembic.ini")
     command.upgrade(config, "head")
+    _verify_execution_evidence_schema(engine)
+    _verify_account_identity_quarantine(engine)
     _verify_practice_risk_snapshot(engine)
     with engine.connect() as connection:
         manifest = connection.execute(
@@ -265,6 +276,53 @@ def _verify_practice_risk_snapshot(engine: Engine) -> None:
         "DELETE FROM practice_risk_snapshots WHERE id = :id",
         {"id": snapshot_id},
         expected_message="immutable risk snapshot",
+    )
+
+
+def _verify_execution_evidence_schema(engine: Engine) -> None:
+    inspector = inspect(engine)
+    assert "practice_risk_reduction_intents" in inspector.get_table_names()
+    control_columns = {
+        column["name"] for column in inspector.get_columns("practice_runtime_control")
+    }
+    intent_columns = {column["name"] for column in inspector.get_columns("practice_order_intents")}
+    audit_columns = {column["name"] for column in inspector.get_columns("audit_events")}
+    required_control_columns = {
+        "account_hash",
+        "last_account_currency",
+        "last_account_balance",
+        "last_account_nav",
+        "last_account_unrealized_pl",
+        "last_account_realized_pl",
+        "last_account_financing",
+        "last_account_commission",
+        "last_account_guaranteed_fees",
+        "last_account_margin_used",
+        "last_account_margin_available",
+    }
+    assert required_control_columns <= control_columns
+    assert "dispatch_cutoff_at" in intent_columns
+    assert "account_hash" in audit_columns
+
+
+def _verify_account_identity_quarantine(engine: Engine) -> None:
+    with engine.connect() as connection:
+        legacy_control = connection.execute(
+            text(
+                "SELECT id, account_hash, state, generation, latch_reason, last_transaction_id, "
+                "reconciliation_healthy, last_account_balance "
+                "FROM practice_runtime_control WHERE id = 'practice'"
+            )
+        ).one()
+    assert legacy_control == (
+        "practice",
+        None,
+        "paused",
+        5,
+        "legacy_account_scope",
+        "77",
+        False,
+        None,
     )
 
 

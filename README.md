@@ -42,6 +42,12 @@ optional for the app and offline tests, and are never returned by the status
 API. The read-only adapter makes no startup request. Only explicit internal
 calls can contact the fixed OANDA Practice REST host.
 
+Practice database rows use `PRACTICE_ACCOUNT_HASH_KEY` to derive a stable,
+non-reversible account scope; this key is independent of `SESSION_SECRET`.
+Store it in Replit Secrets and keep it stable across restarts. Changing the key
+or configured Practice account creates a new paused scope and pauses older
+scopes; reconciliation is required before that scope can be armed.
+
 Practice mutation remains off by default. Enabling it requires Practice mode,
 owner authentication, PostgreSQL, an owner approval, an owner-confirmed
 dedicated Practice account, verified client-extension compatibility, and
@@ -54,7 +60,7 @@ and is never retried automatically.
 ## Database migrations
 
 Alembic migrations create owner-session, login-throttle, market-data,
-Practice-intent, transaction, reconciliation, and audit tables. Use migrations
+Practice-intent, transaction, reconciliation, risk-reduction, and audit tables. Use migrations
 against a development/test database only. For Replit-managed production
 PostgreSQL, apply supported schema changes through Replit's Publish database
 flow rather than running DDL on application startup.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import os
 import struct
@@ -33,6 +32,7 @@ from backend.brokers.oanda_read_only import (
 )
 from backend.brokers.oanda_schemas import BrokerTransaction, PracticeTransactionsPage
 from backend.core.config import Settings
+from backend.core.identity import practice_account_hash, practice_control_id
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import Signal
 from backend.execution.state import IntentState, transition_state
@@ -47,6 +47,7 @@ from backend.storage.models import (
     PracticeBrokerTransaction,
     PracticeOrderIntent,
     PracticeReconciliationRecord,
+    PracticeRiskReductionIntent,
     PracticeRiskSnapshotRecord,
     PracticeRuntimeControl,
     PracticeTradeProjection,
@@ -143,10 +144,6 @@ def _blocked_decision_hash(
             }
         ).encode()
     ).hexdigest()
-
-
-def _account_hash(account_id: str, session_secret: str) -> str:
-    return hmac.new(session_secret.encode(), account_id.encode(), hashlib.sha256).hexdigest()
 
 
 def _intent_dedupe_key(account_hash: str, signal: Signal) -> str:
@@ -345,9 +342,7 @@ class PracticeExecutionService:
         self.allow_test_submission = allow_test_submission
 
     def _executor_lock(self, session: Session, *, blocking: bool = False) -> _ExecutorLock:
-        # Control is a singleton per application. Until account identity is migrated,
-        # one shared Practice lock is safer than allowing different account configs
-        # to mutate that same singleton under separate locks.
+        # One lock serializes account switches and control changes across identities.
         return _ExecutorLock(
             session,
             allow_sqlite_for_tests=self.allow_sqlite_for_tests,
@@ -442,6 +437,7 @@ class PracticeExecutionService:
             raise
 
     def _audit(self, session: Session, event_type: str, context: dict[str, object]) -> None:
+        account_hash = practice_account_hash(self.settings)
         session.add(
             AuditEvent(
                 id=str(uuid.uuid4()),
@@ -459,18 +455,26 @@ class PracticeExecutionService:
                 event_type=event_type,
                 request_id=str(uuid.uuid4()),
                 context_json=_canonical_json(context),
+                account_hash=account_hash,
                 created_at=self.clock(),
             )
         )
 
+    @property
+    def account_scope_hash(self) -> str:
+        return self._account_hash()
+
     def ensure_control(self, session: Session) -> PracticeRuntimeControl:
-        control = session.get(PracticeRuntimeControl, "practice")
+        account_hash = self._account_hash()
+        control_id = practice_control_id(account_hash)
+        control = session.get(PracticeRuntimeControl, control_id)
         if control is not None:
             return control
         now = self.clock()
         control = PracticeRuntimeControl(
-            id="practice",
+            id=control_id,
             execution_mode="practice",
+            account_hash=account_hash,
             state="paused",
             generation=0,
             reconciliation_healthy=False,
@@ -481,7 +485,7 @@ class PracticeExecutionService:
             session.commit()
         except IntegrityError:
             session.rollback()
-            existing = session.get(PracticeRuntimeControl, "practice")
+            existing = session.get(PracticeRuntimeControl, control_id)
             if existing is None:
                 raise
             return existing
@@ -489,10 +493,39 @@ class PracticeExecutionService:
 
     def _lock_control(self, session: Session) -> PracticeRuntimeControl:
         """Serialize durable owner-control transitions on the database row."""
+        account_hash = self._account_hash()
         self.ensure_control(session)
+        other_controls = list(
+            session.scalars(
+                select(PracticeRuntimeControl)
+                .where(
+                    PracticeRuntimeControl.account_hash.is_(None)
+                    | (PracticeRuntimeControl.account_hash != account_hash)
+                )
+                .with_for_update()
+            )
+        )
+        for other in other_controls:
+            if other.state != "fault":
+                other.state = "paused"
+                other.latch_reason = "account_scope_changed"
+            elif other.latch_reason is None:
+                other.latch_reason = "account_scope_changed"
+            other.generation += 1
+            other.reconciliation_healthy = False
+            other.updated_at = self.clock()
+            self._audit(
+                session,
+                "practice.account_scope_paused",
+                {
+                    "previous_account_hash": other.account_hash,
+                    "active_account_hash": account_hash,
+                    "generation": other.generation,
+                },
+            )
         control = session.scalar(
             select(PracticeRuntimeControl)
-            .where(PracticeRuntimeControl.id == "practice")
+            .where(PracticeRuntimeControl.id == practice_control_id(account_hash))
             .with_for_update()
             .execution_options(populate_existing=True)
         )
@@ -501,7 +534,10 @@ class PracticeExecutionService:
         return control
 
     def read_control(self, session: Session) -> PracticeRuntimeControl | None:
-        return session.get(PracticeRuntimeControl, "practice")
+        account_hash = practice_account_hash(self.settings)
+        if account_hash is None:
+            return None
+        return session.get(PracticeRuntimeControl, practice_control_id(account_hash))
 
     def startup_pause(self, session: Session) -> int:
         """Every process start invalidates any previous arm and recovers before dispatch."""
@@ -567,11 +603,21 @@ class PracticeExecutionService:
                 select(func.count())
                 .select_from(PracticeOrderIntent)
                 .where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == self._account_hash(),
                     PracticeOrderIntent.state.in_(("unknown", "submitting", "part_filled")),
                 )
             )
-            if unresolved:
+            unresolved_reductions = session.scalar(
+                select(func.count())
+                .select_from(PracticeRiskReductionIntent)
+                .where(
+                    PracticeRiskReductionIntent.execution_mode == "practice",
+                    PracticeRiskReductionIntent.account_hash == self._account_hash(),
+                    PracticeRiskReductionIntent.state.in_(("submitting", "unknown", "partial")),
+                )
+            )
+            if unresolved or unresolved_reductions:
                 raise PracticeOrderError("Unresolved Practice orders prevent arming")
             if control.state == "armed":
                 return control
@@ -604,13 +650,23 @@ class PracticeExecutionService:
                 select(func.count())
                 .select_from(PracticeOrderIntent)
                 .where(
+                    PracticeOrderIntent.execution_mode == "practice",
                     PracticeOrderIntent.account_hash == self._account_hash(),
                     PracticeOrderIntent.state.in_(
                         ("unknown", "submitting", "part_filled", "working")
                     ),
                 )
             )
-            if unresolved:
+            unresolved_reductions = session.scalar(
+                select(func.count())
+                .select_from(PracticeRiskReductionIntent)
+                .where(
+                    PracticeRiskReductionIntent.execution_mode == "practice",
+                    PracticeRiskReductionIntent.account_hash == self._account_hash(),
+                    PracticeRiskReductionIntent.state.in_(("submitting", "unknown", "partial")),
+                )
+            )
+            if unresolved or unresolved_reductions:
                 raise PracticeOrderError("Unresolved Practice orders prevent fault reset")
             control.state = "paused"
             control.generation += 1
@@ -726,12 +782,18 @@ class PracticeExecutionService:
                 )
             lock.assert_held()
             raced = session.scalar(
-                select(PracticeOrderIntent).where(PracticeOrderIntent.dedupe_key == dedupe_key)
+                select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
+                    PracticeOrderIntent.account_hash == account_hash,
+                    PracticeOrderIntent.dedupe_key == dedupe_key,
+                )
             )
             if raced is not None:
                 return raced
             current_control = session.get(
-                PracticeRuntimeControl, "practice", populate_existing=True
+                PracticeRuntimeControl,
+                practice_control_id(account_hash),
+                populate_existing=True,
             )
             if (
                 current_control is None
@@ -979,13 +1041,21 @@ class PracticeExecutionService:
         except IntegrityError:
             session.rollback()
             raced = session.scalar(
-                select(PracticeOrderIntent).where(PracticeOrderIntent.dedupe_key == dedupe_key)
+                select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
+                    PracticeOrderIntent.account_hash == account_hash,
+                    PracticeOrderIntent.dedupe_key == dedupe_key,
+                )
             )
             if raced is not None:
                 return raced
             raise
         coordinator.assert_held()
-        current_control = session.get(PracticeRuntimeControl, "practice", populate_existing=True)
+        current_control = session.get(
+            PracticeRuntimeControl,
+            practice_control_id(account_hash),
+            populate_existing=True,
+        )
         if (
             current_control is None
             or current_control.state != "armed"
@@ -1064,7 +1134,7 @@ class PracticeExecutionService:
             )
             recovered_control = session.get(
                 PracticeRuntimeControl,
-                "practice",
+                practice_control_id(account_hash),
                 populate_existing=True,
             )
             if recovered_intent is None or recovered_control is None:
@@ -1214,15 +1284,27 @@ class PracticeExecutionService:
         )
 
     def recover_incomplete_intents(self, session: Session) -> int:
-        """Startup recovery never replays; submitting becomes UNKNOWN, reserved becomes blocked."""
+        """Recover only the active account; no submitting action is ever replayed."""
+        account_hash = self._account_hash()
         intents = list(
             session.scalars(
                 select(PracticeOrderIntent).where(
+                    PracticeOrderIntent.execution_mode == "practice",
+                    PracticeOrderIntent.account_hash == account_hash,
                     PracticeOrderIntent.state.in_(("reserved", "submitting")),
                 )
             )
         )
-        if not intents:
+        reductions = list(
+            session.scalars(
+                select(PracticeRiskReductionIntent).where(
+                    PracticeRiskReductionIntent.execution_mode == "practice",
+                    PracticeRiskReductionIntent.account_hash == account_hash,
+                    PracticeRiskReductionIntent.state == "submitting",
+                )
+            )
+        )
+        if not intents and not reductions:
             return 0
         control = self.ensure_control(session)
         for intent in intents:
@@ -1233,6 +1315,10 @@ class PracticeExecutionService:
                 _set_intent_state(intent, IntentState.BLOCKED)
                 intent.error_code = "RECOVERED_BEFORE_SUBMISSION"
             intent.updated_at = self.clock()
+        for reduction in reductions:
+            reduction.state = "unknown"
+            reduction.result_code = "RECOVERED_REDUCTION_UNKNOWN"
+            reduction.updated_at = self.clock()
         control.state = "fault"
         control.generation += 1
         control.reconciliation_healthy = False
@@ -1240,11 +1326,15 @@ class PracticeExecutionService:
         control.updated_at = self.clock()
         self._audit(
             session,
-            "practice.incomplete_intents_recovered",
-            {"count": len(intents), "generation": control.generation},
+            "practice.incomplete_actions_recovered",
+            {
+                "order_count": len(intents),
+                "reduction_count": len(reductions),
+                "generation": control.generation,
+            },
         )
         session.commit()
-        return len(intents)
+        return len(intents) + len(reductions)
 
     def _record_reconciliation(
         self,
@@ -1278,10 +1368,13 @@ class PracticeExecutionService:
                 )
             )
         if issues:
-            control.state = "fault"
+            if control.state != "fault":
+                control.state = "fault"
+                control.latch_reason = "reconciliation_drift"
+            elif control.latch_reason is None:
+                control.latch_reason = "reconciliation_drift"
             control.generation += 1
             control.reconciliation_healthy = False
-            control.latch_reason = "reconciliation_drift"
         else:
             control.reconciliation_healthy = True
             if control.state == "armed" and control.latch_reason == "reconciliation_required":
@@ -1354,6 +1447,12 @@ class PracticeExecutionService:
             baseline_commission,
             baseline_guaranteed_fees,
         ) = baseline
+        assert baseline_currency is not None
+        assert baseline_balance is not None
+        assert baseline_realized_pl is not None
+        assert baseline_financing is not None
+        assert baseline_commission is not None
+        assert baseline_guaranteed_fees is not None
         if baseline_currency != state.currency:
             return ["ACCOUNT_CURRENCY_CHANGED"]
 
@@ -1397,9 +1496,7 @@ class PracticeExecutionService:
             ),
             Decimal("0"),
         )
-        expected_balance = (
-            fills[-1].account_balance if fills else baseline_balance
-        )
+        expected_balance = fills[-1].account_balance if fills else baseline_balance
         issues: list[str] = []
         tolerance = Decimal("0.00000001")
         if expected_balance is None or abs(state.balance - expected_balance) > tolerance:
@@ -2114,12 +2211,10 @@ class PracticeExecutionService:
         return self.settings.oanda_practice_account_id.get_secret_value()
 
     def _account_hash(self) -> str:
-        if not isinstance(self.settings.session_secret, SecretStr):
-            raise PracticeOrderError("Account-reference hashing key is unavailable")
-        return _account_hash(
-            self._account_id(),
-            self.settings.session_secret.get_secret_value(),
-        )
+        account_hash = practice_account_hash(self.settings)
+        if account_hash is None:
+            raise PracticeOrderError("Stable Practice account identity is unavailable")
+        return account_hash
 
 
 def _response_transactions(response: PracticeOrderResponse) -> tuple[BrokerTransaction, ...]:

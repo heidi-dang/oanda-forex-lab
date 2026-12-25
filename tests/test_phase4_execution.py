@@ -32,11 +32,11 @@ from backend.brokers.oanda_read_only import (
 )
 from backend.brokers.oanda_schemas import PracticeTransactionsPage
 from backend.core.config import Settings
+from backend.core.identity import practice_control_id, stable_account_hash
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import Signal
 from backend.execution.practice import (
     PracticeExecutionService,
-    _account_hash,
     _adverse_price_bound,
     _ExecutorLock,
     _maximum_exposure_price,
@@ -67,6 +67,7 @@ from backend.storage.models import (
 FAKE_TOKEN = "synthetic-phase4-token"
 FAKE_ACCOUNT_ID = "111-222-3333333-444"
 SESSION_KEY = "synthetic-session-secret-for-phase4-tests"
+ACCOUNT_HASH_KEY = "synthetic-stable-account-hash-key"
 OWNER_HASH = "$argon2id$synthetic-placeholder"
 NOW = datetime(2026, 12, 25, 0, 0, tzinfo=UTC)
 
@@ -81,6 +82,7 @@ def _submission_settings(**overrides: object) -> Settings:
         "practice_client_extensions_supported": True,
         "oanda_practice_token": FAKE_TOKEN,
         "oanda_practice_account_id": FAKE_ACCOUNT_ID,
+        "practice_account_hash_key": ACCOUNT_HASH_KEY,
         "database_url": "postgresql://synthetic:synthetic@localhost/synthetic",
         "session_secret": SESSION_KEY,
         "owner_password_hash": OWNER_HASH,
@@ -201,7 +203,11 @@ def _market_instruction(client_id: str = "client-123") -> MarketOrderInstruction
     )
 
 
-def _valid_order_response(client_id: str, units: str = "1000") -> dict[str, object]:
+def _valid_order_response(
+    client_id: str,
+    units: str = "1000",
+    account_balance: str = "10000",
+) -> dict[str, object]:
     return {
         "orderCreateTransaction": {
             "id": "101",
@@ -217,7 +223,7 @@ def _valid_order_response(client_id: str, units: str = "1000") -> dict[str, obje
             "units": units,
             "price": "1.1002",
             "instrument": "EUR_USD",
-            "accountBalance": "10000",
+            "accountBalance": account_balance,
             "pl": "0",
             "financing": "0",
             "commission": "0",
@@ -290,7 +296,7 @@ def _risk_snapshot(
         account_matches=True,
     )
     policy = RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})
-    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    account_hash = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
     return RiskSnapshotSource(
         snapshot_id=hashlib.sha256(signal.model_dump_json().encode()).hexdigest(),
         scope_hash=account_hash,
@@ -312,7 +318,7 @@ def _risk_snapshot(
 
 
 def _risk_context(signal: Signal, *, control_generation: int = 3) -> RiskContext:
-    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    account_hash = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
     policy = RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.0003")})
     return build_authoritative_practice_context(
         _risk_snapshot(signal, control_generation=control_generation),
@@ -368,6 +374,7 @@ def test_settings_require_all_explicit_practice_mutation_gates() -> None:
         "practice_client_extensions_supported": True,
         "oanda_practice_token": FAKE_TOKEN,
         "oanda_practice_account_id": FAKE_ACCOUNT_ID,
+        "practice_account_hash_key": ACCOUNT_HASH_KEY,
         "database_url": "postgresql://synthetic:synthetic@localhost/synthetic",
         "session_secret": SESSION_KEY,
         "owner_password_hash": OWNER_HASH,
@@ -813,6 +820,7 @@ def test_default_disabled_configuration_never_calls_order_transport() -> None:
         execution_mode="practice",
         oanda_practice_token=FAKE_TOKEN,
         oanda_practice_account_id=FAKE_ACCOUNT_ID,
+        practice_account_hash_key=ACCOUNT_HASH_KEY,
         session_secret=SESSION_KEY,
     )
     fake_order = FakeOrderClient(response=object())
@@ -1033,6 +1041,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             _valid_order_response(
                 instruction.client_extension_id,
                 format(instruction.signed_units, "f"),
+                reported_balance,
             )
         )
     )
@@ -1181,7 +1190,7 @@ def test_order_is_reserved_before_send_then_reconciled_without_duplicate_replay(
             assert service.arm(session, confirmation="ARM PRACTICE").state == "armed"
         else:
             assert "ACCOUNT_BALANCE_MISMATCH" in json.loads(record.discrepancy_codes_json)
-            assert record.last_transaction_id == "100"
+            assert service.read_control(session).last_transaction_id == "100"  # type: ignore[union-attr]
             assert service.read_control(session).state == "fault"  # type: ignore[union-attr]
             assert service.read_control(session).reconciliation_healthy is False  # type: ignore[union-attr]
             with pytest.raises(PracticeOrderError, match="Fault latch"):
@@ -1392,7 +1401,7 @@ def test_blocked_risk_evaluation_persists_the_reservations_used_for_caps() -> No
         read_client=FakeReadClient([_empty_state()]),
     )
     armed_control = _seed_clean_and_arm(session, service)
-    account_hash = _account_hash(FAKE_ACCOUNT_ID, SESSION_KEY)
+    account_hash = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
     reservation_id = "00000000-0000-4000-8000-000000000099"
     session.add(
         PracticeOrderIntent(
@@ -1665,13 +1674,16 @@ def test_reconcile_faults_closed_on_account_mismatch_or_unstable_cursor(
 
 def test_startup_recovery_never_replays_submitting_intents() -> None:
     engine, session = _db_session()
-    settings = Settings(_env_file=None)
+    settings = _submission_settings()
+    account_hash = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
+    control_id = practice_control_id(account_hash)
     service = PracticeExecutionService(settings, clock=lambda: NOW, allow_sqlite_for_tests=True)
     try:
         session.add(
             PracticeRuntimeControl(
-                id="practice",
+                id=control_id,
                 execution_mode="practice",
+                account_hash=account_hash,
                 state="armed",
                 generation=2,
                 reconciliation_healthy=True,
@@ -1683,7 +1695,7 @@ def test_startup_recovery_never_replays_submitting_intents() -> None:
                 id="intent-startup-1",
                 dedupe_key="d" * 64,
                 execution_mode="practice",
-                account_hash="a" * 64,
+                account_hash=account_hash,
                 instrument="EUR_USD",
                 strategy_id="TEST",
                 strategy_version="1",
@@ -1706,7 +1718,7 @@ def test_startup_recovery_never_replays_submitting_intents() -> None:
 
         recovered_count = service.startup_pause(session)
         intent = session.get(PracticeOrderIntent, "intent-startup-1")
-        control = session.get(PracticeRuntimeControl, "practice")
+        control = session.get(PracticeRuntimeControl, control_id)
 
         assert recovered_count == 1
         assert intent is not None and intent.state == "unknown"
@@ -1718,6 +1730,140 @@ def test_startup_recovery_never_replays_submitting_intents() -> None:
         engine.dispose()
 
 
+def test_account_switch_creates_new_scope_and_pauses_the_previous_account() -> None:
+    engine, session = _db_session()
+    settings_a = _submission_settings()
+    service_a = _service(
+        settings=settings_a,
+        order_client=FakeOrderClient(response=object()),
+        allow_test_submission=True,
+    )
+    account_hash_a = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
+    control_id_a = practice_control_id(account_hash_a)
+    try:
+        service_a.startup_pause(session)
+        control_a = service_a.read_control(session)
+        assert control_a is not None
+        control_a.state = "armed"
+        control_a.reconciliation_healthy = True
+        control_a.last_reconciled_at = NOW
+        session.commit()
+
+        account_id_b = "222-333-4444444-555"
+        settings_b = _submission_settings(oanda_practice_account_id=account_id_b)
+        service_b = _service(settings=settings_b)
+        service_b.startup_pause(session)
+
+        account_hash_b = stable_account_hash(account_id_b, ACCOUNT_HASH_KEY)
+        control_b = service_b.read_control(session)
+        control_a = session.get(PracticeRuntimeControl, control_id_a)
+        assert control_b is not None and control_a is not None
+        assert control_b.id != control_a.id
+        assert control_b.account_hash == account_hash_b
+        assert control_a.state == "paused"
+        assert control_a.latch_reason == "account_scope_changed"
+        assert control_a.reconciliation_healthy is False
+        assert control_b.state == "paused"
+        assert control_b.reconciliation_healthy is False
+
+        fake_order = cast(FakeOrderClient, service_a.order_client)
+        signal = _signal()
+        blocked = service_a.submit(
+            session,
+            signal=signal,
+            risk_snapshot=_risk_snapshot(
+                signal,
+                control_generation=control_a.generation,
+            ),
+            instrument=_instrument(),
+        )
+        assert blocked.state == "blocked"
+        assert fake_order.instructions == []
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_activity_and_audit_routes_only_return_the_active_account(tmp_path: Any) -> None:
+    from argon2 import PasswordHasher
+
+    account_hash_a = stable_account_hash(FAKE_ACCOUNT_ID, ACCOUNT_HASH_KEY)
+    account_hash_b = stable_account_hash("222-333-4444444-555", ACCOUNT_HASH_KEY)
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        execution_mode="practice",
+        database_url="sqlite:///unused-by-injected-engine",
+        session_secret=SESSION_KEY,
+        owner_password_hash=PasswordHasher().hash("synthetic-test-password"),
+        oanda_practice_account_id=FAKE_ACCOUNT_ID,
+        practice_account_hash_key=ACCOUNT_HASH_KEY,
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'account-scope.db'}")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        for account_hash, suffix in ((account_hash_a, "a"), (account_hash_b, "b")):
+            session.add(
+                PracticeOrderIntent(
+                    id=f"intent-{suffix}",
+                    dedupe_key=suffix * 64,
+                    execution_mode="practice",
+                    account_hash=account_hash,
+                    instrument="EUR_USD",
+                    strategy_id="TEST",
+                    strategy_version="1.0.0",
+                    parameter_hash="a" * 64,
+                    signal_time=NOW,
+                    signed_units=Decimal("1000"),
+                    stop_loss_price=Decimal("1.0900"),
+                    estimated_loss=Decimal("1"),
+                    estimated_notional=Decimal("1100"),
+                    estimated_margin=Decimal("55"),
+                    risk_policy_hash="b" * 64,
+                    state="blocked",
+                    client_extension_id=f"client-{suffix}",
+                    request_json="{}",
+                    created_at=NOW,
+                    updated_at=NOW,
+                )
+            )
+            session.add(
+                AuditEvent(
+                    id=f"audit-{suffix}",
+                    actor="engine",
+                    event_type="practice.scope_test",
+                    request_id=f"request-{suffix}",
+                    context_json="{}",
+                    account_hash=account_hash,
+                    created_at=NOW,
+                )
+            )
+        session.commit()
+
+    try:
+        with TestClient(
+            create_app(settings, database_engine=engine),
+            base_url="https://lab.example",
+        ) as client:
+            login = client.post(
+                "/api/v1/auth/login",
+                headers={"Origin": "https://lab.example"},
+                json={"password": "synthetic-test-password"},
+            )
+            assert login.status_code == 200
+            activity = client.get("/api/v1/engine/activity")
+            audit = client.get("/api/v1/engine/audit")
+
+        assert activity.status_code == 200
+        assert [item["id"] for item in activity.json()["items"]] == ["intent-a"]
+        assert audit.status_code == 200
+        assert "audit-a" in {item["id"] for item in audit.json()["items"]}
+        assert "audit-b" not in {item["id"] for item in audit.json()["items"]}
+    finally:
+        engine.dispose()
+
+
 def test_owner_controls_require_session_csrf_origin_and_recent_auth(tmp_path: Any) -> None:
     from argon2 import PasswordHasher
 
@@ -1725,9 +1871,12 @@ def test_owner_controls_require_session_csrf_origin_and_recent_auth(tmp_path: An
         _env_file=None,
         app_env="test",
         app_public_origin="https://lab.example",
+        execution_mode="practice",
         database_url="sqlite:///unused-by-injected-engine",
         session_secret=SESSION_KEY,
         owner_password_hash=PasswordHasher().hash("synthetic-test-password"),
+        oanda_practice_account_id=FAKE_ACCOUNT_ID,
+        practice_account_hash_key=ACCOUNT_HASH_KEY,
     )
     engine = create_engine(f"sqlite:///{tmp_path / 'engine-controls.db'}")
     Base.metadata.create_all(engine)
