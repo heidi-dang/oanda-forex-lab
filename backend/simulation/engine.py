@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR, Decimal
 from typing import Literal
@@ -339,8 +340,12 @@ def run_simulation(
     instrument_spec: InstrumentSpec,
     costs: SimulationCosts,
     config: SimulationConfig,
+    *,
+    checkpoint: Callable[[], None] | None = None,
 ) -> SimulationResult:
     """Run deterministic local simulation; this function never calls a broker."""
+    if checkpoint is not None:
+        checkpoint()
     if instrument_spec.name != batch.instrument:
         raise ValueError("Instrument metadata does not match the candle batch")
     conversion = conversion_rate_at(costs, batch.candles[0].time)
@@ -394,6 +399,8 @@ def run_simulation(
     last_conversion_rate = conversion
 
     for candle_index, candle in enumerate(batch.candles):
+        if checkpoint is not None:
+            checkpoint()
         bar_end = candle.time + duration
         if config.simulation_end_time is not None and candle.time >= config.simulation_end_time:
             break
