@@ -138,7 +138,7 @@ def list_research_jobs(
 ) -> ResearchJobPage:
     filters: dict[str, object] = {}
     position = decode_page_cursor(
-        cursor, settings=settings, scope=owner.owner_key, resource="research_jobs", filters=filters
+        cursor=cursor, settings=settings, scope=owner.owner_key, resource="research_jobs", filters=filters
     )
     query = select(ResearchJobRecord).where(
         ResearchJobRecord.owner_key == owner.owner_key,
