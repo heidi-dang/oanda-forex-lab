@@ -233,8 +233,8 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S3 | Authoritative risk and bounded read adapter | PASS — `ef7c1f56feb48bae475ef72f791baf88f80db753`; Actions run 51631012351 passed |
 | S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
 | S5 | Authentication, API, and persistence remediation | PASS — exact-head Actions run 51711147217 passed |
-| S6 | Local paper and durable research jobs | In progress — local verification passed; exact-head PostgreSQL CI pending |
-| S7 | Mobile dashboard and authenticated workflows | Blocked — S6 gate must pass first |
+| S6 | Local paper and durable research jobs | PASS — exact-head Actions run 51742675275 passed at `99e667d` |
+| S7 | Mobile dashboard and authenticated workflows | In progress — S6 gate passed; implementation starting |
 | S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
 
 ### S0 evidence
@@ -506,7 +506,7 @@ submission and live trading remain unavailable. See
 [`docs/evidence/S5.md`](docs/evidence/S5.md). S6 may begin; S7 and S8 remain
 blocked by their dependencies.
 
-### S6 evidence (local gate passed; exact-head Actions pending)
+### S6 evidence (passed)
 
 - Scope: durable owner-scoped research jobs, immutable report/export access with
   sealed holdout, resumable local paper replay, persisted risk decisions,
@@ -533,11 +533,17 @@ blocked by their dependencies.
   migrations `0012` and `0013` bind replays to immutable reports and add
   owner-scoped append-only lifecycle audit records. Upgrade and downgrade
   drills passed.
-- A PostgreSQL concurrency test now covers owner active-job serialization and
-  distinct worker claims. It is pending the exact-head GitHub Actions result;
-  S6 is not marked passed until that hosted test and all workflow checks pass.
+- PostgreSQL concurrency coverage verifies owner active-job serialization and
+  distinct worker claims.
+- GitHub Actions run
+  [51742675275](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51742675275)
+  passed on exact implementation head
+  `99e667da84857f43d881149411439a0aaaa50d6d`. Hosted PostgreSQL tests and
+  migration drills, PostgreSQL backup/restore, browser smoke, dependency audits,
+  secret scan, and all other workflow steps passed.
 - No broker credentials were accessed or used, no OANDA request was made, no
   broker order was submitted, and Practice submission remains disabled.
 
-See [`docs/evidence/S6.md`](docs/evidence/S6.md) for detailed S6 evidence.
+**S6 acceptance gate: PASS.** S7 may begin; S8 remains blocked on S7. See
+[`docs/evidence/S6.md`](docs/evidence/S6.md) for detailed S6 evidence.
 

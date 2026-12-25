@@ -1,0 +1,1 @@
+- [SQLite migration triggers](sqlite-migration-triggers.md) — Alembic batch table rebuilds can remove SQLite triggers; restore and test safety triggers after schema changes.
