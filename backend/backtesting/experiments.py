@@ -196,6 +196,8 @@ def complete_trial(
             owner_key=owner_key,
             lock=True,
         )
+        # The trial may have changed while waiting for the experiment lock.
+        session.refresh(trial)
         if experiment.state != "development" or trial.state != "started":
             raise ExperimentStateError("Only a started development trial can be finalized")
         if state == "succeeded":
@@ -381,7 +383,7 @@ def _owned_experiment(
         ResearchExperimentRecord.owner_key == owner_key,
     )
     if lock:
-        query = query.with_for_update()
+        query = query.with_for_update().execution_options(populate_existing=True)
     experiment = session.scalar(query)
     if experiment is None:
         raise ExperimentStateError("Research experiment was not found")
