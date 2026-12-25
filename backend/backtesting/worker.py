@@ -15,9 +15,7 @@ from backend.backtesting.jobs import claim, fail_job, heartbeat, publish_report
 from backend.backtesting.service import run_registered_backtest
 
 
-def run_worker(
-    sessions: sessionmaker[Session], *, worker: str, shutdown: Event
-) -> None:
+def run_worker(sessions: sessionmaker[Session], *, worker: str, shutdown: Event) -> None:
     """Poll the offline queue until the supervisor requests shutdown."""
     while not shutdown.is_set():
         if not run_one_job(sessions, worker=worker, shutdown=shutdown):
@@ -90,11 +88,7 @@ def _execute_job(
         pending_trial.append((trial_id, report_id))
 
     def checkpoint() -> None:
-        if (
-            lost.is_set()
-            or monotonic() >= deadline
-            or (shutdown is not None and shutdown.is_set())
-        ):
+        if lost.is_set() or monotonic() >= deadline or (shutdown is not None and shutdown.is_set()):
             raise RuntimeError("Research execution interrupted")
 
     with sessions() as db:
