@@ -111,6 +111,7 @@ def _execute_job(
         )
     if lost.is_set():
         return False
+    checkpoint()
     with sessions() as db:
         if not heartbeat(db, job_id=job_id, worker=worker, epoch=epoch, progress=90):
             return False
