@@ -146,9 +146,7 @@ def claim(db: Session, *, worker: str) -> ResearchJobRecord | None:
     return row
 
 
-def heartbeat(
-    db: Session, *, job_id: str, worker: str, epoch: int, progress: int
-) -> bool:
+def heartbeat(db: Session, *, job_id: str, worker: str, epoch: int, progress: int) -> bool:
     now = datetime.now(UTC)
     row = db.scalar(
         select(ResearchJobRecord)
