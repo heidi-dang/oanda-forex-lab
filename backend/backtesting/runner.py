@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -174,6 +175,8 @@ def run_backtest(
     instrument_spec: InstrumentSpec,
     costs: SimulationCosts,
     request: BacktestRequest,
+    *,
+    checkpoint: Callable[[], None] | None = None,
 ) -> BacktestReport:
     """Run frozen strategy/cost variants offline and preserve every result."""
     _validate_inputs(batch, strategy, instrument_spec, costs, request)
@@ -226,6 +229,7 @@ def run_backtest(
                 window,
                 scenario,
                 split_index * 10 + scenario_index,
+                checkpoint=checkpoint,
             )
             for scenario_index, scenario in enumerate(scenario_definitions)
         )
@@ -259,6 +263,7 @@ def run_backtest(
             evaluation,
             base_scenario,
             100 + index,
+            checkpoint=checkpoint,
         )
         walk_forward_reports.append(
             WalkForwardReport(
@@ -604,6 +609,8 @@ def _run_case(
     window: EvaluationWindow,
     scenario: ScenarioDefinition,
     seed_offset: int,
+    *,
+    checkpoint: Callable[[], None] | None = None,
 ) -> BacktestCase:
     costs = _scaled_costs(base_costs, scenario)
     scenario_batch = _spread_stressed_batch(
@@ -624,9 +631,11 @@ def _run_case(
         risk_policy=request.risk_policy,
         maximum_holding_bars=request.maximum_holding_bars,
     )
-    strategy_result = run_simulation(scenario_batch, strategy, instrument_spec, costs, config)
+    strategy_result = run_simulation(
+        scenario_batch, strategy, instrument_spec, costs, config, checkpoint=checkpoint
+    )
     no_trade_result = run_simulation(
-        scenario_batch, NoTradeStrategy(), instrument_spec, costs, config
+        scenario_batch, NoTradeStrategy(), instrument_spec, costs, config, checkpoint=checkpoint
     )
     strategy_accounting = reconcile_simulation_accounting(
         strategy_result, scenario_batch, costs, instrument_spec
