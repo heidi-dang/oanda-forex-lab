@@ -11,16 +11,16 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import get_settings
-from backend.api.pagination import decode_page_cursor, encode_page_cursor
-from backend.core.config import Settings
-from backend.storage.database import get_db_session
-from backend.storage.models import AuthSession, ResearchJobRecord
-
 from backend.api.execution import (
     require_owner,
     require_owner_mutation,
     require_recent_owner_mutation,
 )
+from backend.api.pagination import decode_page_cursor, encode_page_cursor
+from backend.backtesting.jobs import cancel
+from backend.core.config import Settings
+from backend.storage.database import get_db_session
+from backend.storage.models import AuthSession, ResearchJobRecord
 
 router = APIRouter(prefix="/api/v1", tags=["research"])
 
@@ -94,9 +94,9 @@ def _job_item(row: ResearchJobRecord) -> ResearchJobAccepted:
     return ResearchJobAccepted(
         job_id=row.id,
         experiment_id=row.experiment_id,
-        state=TypeAdapter(Literal["queued", "running", "succeeded", "failed", "cancelled"]).validate_python(
-            "running" if row.state == "cancel_requested" else row.state
-        ),
+        state=TypeAdapter(
+            Literal["queued", "running", "succeeded", "failed", "cancelled"]
+        ).validate_python("running" if row.state == "cancel_requested" else row.state),
         progress=row.progress,
         stage=row.stage,
         created_at=row.created_at,
@@ -210,9 +210,13 @@ def get_research_job(
 )
 def cancel_research_job(
     job_id: Annotated[str, Path(min_length=1, max_length=80)],
+    owner: Annotated[AuthSession, Depends(require_owner_mutation)],
+    db: Annotated[Session, Depends(get_db_session)],
 ) -> ResearchJobAccepted:
-    del job_id
-    _unavailable()
+    row = cancel(db, owner=owner.owner_key, job_id=job_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Research job not found")
+    return _job_item(row)
 
 
 @router.post(
