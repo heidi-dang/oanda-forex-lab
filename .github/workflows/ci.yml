@@ -56,7 +56,9 @@ jobs:
       - name: Ruff format check
         run: uv run --locked ruff format --check backend tests migrations scripts
       - name: Mypy
-        run: uv run --locked mypy backend scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py
+        run: uv run --locked mypy backend scripts/check_openapi_contract.py scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py
+      - name: Verify FastAPI and OpenAPI contract
+        run: uv run --locked python -m scripts.check_openapi_contract
       - name: Offline and PostgreSQL tests
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://oanda_test:test_only_password@localhost:5432/oanda_test
@@ -129,22 +131,25 @@ jobs:
           uv run --locked alembic upgrade 0009_risk_reduction_intents
           uv run --locked alembic upgrade head
           uv run --locked python -m scripts.test_migration_0010
-      - name: Install PostgreSQL backup tools
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: PostgreSQL backup and restore drill
         env:
-          PGHOST: localhost
+          PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: oanda_test
           PGPASSWORD: test_only_password
         run: |
-          pg_dump --format=custom --no-owner --no-acl --file="$RUNNER_TEMP/oanda-s5.dump" oanda_test
-          createdb oanda_restore_test
-          pg_restore --exit-on-error --no-owner --no-acl --dbname=oanda_restore_test "$RUNNER_TEMP/oanda-s5.dump"
-          test "$(psql -d oanda_restore_test -Atc 'SELECT version_num FROM alembic_version')" = "0010_research_paper_persistence"
-          test "$(psql -d oanda_restore_test -Atc 'SELECT count(*) FROM paper_ledger_events')" = "1"
-          dropdb oanda_restore_test
-          rm -f "$RUNNER_TEMP/oanda-s5.dump"
+          docker run --rm --network host \
+            --env PGHOST --env PGPORT --env PGUSER --env PGPASSWORD \
+            --volume "$RUNNER_TEMP:/backup" \
+            postgres:16 bash -euc '
+              pg_dump --format=custom --no-owner --no-acl --file=/backup/oanda-s5.dump oanda_test
+              createdb oanda_restore_test
+              pg_restore --exit-on-error --no-owner --no-acl --dbname=oanda_restore_test /backup/oanda-s5.dump
+              test "$(psql -d oanda_restore_test -Atc "SELECT version_num FROM alembic_version")" = "0010_research_paper_persistence"
+              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_ledger_events")" = "1"
+              dropdb oanda_restore_test
+              rm -f /backup/oanda-s5.dump
+            '
       - name: Typecheck
         run: pnpm run typecheck
       - name: Frontend typecheck

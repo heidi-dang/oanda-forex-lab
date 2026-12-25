@@ -4,7 +4,8 @@ set -euo pipefail
 uv sync --locked
 uv run --locked ruff check backend tests migrations scripts
 uv run --locked ruff format --check backend tests migrations scripts
-uv run --locked mypy backend scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py
+uv run --locked mypy backend scripts/check_openapi_contract.py scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py
+uv run --locked python -m scripts.check_openapi_contract
 uv run --locked pytest \
   --cov-branch \
   --cov=backend.core.config \
