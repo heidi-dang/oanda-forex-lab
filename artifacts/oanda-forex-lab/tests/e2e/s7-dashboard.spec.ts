@@ -48,16 +48,19 @@ async function installWorkspaceApi(
     mode = 'simulation',
     engineUnavailable = false,
     engineStatusFailure = false,
+    engineStatusUnauthorized = false,
   }: {
     seedPaper?: boolean;
     mode?: 'simulation' | 'practice';
     engineUnavailable?: boolean;
     engineStatusFailure?: boolean;
+    engineStatusUnauthorized?: boolean;
   } = {},
 ) {
   let authenticated = false;
   let engineState: 'armed' | 'paused' | 'fault' | 'unavailable' = engineUnavailable ? 'unavailable' : 'armed';
   let engineStatusFails = engineStatusFailure;
+  let engineStatusUnauthorizedNow = engineStatusUnauthorized;
   let engineStatusOffline = false;
   let generation = 4;
   let jobs = [completedJob, {
@@ -141,6 +144,14 @@ async function installWorkspaceApi(
           message: 'Engine state cannot be verified',
           requestId: 'synthetic-request',
         }, 503);
+      }
+      if (engineStatusUnauthorizedNow) {
+        authenticated = false;
+        return json(route, {
+          code: 'unauthorized',
+          message: 'Authentication is required or has expired',
+          requestId: 'synthetic-request',
+        }, 401);
       }
       return json(route, {
         mode,
@@ -421,6 +432,7 @@ async function installWorkspaceApi(
     get brokerHosts() { return brokerHosts; },
     get unmatchedApiPaths() { return unmatchedApiPaths; },
     setEngineStatusFailure(fails: boolean) { engineStatusFails = fails; },
+    setEngineStatusUnauthorized(unauthorized: boolean) { engineStatusUnauthorizedNow = unauthorized; },
     setEngineStatusOffline(offline: boolean) { engineStatusOffline = offline; },
   };
 }
@@ -639,6 +651,35 @@ test('engine controls recover after a network disconnect', async ({ page }) => {
   api.setEngineStatusOffline(false);
   await page.getByTestId('button-retry-controls-engine').click();
   await expect(page.getByTestId('status-engine-state')).toHaveText('Armed');
+  expect(api.brokerHosts).toEqual([]);
+  expect(api.unmatchedApiPaths).toEqual([]);
+});
+
+test('expired authenticated requests clear private state and return to sign in', async ({ page }) => {
+  const api = await installWorkspaceApi(page);
+  await page.addInitScript(() => {
+    window.addEventListener('oanda-forex-lab:session-expired', () => {
+      document.documentElement.dataset.sessionExpired = 'true';
+    });
+  });
+  const engineStatusResponses: number[] = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/v1/engine/status') {
+      engineStatusResponses.push(response.status());
+    }
+  });
+  await signIn(page);
+  await page.goto('/activity');
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
+  await expect(page.getByTestId('activity-record-order-page-1')).toBeVisible();
+
+  api.setEngineStatusUnauthorized(true);
+  await page.reload();
+  await expect.poll(() => engineStatusResponses).toContain(401);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.sessionExpired)).toBe('true');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByTestId('activity-record-order-page-1')).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/sign-in');
   expect(api.brokerHosts).toEqual([]);
   expect(api.unmatchedApiPaths).toEqual([]);
 });

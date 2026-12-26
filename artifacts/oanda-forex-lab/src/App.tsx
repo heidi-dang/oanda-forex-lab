@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -29,6 +29,7 @@ import { Brand, LoadingBlock, QueryNotice } from '@/components/workspace-ui';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { SESSION_EXPIRED_EVENT } from '@/lib/session-events';
 import ActivityPage from '@/pages/activity';
 import Controls from '@/pages/controls';
 import NotFound from '@/pages/not-found';
@@ -50,6 +51,9 @@ function clearAuthenticatedDataOnUnauthorized(error: unknown) {
     authenticated: false,
     csrfToken: null,
   });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
 }
 
 const queryClient = new QueryClient({
@@ -59,6 +63,18 @@ const queryClient = new QueryClient({
     queries: { retry: 1, refetchOnWindowFocus: false },
   },
 });
+
+function SessionExpiryRedirector() {
+  const [, setLocation] = useLocation();
+
+  useLayoutEffect(() => {
+    const handleExpiredSession = () => setLocation('/sign-in', { replace: true });
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpiredSession);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpiredSession);
+  }, [setLocation]);
+
+  return null;
+}
 
 function Home() {
   const health = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey() } });
@@ -240,6 +256,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+          <SessionExpiryRedirector />
           <Router />
         </WouterRouter>
         <Toaster />
