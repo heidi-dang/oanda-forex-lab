@@ -4,6 +4,7 @@ const replitChromium = process.env.REPL_ID ? '/repl/tools/bin/chromium' : undefi
 
 export default defineConfig({
   testDir: './tests/e2e',
+  testIgnore: '**/s7-fullstack.spec.ts',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

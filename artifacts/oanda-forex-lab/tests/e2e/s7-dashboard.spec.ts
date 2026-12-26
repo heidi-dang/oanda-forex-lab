@@ -43,10 +43,14 @@ async function json(route: Route, body: unknown, status = 200) {
 
 async function installWorkspaceApi(
   page: Page,
-  { seedPaper = false, mode = 'simulation' }: { seedPaper?: boolean; mode?: 'simulation' | 'practice' } = {},
+  {
+    seedPaper = false,
+    mode = 'simulation',
+    engineUnavailable = false,
+  }: { seedPaper?: boolean; mode?: 'simulation' | 'practice'; engineUnavailable?: boolean } = {},
 ) {
   let authenticated = false;
-  let engineState: 'armed' | 'paused' | 'fault' = 'armed';
+  let engineState: 'armed' | 'paused' | 'fault' | 'unavailable' = engineUnavailable ? 'unavailable' : 'armed';
   let generation = 4;
   let jobs = [completedJob, {
     ...completedJob,
@@ -544,6 +548,18 @@ test('activity filters page scoped records and separates Practice from local pap
   await page.getByTestId('button-paper-audit').click();
   await expect(page.getByTestId('paper-audit-paper-audit-1')).toBeVisible();
 
+  expect(api.brokerHosts).toEqual([]);
+  expect(api.unmatchedApiPaths).toEqual([]);
+});
+
+test('unknown engine state disables state-changing controls', async ({ page }) => {
+  const api = await installWorkspaceApi(page, { engineUnavailable: true });
+  await signIn(page);
+  await page.goto('/controls');
+
+  await expect(page.getByTestId('text-engine-control-unknown')).toBeVisible();
+  await expect(page.getByTestId('button-pause')).toBeDisabled();
+  await expect(page.getByTestId('button-emergency-stop')).toBeDisabled();
   expect(api.brokerHosts).toEqual([]);
   expect(api.unmatchedApiPaths).toEqual([]);
 });
