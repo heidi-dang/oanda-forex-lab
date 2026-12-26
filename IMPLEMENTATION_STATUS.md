@@ -12,9 +12,9 @@ No Practice credentials are required for development or offline tests.
 | 2 | Strategy interface, simulator, independent risk engine | Deterministic numerical tests | PASS |
 | 3 | Historical backtesting and reports | Leakage and accounting tests | PASS |
 | 4 | Practice executor, reconciliation, recovery | Fault-injection and duplicate-prevention tests | PASS |
-| 5 | Mobile dashboard and audit controls | Responsive end-to-end flows | In progress |
-| 6 | Integration, hardening, operations, deployment | Full release checklist | Not started |
-| 7 | Independent forward validation | Evidence review; no live unlock | Not started |
+| 5 | Mobile dashboard and audit controls | Responsive end-to-end flows | Engineering PASS; owner review pending |
+| 6 | Integration, hardening, operations, deployment | Full release checklist | BLOCKED — production worker, alerting, backup/restore, independent review, and owner approval remain |
+| 7 | Independent forward validation | Evidence review; no live unlock | Not started; not authorized |
 
 ## Final remediation stages
 
@@ -28,7 +28,7 @@ No Practice credentials are required for development or offline tests.
 | S5 | Secure APIs and scoped persistence | PASS — implementation commit `9f963d0`; exact-head Actions passed |
 | S6 | Durable local research jobs and paper replay | PASS — implementation commit `99e667d`; exact-head Actions passed |
 | S7 | Responsive research dashboard | PASS — implementation commit `51f3ab8`; exact-head Actions passed |
-| S8 | Operations, evidence, and final audit | In progress — local checks and scans pass; hosted restore drill with an open paper lot pending |
+| S8 | Operations, evidence, and final audit | PARTIAL — development evidence passed; production operations gate remains blocked |
 
 ## Phase 0 evidence
 
@@ -603,7 +603,7 @@ blocked by their dependencies.
 **S7 acceptance gate: PASS.** S8 may begin. See
 [`docs/evidence/S7.md`](docs/evidence/S7.md) for the stage evidence.
 
-### S8 work in progress
+### S8 evidence and release decision
 
 - Scope: operational topology recommendation, fail-closed recovery and
   secret-handling runbooks, an open-paper-position PostgreSQL backup/restore
@@ -622,11 +622,22 @@ blocked by their dependencies.
   production audit reports no known vulnerabilities. The earlier two moderate
   `postcss-selector-parser` findings are resolved by a targeted pnpm override
   to 6.1.6, the latest safe compatible 6.x release.
-- The PostgreSQL backup/restore drill now seeds a labeled synthetic simulation
-  portfolio with an open lot, ledger fill, and equity snapshot. The restored
-  database must retain all records and the paused state. This hosted-only drill
-  is pending the S8 exact-head Actions run.
+- Exact implementation SHA
+  `90407e739f2bec61bbae8b5da22c5b5685a158f0` passed GitHub Actions
+  [51963987685](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51963987685):
+  all 35 steps succeeded with no skips. This includes PostgreSQL migration and
+  backup/restore with a synthetic open paper lot, both browser suites, both
+  dependency audits, and the secret scan.
+- Local Gitleaks scanned 134 committed revisions with no leaks. The historical
+  synthetic idempotency fixture has one exact fingerprint allowlist entry; the
+  hosted secret scan passed on the exact S8 head.
 - Production topology, external alert delivery, production backup/restore,
   G0–G4 independent review, and deployment remain unverified or unauthorized.
   See [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md).
+
+**S8 development evidence: PASS. Production operations/release gate: BLOCKED.**
+The application has no separate production worker or external alert channel,
+and no deployment or independent owner review was authorized. See
+[`docs/evidence/S8.md`](docs/evidence/S8.md) and
+[`FINAL_ACCEPTANCE.md`](FINAL_ACCEPTANCE.md) for the finding-by-finding result.
 

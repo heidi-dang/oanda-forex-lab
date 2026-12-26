@@ -70,6 +70,8 @@ flow rather than running DDL on application startup.
 - `AGENTS.md` contains the non-negotiable safety rules.
 - `production_plan.md` contains the architecture, all phases, and release gates.
 - `IMPLEMENTATION_STATUS.md` records actual commands and gate outcomes.
+- `FINAL_ACCEPTANCE.md` maps each remediation finding to evidence and remaining
+  release limitations.
 - `docs/OPERATIONS_RUNBOOK.md` records development-only operations, recovery,
   and current production limitations.
 - `docs/OANDA_READ_ONLY_ADAPTER.md` records Practice-only adapter boundaries

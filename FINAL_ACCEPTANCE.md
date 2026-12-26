@@ -1,0 +1,143 @@
+# Final acceptance — OANDA Forex Lab remediation
+
+## Decision
+
+S0–S7 passed their documented engineering gates. S8's runbook, security
+remediation, and hosted recovery drill passed their development checks, but the
+production operations/release gate remains **blocked**. No deployment, merge to
+`main`, live mode, or broker order was performed or authorized.
+
+This report records evidence and residuals for every audit ID in the supplied
+final production roadmap. “Verified” means the scoped code behavior has
+automated evidence. It does not mean a broker contract, market edge, production
+deployment, or production recovery was verified.
+
+## Branch, commits, and Actions
+
+- Repository: `heidi-dang/oanda-forex-lab`
+- Branch: `audit-remediation-2026-12-25`
+- Base: fetched `main` at `63e88dd30a8eeaaba513726d63a784b0a5879bda`
+- Final accepted implementation head: `90407e739f2bec61bbae8b5da22c5b5685a158f0`
+- No merge to `main` occurred.
+
+| Stage | Accepted implementation commit | Exact-head GitHub Actions |
+|---|---|---|
+| S0 | `201e507192348ec7d0a537fe4bf05bb9cf82f482` | [51610924815](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51610924815) |
+| S1 | `cdbd9f5eec5aaa34d94dffad9569a269dd0389a1` | [51615988701](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51615988701) |
+| S2 | `4c89506af380fbf59029e3e6cdd2940f27720081` | [51623028144](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51623028144) |
+| S3 | `ef7c1f56feb48bae475ef72f791baf88f80db753` | [51631012351](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51631012351) |
+| S4 | `c43e2bd1e68d194658417973fe19544c4bd97ba9` | [51701146183](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51701146183) |
+| S5 | `9f963d0e8e37490e3ed9d6f1877331701552b271` | [51711147217](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51711147217) |
+| S6 | `99e667da84857f43d881149411439a0aaaa50d6d` | [51742675275](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51742675275) |
+| S7 | `51f3ab8bf324de1d66043fafd92230dd7d4b92c3` | [51961448815](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51961448815) |
+| S8 | `90407e739f2bec61bbae8b5da22c5b5685a158f0` | [51963987685](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51963987685) |
+
+S7 evidence/status commit `3e4b3566f1bf8ac2f4a861173b87c223b3d94324` also passed
+[Actions run 51961910353](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51961910353).
+S8 operations commit `4ad8f5cde18c297f68c80a10ad2276a31574ffbe` passed
+[Actions run 51963602689](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51963602689);
+the final S8 head above includes additional isolation so its test-only
+recovery drill does not load runtime owner or broker secrets.
+
+## Final verification
+
+| Check | Result |
+|---|---|
+| `bash scripts/verify.sh` | **PASS** — 261 passed, 6 PostgreSQL-only tests skipped locally, 0 failed; 84.40% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, typechecks, and frontend build passed. |
+| `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests. |
+| `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database. |
+| Exact-head GitHub Actions at S8 commit | **PASS** — all 35 steps succeeded with no skips, including hosted PostgreSQL tests, empty/prior-revision migrations, open-paper-position backup/restore, both browser suites, Python and Node audits, and secret scan. |
+| `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
+| Replit dependency audit | **PASS** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. |
+| Replit SAST / HoundDog | **PASS** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. |
+| Local full-history Gitleaks | **PASS** — 134 committed revisions scanned; no leaks found. The hosted secret scan also passed on the S8 head. |
+
+The secret scan has one fingerprint-specific allowlist entry for a synthetic
+idempotency-key value in a historical test fixture. It does not suppress
+unrelated matches; the local full-history and hosted scans passed.
+
+Six local tests skip because this workspace has no `TEST_POSTGRES_URL`; the
+hosted PostgreSQL job ran and passed those database-specific tests. The full
+build still reports a 516.98 KB JavaScript chunk warning. Pytest reports two
+upstream Starlette/httpx deprecation warnings. The Replit preview readiness
+endpoint returns 503 without configured owner authentication and a database;
+this is the expected fail-closed result. Authenticated screens were tested with
+Playwright using a synthetic owner session, not a production account.
+
+The S8 restore fixture writes only to a loopback PostgreSQL database named
+`oanda_test` with `APP_ENV=test`. It restores a synthetic paused simulation
+portfolio and verifies that its open paper lot, ledger fill, equity snapshot,
+and paused state survive the snapshot. It does not verify a production backup
+provider.
+
+## Audit finding dispositions
+
+| ID | Disposition | Evidence and remaining limitation |
+|---|---|---|
+| O01 | **Partial** | [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md) proposes a separate single-instance supervised simulation worker and web/API boundary. The current autoscale target has no production worker entry point or supervisor; deployment remains blocked. |
+| O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
+| D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
+| D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
+| D03 | **Partial** | S1 stores new observations under immutable dataset versions and tests conflicting reruns. Legacy manifests remain `legacy_unassessed`; they were not independently revalidated. |
+| D04 | **Verified** | S1 bounded cursor pagination tests enforce per-page, page-count, and total-observation limits. The fetch path was tested with synthetic fixtures only. |
+| D05 | **Partial** | S1 distinguishes weekly scheduled closures from open-session gaps and supports supplied holiday intervals. No external holiday calendar feed is configured. |
+| D06 | **Verified** | S1/S6 persist trial numbering, frozen inputs, owner authorization, job/report provenance, sealed holdout exports, and append-only lifecycle records. Holdout results remain unavailable through the product API. |
+| D07 | **Verified with limitation** | [`docs/evidence/S2.md`](docs/evidence/S2.md): spread, conversion, and financing sensitivities, uncertainty intervals, and daily-boundary conventions are explicit and tested. Inputs remain synthetic; no market-cost realism is claimed. |
+| M01 | **Verified** | S2 adverse stop/gap settlement precedes insolvency termination; terminal equity, exposure, and reason are tested. Evidence is simulator-only. |
+| M02 | **Verified** | S2 independently rebuilds accounting from fills, assumptions, and source marks and rejects corrupted or missing evidence. It is not independent validation against a live broker ledger. |
+| M03 | **Verified with limitation** | S2/S3 enforce side-aware price rounding, positive bounds, quantity and notional limits, and risk after costs. OHLC stop timing remains an approximation. |
+| M04 | **Partial** | S2 adds dated conversion and financing observations and labels the legacy fixed per-bar proxy as synthetic. No actual historical cross-rate or broker financing feed was validated. |
+| M05 | **Verified** | [`docs/evidence/S3.md`](docs/evidence/S3.md): reducing exits precede entry-only filters, invalid ATR prevents entry, and frozen parameter drift is detected. No strategy profitability is established. |
+| M06 | **Partial** | S3 binds persisted risk decisions to typed inputs, reservations, and approved versions. No authoritative live-account snapshot producer is connected; Practice submission remains disabled. |
+| E01 | **Verified for mock/CI scope** | [`docs/evidence/S4.md`](docs/evidence/S4.md): PostgreSQL fencing, concurrent admission, dispatch cutoffs, and uncertain outcomes are tested with injected transports. A request already sent cannot be recalled. |
+| E02 | **Partial** | S4 preserves fault/paused state and fails readiness closed for missing Practice state. S8 documents that readiness does not prove research/paper worker health; production workers are not configured. |
+| E03 | **Partial** | S4/S6 provide mock risk-reduction workflows and deterministic local paper replay. There is no production broker close/flatten transport or separately supervised production worker. |
+| E04 | **Verified for mock transport** | S4 tests correlation, mismatched/partial acknowledgements, uncertain outcomes, and no automatic retry. No live OANDA request or broker acknowledgement was used. |
+| E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
+| E06 | **Verified** | S4 uses a stable account HMAC key separate from session signing, pauses on identity changes, and tests scoped reads and cursor isolation. |
+| E07 | **Verified with limitation** | S3 tests fixed-host GET-only behavior, shared request budgets, bounded retry/backoff, and log redaction with fixtures. No external broker service was contacted. |
+| A01 | **Verified** | [`docs/evidence/S5.md`](docs/evidence/S5.md): validation errors are sanitized, request sizes and login rates are bounded, and auth/session behavior is tested without real credentials. |
+| A02 | **Partial** | S5/S7 provide authenticated, bounded, typed API routes and generated OpenAPI validation (44 operations). SSE is not implemented and production route mapping was not deployed or verified. |
+| A03 | **Partial** | S5/S6 add durable owner-scoped persistence and migration drills; S8 tests PostgreSQL restore with an open synthetic paper lot. Production backup retention and production restore remain untested. |
+| F01 | **Verified** | [`docs/evidence/S7.md`](docs/evidence/S7.md): missing account balance, NAV, P&L, and risk-budget values remain explicitly unknown rather than fabricated. |
+| F02 | **Verified with limitation** | S6/S7 display dataset provenance, durable jobs and report IDs, cancellation, freeze, sealed exports, costs, and local-paper replay. Rich UI fixtures are synthetic; no market edge is implied. |
+| F03 | **Partial** | S7 shows persisted, paginated and source-separated activity. Time, strategy, and text filters apply to the currently loaded page and are labeled accordingly. |
+| F04 | **Partial** | S7 locks unknown/fault states and separates pause, emergency stop, and mock-only flatten. No real broker close/flatten is available or tested. |
+| F05 | **Verified** | S7 clears authenticated query/mutation state on logout and 401 expiry and prevents prior-session cache reuse; freshness is not presented as guaranteed live data. |
+| F06 | **Verified** | S5/S7 clear password state and test expiry, unauthorized navigation, failed login, logout, and re-login with synthetic sessions. |
+| F07 | **Partial** | S7 browser checks cover target widths, light/dark, enlarged text, keyboard focus, control names, and touch targets. No physical screen-reader device test was performed. |
+| F08 | **Partial** | S5/S7 verify same-origin FastAPI flows and generated API contract. Production proxy routing was not deployed; the development preview still uses development-only routing. |
+
+## Acceptance gates
+
+| Gate | Decision | Reason |
+|---|---|---|
+| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. |
+| S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
+| S8 production operations/release | **BLOCKED** | No separate production worker/supervisor, worker-aware monitoring, tested external alert channel, production backup/restore, or independent owner review. No deployment was authorized. |
+| G0 engineering/isolation | **NOT PASSED** | Production worker/readiness/operations gaps and independent review remain. |
+| G1 data/accounting | **FAIL/INCONCLUSIVE** | No qualifying licensed market dataset or external independent ledger evidence was produced. |
+| G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
+| Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
+| Phase 6 operations/deployment | **BLOCKED** | The production service topology and alerting path are not implemented or approved. |
+| G3 forward Practice | **NOT STARTED / NOT AUTHORIZED** | No forward Practice observation period or trade-count evidence was collected. |
+| G4 independent operations review | **NOT PASSED** | No independent reviewer performed deployment or fault-drill acceptance. |
+| G5 live trading | **PROHIBITED** | No live adapter, live-mode switch, or automatic promotion was added. |
+
+## Safety and remaining limitations
+
+- Execution remains simulation-only by default, startup remains paused, and
+  broker order submission remains disabled.
+- No OANDA request, broker order, deployment, or `main` merge occurred.
+- No production database or production snapshot was accessed.
+- The Replit readiness 503 without configured owner authentication/database is
+  expected; it is not a production-health certification.
+- The local-paper ledger is synthetic. The code and tests do not prove
+  profitability, venue liquidity, real broker fills, or the viability of a
+  strategy.
+- The user-pasted API key was not accessed or used. Revoke/rotate it with its
+  issuer before any future broker test.
+
+**Final decision: engineering work is pushed and verified through S8's
+development scope. Production acceptance remains blocked; do not deploy, merge,
+or enable broker execution.**
