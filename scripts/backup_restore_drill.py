@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
 
-from backend.core.config import Settings
-from backend.storage.database import create_database_engine, create_session_factory
 from backend.storage.models import (
     DatasetManifestRecord,
     PaperEquitySnapshotRecord,
@@ -30,21 +31,32 @@ def _hash(value: bytes) -> str:
 
 
 def seed_open_paper_position() -> None:
-    settings = Settings()
-    if settings.app_env != "test":
+    if os.environ.get("APP_ENV") != "test":
         raise SystemExit("The backup/restore drill only runs with APP_ENV=test")
 
-    engine = create_database_engine(settings)
-    if engine is None or engine.dialect.name != "postgresql":
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise SystemExit("The backup/restore drill requires a test database URL")
+    url = make_url(database_url)
+    if (
+        url.drivername != "postgresql+psycopg"
+        or url.host not in {"127.0.0.1", "localhost"}
+        or url.port != 5432
+        or url.username != "oanda_test"
+        or url.database != "oanda_test"
+    ):
         raise SystemExit("The backup/restore drill requires its PostgreSQL test database")
-    if engine.url.database != "oanda_test":
-        engine.dispose()
-        raise SystemExit("The backup/restore drill only writes to oanda_test")
-
-    sessions = create_session_factory(engine)
-    if sessions is None:
-        engine.dispose()
-        raise SystemExit("The test database session factory is unavailable")
+    engine = create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_timeout=5,
+        hide_parameters=True,
+        connect_args={
+            "connect_timeout": 5,
+            "options": "-c statement_timeout=15000 -c lock_timeout=5000",
+        },
+    )
+    sessions = sessionmaker(bind=engine, expire_on_commit=False, class_=Session)
 
     now = datetime.now(UTC)
     dataset_hash = _hash(b"synthetic-backup-restore-dataset")
