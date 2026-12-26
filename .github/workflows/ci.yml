@@ -56,7 +56,7 @@ jobs:
       - name: Ruff format check
         run: uv run --locked ruff format --check backend tests migrations scripts
       - name: Mypy
-        run: uv run --locked mypy backend scripts/check_openapi_contract.py scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py scripts/test_migration_0012.py scripts/test_migration_0013.py
+        run: uv run --locked mypy backend scripts/check_openapi_contract.py scripts/create_owner_hash.py scripts/test_migration_0004.py scripts/test_migration_0010.py scripts/test_migration_0012.py scripts/test_migration_0013.py scripts/backup_restore_drill.py
       - name: Verify FastAPI and OpenAPI contract
         run: uv run --locked python -m scripts.check_openapi_contract
       - name: Offline and PostgreSQL tests
@@ -138,22 +138,28 @@ jobs:
           uv run --locked python -m scripts.test_migration_0013
       - name: PostgreSQL backup and restore drill
         env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://oanda_test:test_only_password@127.0.0.1:5432/oanda_test
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: oanda_test
           PGPASSWORD: test_only_password
         run: |
+          uv run --locked python -m scripts.backup_restore_drill
           docker run --rm --network host \
             --env PGHOST --env PGPORT --env PGUSER --env PGPASSWORD \
             --volume "$RUNNER_TEMP:/backup" \
             postgres:16 bash -euc '
-              pg_dump --format=custom --no-owner --no-acl --file=/backup/oanda-s6.dump oanda_test
+              pg_dump --format=custom --no-owner --no-acl --file=/backup/oanda-s8.dump oanda_test
               createdb oanda_restore_test
-              pg_restore --exit-on-error --no-owner --no-acl --dbname=oanda_restore_test /backup/oanda-s6.dump
+              pg_restore --exit-on-error --no-owner --no-acl --dbname=oanda_restore_test /backup/oanda-s8.dump
               test "$(psql -d oanda_restore_test -Atc "SELECT version_num FROM alembic_version")" = "0013_paper_lifecycle_audit"
-              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_ledger_events")" = "1"
+              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_portfolios WHERE portfolio_key = '\''backup-restore-drill'\'' AND execution_mode = '\''simulation'\'' AND state = '\''paused'\'' AND last_event_seq = 1")" = "1"
+              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_ledger_events e JOIN paper_portfolios p ON p.id = e.portfolio_id WHERE p.portfolio_key = '\''backup-restore-drill'\'' AND e.sequence = 1 AND e.event_type = '\''fill'\''")" = "1"
+              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_position_lots l JOIN paper_portfolios p ON p.id = l.portfolio_id WHERE p.portfolio_key = '\''backup-restore-drill'\'' AND l.instrument = '\''EUR_USD'\'' AND l.remaining_units = 1000 AND l.last_event_seq = 1")" = "1"
+              test "$(psql -d oanda_restore_test -Atc "SELECT count(*) FROM paper_equity_snapshots s JOIN paper_portfolios p ON p.id = s.portfolio_id WHERE p.portfolio_key = '\''backup-restore-drill'\'' AND s.event_seq = 1 AND s.nav = 10000")" = "1"
               dropdb oanda_restore_test
-              rm -f /backup/oanda-s6.dump
+              rm -f /backup/oanda-s8.dump
             '
       - name: Typecheck
         run: pnpm run typecheck

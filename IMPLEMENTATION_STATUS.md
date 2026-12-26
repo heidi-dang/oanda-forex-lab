@@ -26,9 +26,9 @@ No Practice credentials are required for development or offline tests.
 | S3 | Authoritative risk snapshots | PASS |
 | S4 | Fenced mock execution and reconciliation | PASS |
 | S5 | Secure APIs and scoped persistence | PASS — implementation commit `9f963d0`; exact-head Actions passed |
-| S6 | Durable local research jobs and paper replay | Not started — S5 passed |
-| S7 | Responsive research dashboard | Not started — depends on S6 |
-| S8 | Operations, evidence, and final audit | Not started — depends on S7 |
+| S6 | Durable local research jobs and paper replay | PASS — implementation commit `99e667d`; exact-head Actions passed |
+| S7 | Responsive research dashboard | PASS — implementation commit `51f3ab8`; exact-head Actions passed |
+| S8 | Operations, evidence, and final audit | In progress — local checks and scans pass; hosted restore drill with an open paper lot pending |
 
 ## Phase 0 evidence
 
@@ -602,4 +602,31 @@ blocked by their dependencies.
 
 **S7 acceptance gate: PASS.** S8 may begin. See
 [`docs/evidence/S7.md`](docs/evidence/S7.md) for the stage evidence.
+
+### S8 work in progress
+
+- Scope: operational topology recommendation, fail-closed recovery and
+  secret-handling runbooks, an open-paper-position PostgreSQL backup/restore
+  fixture, and final audit evidence. No deployment or live broker behavior.
+- `bash scripts/verify.sh`: PASS locally — 261 passed, 6 PostgreSQL-only tests
+  skipped, 84.40% coverage; Ruff, mypy (including the new recovery fixture),
+  Python dependency audit, SQLite migration drills, typechecks, and build
+  passed. Two upstream Starlette/httpx deprecation warnings and the existing
+  516.98 KB frontend bundle warning remain.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — 12 tests.
+  `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS — 1
+  authenticated test. Both were rerun after the dependency update and before
+  the docs-only runbook changes.
+- Security scans on the current working tree: dependency audit 0 findings;
+  SAST 0 findings (`incomplete: false`); HoundDog 0 findings. The Node
+  production audit reports no known vulnerabilities. The earlier two moderate
+  `postcss-selector-parser` findings are resolved by a targeted pnpm override
+  to 6.1.6, the latest safe compatible 6.x release.
+- The PostgreSQL backup/restore drill now seeds a labeled synthetic simulation
+  portfolio with an open lot, ledger fill, and equity snapshot. The restored
+  database must retain all records and the paused state. This hosted-only drill
+  is pending the S8 exact-head Actions run.
+- Production topology, external alert delivery, production backup/restore,
+  G0–G4 independent review, and deployment remain unverified or unauthorized.
+  See [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md).
 
