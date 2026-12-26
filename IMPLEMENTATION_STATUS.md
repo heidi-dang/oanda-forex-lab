@@ -234,8 +234,8 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S4 | Execution interlock, reconciliation, account scope, mock risk reduction | PASS — `c43e2bd1e68d194658417973fe19544c4bd97ba9`; Actions run 51701146183 passed |
 | S5 | Authentication, API, and persistence remediation | PASS — exact-head Actions run 51711147217 passed |
 | S6 | Local paper and durable research jobs | PASS — exact-head Actions run 51742675275 passed at `99e667d` |
-| S7 | Mobile dashboard and authenticated workflows | In progress — S6 gate passed; implementation starting |
-| S8 | Operations, runbooks, and handover | Blocked — S7 gate must pass first |
+| S7 | Mobile dashboard and authenticated workflows | PASS — exact-head Actions run 51961448815 passed at `51f3ab8` |
+| S8 | Operations, runbooks, and handover | In progress — S7 gate passed |
 
 ### S0 evidence
 
@@ -546,4 +546,60 @@ blocked by their dependencies.
 
 **S6 acceptance gate: PASS.** S7 may begin; S8 remains blocked on S7. See
 [`docs/evidence/S6.md`](docs/evidence/S6.md) for detailed S6 evidence.
+
+### S7 evidence (passed)
+
+- Scope: responsive Overview, Research, Activity, and Controls screens; truthful
+  unavailable values; persisted job/report identifiers; bounded activity reads;
+  authenticated controls; session-expiry cleanup; and mock-only flatten review.
+- Dependency: S6 passed on implementation SHA
+  `99e667da84857f43d881149411439a0aaaa50d6d` with exact-head Actions run
+  `51742675275`.
+- `bash scripts/verify.sh`: PASS — 261 passed, 6 PostgreSQL-only tests skipped
+  locally, 84.40% total coverage; Ruff lint/format, mypy, Python dependency
+  audit, SQLite fresh/prior-revision migration drills, workspace typecheck,
+  OpenAPI contract check (44 operations), and frontend production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — 12 Chromium
+  tests covering 320×568, 390×844, 430×932 and 1280×800; light/dark styles,
+  150% text scaling, keyboard skip/focus and named controls, route history,
+  no horizontal overflow, unknown/503/offline controls, session expiry,
+  login/logout cache clearing, research job/report/holdout/export controls,
+  activity paging/filters, pause/e-stop, denied reset, and mock flatten expiry
+  and duplicate-click behavior.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS —
+  authenticated browser flow through the same-origin Vite proxy to FastAPI and
+  a fresh migrated SQLite database; four screens, server pause/e-stop, persisted
+  fault after reload, disabled reset, and no broker requests.
+- Exact implementation head:
+  `51f3ab8bf324de1d66043fafd92230dd7d4b92c3` on
+  `audit-remediation-2026-12-25`. GitHub Actions
+  [51961448815](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51961448815)
+  passed on that SHA: all 35 workflow steps succeeded, including PostgreSQL
+  concurrency/migration and backup/restore checks, browser tests, both
+  dependency audits, and the full-history secret scan.
+- Gitleaks initially identified one synthetic idempotency-key string in an old
+  test revision. A single fingerprint-specific `.gitleaksignore` entry records
+  that false positive; the local full-history scan and hosted secret scan pass.
+- F01–F04: absent account P&L, risk budgets, or hard-limit fields remain
+  explicitly unknown; research actions use persisted IDs and keep reports
+  sealed; activity is paginated and source-labeled; pause/e-stop and mock-only
+  flatten remain distinct. Arming is unavailable in the UI; fault reset remains
+  blocked until fresh clean reconciliation.
+- F05–F08: logout and 401 expiry clear private query state; expired sessions
+  return to sign-in; password fields clear after failed login; responsive and
+  accessible control-name checks pass; authenticated screens use the same-origin
+  FastAPI service and generated OpenAPI client.
+- Limitations: activity time/strategy/text filters apply to the currently loaded
+  page; API contracts do not expose actual account P&L or risk-budget totals, so
+  the UI reports unknown; no physical screen-reader device test or live broker
+  verification was performed. The Replit preview has no owner password or
+  production database configured, so its readiness endpoint correctly returns
+  503 and its visitor screenshot shows the public sign-in page; authenticated
+  flows were tested with a synthetic owner session.
+- No OANDA credentials or broker requests were used; order submission remained
+  disabled. No deploy or main merge occurred. Broader market-evidence gates
+  remain inconclusive and are not implied by the UI pass.
+
+**S7 acceptance gate: PASS.** S8 may begin. See
+[`docs/evidence/S7.md`](docs/evidence/S7.md) for the stage evidence.
 
