@@ -47,10 +47,18 @@ async function installWorkspaceApi(
     seedPaper = false,
     mode = 'simulation',
     engineUnavailable = false,
-  }: { seedPaper?: boolean; mode?: 'simulation' | 'practice'; engineUnavailable?: boolean } = {},
+    engineStatusFailure = false,
+  }: {
+    seedPaper?: boolean;
+    mode?: 'simulation' | 'practice';
+    engineUnavailable?: boolean;
+    engineStatusFailure?: boolean;
+  } = {},
 ) {
   let authenticated = false;
   let engineState: 'armed' | 'paused' | 'fault' | 'unavailable' = engineUnavailable ? 'unavailable' : 'armed';
+  let engineStatusFails = engineStatusFailure;
+  let engineStatusOffline = false;
   let generation = 4;
   let jobs = [completedJob, {
     ...completedJob,
@@ -126,6 +134,14 @@ async function installWorkspaceApi(
       });
     }
     if (path === '/api/v1/engine/status') {
+      if (engineStatusOffline) return route.abort('failed');
+      if (engineStatusFails) {
+        return json(route, {
+          code: 'service_unavailable',
+          message: 'Engine state cannot be verified',
+          requestId: 'synthetic-request',
+        }, 503);
+      }
       return json(route, {
         mode,
         state: engineState,
@@ -404,6 +420,8 @@ async function installWorkspaceApi(
     get flattenConfirmRequests() { return flattenConfirmRequests; },
     get brokerHosts() { return brokerHosts; },
     get unmatchedApiPaths() { return unmatchedApiPaths; },
+    setEngineStatusFailure(fails: boolean) { engineStatusFails = fails; },
+    setEngineStatusOffline(offline: boolean) { engineStatusOffline = offline; },
   };
 }
 
@@ -467,6 +485,9 @@ test('authenticated dashboard stays source-led and fits the required viewports',
   await page.goto('/research');
   const darkBackground = await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor);
   expect(darkBackground).not.toBe('rgba(0, 0, 0, 0)');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  await expect(page.getByRole('heading', { name: 'Research', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   expect(api.brokerHosts).toEqual([]);
   expect(api.unmatchedApiPaths).toEqual([]);
 });
@@ -552,6 +573,19 @@ test('activity filters page scoped records and separates Practice from local pap
   expect(api.unmatchedApiPaths).toEqual([]);
 });
 
+test('browser back and forward keep authenticated dashboard routes usable', async ({ page }) => {
+  const api = await installWorkspaceApi(page);
+  await signIn(page);
+  await page.goto('/research');
+  await page.goto('/activity');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Research', exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
+  expect(api.brokerHosts).toEqual([]);
+  expect(api.unmatchedApiPaths).toEqual([]);
+});
+
 test('unknown engine state disables state-changing controls', async ({ page }) => {
   const api = await installWorkspaceApi(page, { engineUnavailable: true });
   await signIn(page);
@@ -560,6 +594,40 @@ test('unknown engine state disables state-changing controls', async ({ page }) =
   await expect(page.getByTestId('text-engine-control-unknown')).toBeVisible();
   await expect(page.getByTestId('button-pause')).toBeDisabled();
   await expect(page.getByTestId('button-emergency-stop')).toBeDisabled();
+  expect(api.brokerHosts).toEqual([]);
+  expect(api.unmatchedApiPaths).toEqual([]);
+});
+
+test('backend 503 withholds engine authority and keeps controls locked', async ({ page }) => {
+  const api = await installWorkspaceApi(page, { engineStatusFailure: true });
+  await signIn(page);
+  await page.goto('/controls');
+
+  const notice = page.getByTestId('status-controls-engine');
+  await expect(notice).toBeVisible();
+  await expect(page.getByTestId('button-pause')).toBeDisabled();
+  await expect(page.getByTestId('button-emergency-stop')).toBeDisabled();
+
+  api.setEngineStatusFailure(false);
+  await page.getByTestId('button-retry-controls-engine').click();
+  await expect(page.getByTestId('status-engine-state')).toHaveText('Armed');
+  expect(api.brokerHosts).toEqual([]);
+  expect(api.unmatchedApiPaths).toEqual([]);
+});
+
+test('engine controls recover after a network disconnect', async ({ page }) => {
+  const api = await installWorkspaceApi(page);
+  await signIn(page);
+  await page.goto('/controls');
+  api.setEngineStatusOffline(true);
+  await page.reload();
+
+  const notice = page.getByTestId('status-controls-engine');
+  await expect(notice).toBeVisible();
+  await expect(page.getByTestId('button-pause')).toBeDisabled();
+  api.setEngineStatusOffline(false);
+  await page.getByTestId('button-retry-controls-engine').click();
+  await expect(page.getByTestId('status-engine-state')).toHaveText('Armed');
   expect(api.brokerHosts).toEqual([]);
   expect(api.unmatchedApiPaths).toEqual([]);
 });

@@ -71,6 +71,9 @@ test('authenticated screens use the same-origin FastAPI service without broker c
   await expect(page.getByTestId('status-engine-state')).toContainText('Fault');
   await expect(page.getByTestId('button-reset-fault')).toBeDisabled();
   await expect(page.getByTestId('text-reset-fault-block')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('status-engine-state')).toContainText('Fault');
+  await expect(page.getByTestId('button-reset-fault')).toBeDisabled();
 
   expect(apiResponses.some(item => item.path === '/api/v1/auth/login' && item.status === 200)).toBe(true);
   expect(apiResponses.some(item => item.path === '/api/v1/engine/status' && item.status === 200)).toBe(true);
