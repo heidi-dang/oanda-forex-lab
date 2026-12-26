@@ -469,6 +469,17 @@ test('authenticated dashboard stays source-led and fits the required viewports',
         await expect(page.getByTestId('button-pause')).toBeVisible();
         await expect(page.getByTestId('panel-mock-flatten')).toHaveCount(0);
       }
+      const unlabeledControls = await page.locator('button, input, select, textarea').evaluateAll(elements =>
+        elements.filter(element => {
+          const explicitName = element.getAttribute('aria-label') || element.getAttribute('aria-labelledby');
+          const textName = element.textContent?.trim();
+          const formName = element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement
+            ? element.labels?.length
+            : 0;
+          return !explicitName && !textName && !formName && element.getAttribute('type') !== 'hidden';
+        }).map(element => `${element.tagName.toLowerCase()}[data-testid="${element.getAttribute('data-testid') ?? ''}"]`),
+      );
+      expect(unlabeledControls, `${path} at ${viewport.width}px has controls without accessible names`).toEqual([]);
       const hasHorizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(hasHorizontalOverflow, `${path} at ${viewport.width}px`).toBe(false);
     }
