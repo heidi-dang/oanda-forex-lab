@@ -542,8 +542,12 @@ def run_simulation(
                         )
                     signed_units, stop_price = bounded
                     entry_fee = abs(signed_units) * costs.commission_per_unit
-                    effective_conversion = entry_conversion * costs.conversion_stress_factor
-                    slippage_cost = abs(signed_units) * abs(signed_slippage) * effective_conversion
+                    slippage_cost = (
+                        abs(signed_units)
+                        * abs(signed_slippage)
+                        * entry_conversion
+                        * costs.conversion_stress_factor
+                    )
                     spread_cost = _spread_cost_at_open(
                         signed_units,
                         raw_entry,
@@ -1278,7 +1282,6 @@ def _close_position(
     instrument_spec: InstrumentSpec,
 ) -> tuple[Decimal, SimulatedFill, SimulatedTrade]:
     conversion = conversion_rate_at(costs, candle.time)
-    effective_cost_conversion = conversion * costs.conversion_stress_factor
     signed_slippage = (
         -costs.slippage_price if position.signed_units > ZERO else costs.slippage_price
     )
@@ -1291,17 +1294,26 @@ def _close_position(
     if not exit_price.is_finite() or exit_price <= ZERO:
         raise ValueError("A simulated fill must have a positive finite executable price")
     exit_fee = abs(position.signed_units) * costs.commission_per_unit
-    slippage_cost = abs(position.signed_units) * abs(signed_slippage) * effective_cost_conversion
+    slippage_cost = (
+        abs(position.signed_units)
+        * abs(signed_slippage)
+        * conversion
+        * costs.conversion_stress_factor
+    )
     gap_stress_price_delta = (
         raw_price - spread_reference_price if spread_reference_price is not None else ZERO
     )
     gap_stress_cost = (
-        abs(position.signed_units) * abs(gap_stress_price_delta) * effective_cost_conversion
+        abs(position.signed_units)
+        * abs(gap_stress_price_delta)
+        * conversion
+        * costs.conversion_stress_factor
     )
     spread_cost = (
         abs(position.signed_units)
         * abs(spread_reference_price - spread_reference_mid)
-        * effective_cost_conversion
+        * conversion
+        * costs.conversion_stress_factor
         if spread_reference_price is not None and spread_reference_mid is not None
         else None
     )

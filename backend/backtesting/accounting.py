@@ -180,11 +180,10 @@ def reconcile_simulation_accounting(
                 * conversion
                 * costs.conversion_stress_factor
             )
-            if (
-                fill.slippage_cost != expected_slippage_cost
-                or fill.gap_stress_cost != expected_gap_cost
-            ):
-                raise ValueError("Per-fill slippage or gap costs do not reconcile")
+            if fill.slippage_cost != expected_slippage_cost:
+                raise ValueError("Per-fill slippage costs do not reconcile")
+            if fill.gap_stress_cost != expected_gap_cost:
+                raise ValueError("Per-fill gap stress costs do not reconcile")
             if (fill.spread_reference_price is None) != (fill.spread_reference_mid is None):
                 raise ValueError("Simulation spread attribution has incomplete source marks")
             expected_spread: Decimal | None = None
