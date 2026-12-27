@@ -4,10 +4,10 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from argon2 import PasswordHasher
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
