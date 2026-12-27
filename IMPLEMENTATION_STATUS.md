@@ -257,6 +257,8 @@ No Practice credentials are required for development or offline tests.
   user-facing/API order-intent creation or dispatch route, so the enabled switch
   does not yet provide a usable order-entry flow. G3 forward validation has not
   started, and production remains disabled and undeployed.
+- Configuration/evidence commit `11d14f1` was pushed to
+  `audit-remediation-2026-12-25`; exact-head Actions run `52075463782` passed.
 
 ## Audit remediation roadmap stages
 
