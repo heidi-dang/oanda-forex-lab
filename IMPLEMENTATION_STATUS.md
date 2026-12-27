@@ -8,7 +8,7 @@ No Practice credentials are required for development or offline tests.
 | Phase | Scope | Acceptance gate | Status |
 |---|---|---|---|
 | 0 | Scaffold, owner authentication, fail-closed configuration, environments, CI | Safety configuration tests and offline verification | PASS |
-| 1 | Read-only OANDA Practice adapter, data ingest, metadata, fixtures | Read-only practice smoke test or fixture proof | PASS |
+| 1 | Read-only OANDA Practice adapter, data ingest, metadata, fixtures | Read-only Practice smoke test, historical pagination, and fixture proof | PASS — actual H1 history retrieved after backward-pagination fix |
 | 2 | Strategy interface, simulator, independent risk engine | Deterministic numerical tests | PASS |
 | 3 | Historical backtesting and reports | Leakage and accounting tests | PASS |
 | 4 | Practice executor, reconciliation, recovery | Fault-injection and duplicate-prevention tests | PASS |
@@ -378,11 +378,12 @@ See [`docs/evidence/S0.md`](docs/evidence/S0.md) for the S0 scope and evidence.
   Reports distinguish gross and net profit factors and expose a deterministic
   closed-trade block-bootstrap interval with sample count. UTC daily grouping
   documents partial first/last days and omitted missing dates.
-- Limitations: evidence uses offline synthetic fixtures, not two years of
-  licensed market observations or verified broker financing/conversion data.
-  OHLC stop timing remains approximate; partial fills, liquidity, external cash
-  flows, and actual venue costs remain unmodeled. No profitability or strategy
-  edge is claimed.
+- Limitations: S2 code verification uses offline synthetic fixtures. The
+  separate G1/G2 capture below contains licensed OANDA Practice observations,
+  but not account-specific historical pricing, historical financing, or a
+  confirmed commission model. OHLC stop timing remains approximate; partial
+  fills, liquidity, external cash flows, and actual venue costs remain
+  unmodeled. No profitability or strategy edge is claimed.
 - No broker credentials, outbound broker calls, orders, deployment, or main
   merge were used. Simulation remains the only enabled execution mode, and
   broker submissions remain disabled.
@@ -829,9 +830,11 @@ review was authorized. See
 - After the user supplied credentials through Replit Secrets, a one-off test
   instantiated the existing fixed-host `PracticeReadOnlyClient` in isolated
   test mode with startup paused and broker submissions disabled.
-- One GET to the OANDA Practice account-list endpoint succeeded and authorized
-  the configured account. No account identifier, balance, or response body was
-  printed or retained. The process used no persistent mode change.
+- The OANDA Practice account-list and instrument endpoints returned the
+  configured account and the three initial research instruments. A separate
+  historical-candle read returned the authorized H1 research data described
+  below. No account identifier, balance, or raw candle values were committed.
+  These were GET-only requests; no persistent execution setting changed.
 - The first supplied account identifier failed local format validation before
   any network request. The corrected value was entered through the secure
   Secrets flow; the read-only check then passed.
@@ -840,4 +843,28 @@ review was authorized. See
   not read the chat message. Rotate the chat-exposed token if it matches the
   stored secret.
 - Details: [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md).
+
+### G1/G2 market-data capture (2026-12-27)
+
+- The owner selected OANDA Practice historical candles, `AUD_USD` H1, and asked
+  for two additional high-turnover pairs. `EUR_USD` and `USD_JPY` were selected
+  using the BIS April 2025 global OTC turnover table; they also match the
+  production plan's initial research universe. This is a global ranking, not an
+  OANDA-account volume claim.
+- The existing GET-only Practice adapter retrieved completed H1 MBA history
+  for all three pairs. Private development manifests pass candle-integrity and
+  gap-classification checks. The earlier manifests with the initial weekly-only
+  calendar remain immutable; revised manifests apply the documented holiday
+  closures without filling or altering missing bars. Counts, date coverage, and
+  dataset hashes remain in private development storage, not this public repo.
+- This passes the initial data-coverage and candle-integrity checks only.
+  OANDA documents that historical candles may use a base price group and differ
+  from account-specific live pricing. The API returned current financing data,
+  not a historical financing series, and does not identify whether this account
+  uses spread-only or raw-spread-plus-commission pricing. Account-specific
+  commissions, slippage evidence, independent ledger recomputation, and the
+  frozen-cost research run remain outstanding.
+- G1 and G2 remain **INCONCLUSIVE**. No strategy is approved for Practice,
+  broker submission remains disabled, and no order was sent. See
+  [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
 

@@ -1,0 +1,61 @@
+# G1/G2 market-data capture
+
+## Scope and source
+
+- The owner selected OANDA v20 Practice historical candles for internal research
+  and requested `AUD_USD` H1 plus two additional high-turnover pairs.
+- The added pairs are `EUR_USD` and `USD_JPY`. BIS Table 5 reports April 2025
+  average daily global OTC turnover of USD 2,033.3 billion for USD/EUR and USD
+  1,372.4 billion for USD/JPY. These are global OTC figures, not OANDA account
+  volume or a recommendation. The selection also matches the production plan's
+  initial research universe.
+- All broker requests used the fixed Practice host and GET methods. The order
+  switch remained disabled and startup remained paused.
+- Raw candles are held only in the private development database. No raw prices,
+  account identifier, balance, token, or other broker credential is stored in
+  this public repository. The reviewed OANDA Australia API license limits
+  licensed material to internal use, prohibits redistribution, and reserves
+  charges for use beyond the authorized scope. Terms can vary by legal entity
+  or account; verify this account's agreement before expanding collection,
+  exporting, or sharing derived results.
+
+## Captured dataset evidence
+
+The private development database contains versioned H1 MBA manifests for all
+three pairs. Structural candle-integrity and gap-classification checks passed
+for the revised manifests. Exact counts, coverage dates, and dataset hashes
+remain in private development storage and are intentionally omitted from this
+public repository because the applicable market-data license may restrict
+sharing of both data and derived results.
+
+The first manifests used the weekly calendar only and flagged holiday closures
+as unexplained. They remain immutable. New manifests apply documented OANDA
+Christmas/New Year closure windows and classify those gaps as scheduled; they do
+not fill or alter missing bars.
+
+## Remaining G1/G2 blockers
+
+- OANDA states that historical candle prices can use a base price group and
+  differ from the account-specific live pricing group. These data therefore do
+  not prove the account's executable historical spreads.
+- The API response provides current financing terms, not a historical financing
+  series. The account's spread-only versus raw-spread-plus-commission model is
+  not exposed by the instrument endpoint.
+- Historical slippage evidence and an account-specific commission schedule have
+  not been verified. The independent ledger has not yet been recomputed on
+  these datasets.
+- No frozen strategy run has passed G2. No untouched holdout was released, the
+  minimum out-of-sample trade count is not evidenced, and no strategy is
+  approved for Practice.
+
+Accordingly, G1 and G2 remain **INCONCLUSIVE**. These datasets are research
+inputs only; they do not authorize order submission or demonstrate profitability.
+
+## References
+
+- [BIS 2025 Triennial Central Bank Survey, Table 5](https://www.bis.org/publications/triennial-survey/rpfx25-fx-tables.xlsx)
+- [OANDA API user guide: historical candle limits and query parameters](https://help.oanda.com/us/en/faqs/api-user-guide.htm)
+- [OANDA v20 FAQ: historical and live pricing can differ](https://help.oanda.com/us/en/faqs/rest-v20-api-troubleshooting-guide.htm)
+- [OANDA Australia pricing models](https://www.oanda.com/au-en/trading/our-pricing)
+- [OANDA Australia holiday trading hours](https://www.oanda.com/au-en/trading/holiday-trading-hours)
+- [OANDA 2024 Christmas/New Year hours](https://www.oanda.com/eu-it/node/358974)

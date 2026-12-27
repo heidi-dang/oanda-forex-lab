@@ -252,12 +252,12 @@ provider.
 
 | Gate | Decision | Reason |
 |---|---|---|
-| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. |
+| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run; the latest data-adapter/calendar changes still require their own Actions run. |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
-| G1 data/accounting | **FAIL/INCONCLUSIVE** | No qualifying licensed market dataset or external independent ledger evidence was produced. |
-| G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
+| G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks. Exact coverage and manifest identities remain in private storage. Account-specific historical pricing, the account's commission model, historical financing, slippage evidence, and independent ledger recomputation remain outstanding. |
+| G2 historical research | **NOT PASSED; INCONCLUSIVE** | Strategy screening has not been completed against verified account costs; no sealed holdout has been released, no minimum out-of-sample trade count is evidenced, and no strategy is approved for Practice. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
 | G3 forward Practice | **NOT STARTED; BLOCKED ON G1/G2** | Owner chose to complete the research gates first. Development order submission is disabled; no forward observation period or trade-count evidence was collected, and no strategy is approved for Practice use. |
@@ -272,11 +272,13 @@ provider.
   HTTP 200 with `ready=true`, `state=paused`, and
   `brokerOrderSubmissionEnabled=false`. No user-facing/API order-intent creation
   or dispatch route exists yet. No order was sent; production remains untouched.
-- A user-authorized, single GET-only OANDA Practice account-authorization check
-  succeeded. It did not change persistent execution settings, expose or retain
-  account details, or submit an order. No Resend email, deployment, or `main`
-  merge occurred. See
-  [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md).
+- User-authorized OANDA Practice requests were GET-only. They verified the
+  research instruments and retrieved historical candles for the private
+  development database; no account identifier, balance, market prices, or
+  price-derived coverage details were committed. No broker mutation or order
+  was sent. See
+  [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md)
+  and [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
 - Development PostgreSQL was advanced from migration `0002_market_data` to
   `0014_alert_delivery`; both Alembic and the Replit development database
   reported the head revision. The readiness check now passes in paused Practice
@@ -284,10 +286,11 @@ provider.
 - `APP_ENV=test EXECUTION_MODE=simulation TRADING_STARTUP_STATE=paused
   BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false
   PRACTICE_ACCOUNT_IS_DEDICATED=false PRACTICE_CLIENT_EXTENSIONS_SUPPORTED=false
-  bash scripts/verify.sh`: PASS — 298 passed, 11 skipped, two deprecation
+  bash scripts/verify.sh`: PASS — 303 passed, 11 skipped, two deprecation
   warnings. Skipped cases require separately configured PostgreSQL integration
   test databases. Frontend typechecks and production build passed; the existing
-  bundle-size warning remains.
+  bundle-size warning remains. GitHub Actions for the latest adapter/calendar
+  changes is still pending.
 - No production database or production snapshot was accessed.
 - The Replit readiness 503 without configured owner authentication/database is
   expected; it is not a production-health certification.
@@ -300,8 +303,9 @@ provider.
 
 **Final decision: S0–S8 and worker checks passed their documented engineering
 gates. Queue visibility and abrupt process-recovery follow-ups passed exact-head
-hosted PostgreSQL CI. Development remains in paused Practice mode with broker
-submission disabled until G1/G2 pass and a strategy is approved. The app also
-lacks an order-intent entry route or UI. No order has been submitted. Production
-acceptance remains blocked; do not deploy, merge, or enable Practice order
-execution in production. Live trading remains prohibited.**
+hosted PostgreSQL CI. Three historical datasets are stored privately and pass
+candle-integrity and gap-classification checks, but G1 accounting and G2
+strategy evidence remain inconclusive. Development stays paused with broker submission disabled;
+no order has been submitted. Production acceptance remains blocked; do not
+deploy, merge, or enable Practice order execution in production. Live trading
+remains prohibited.**

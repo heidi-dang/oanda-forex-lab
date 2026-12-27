@@ -20,7 +20,7 @@ from pydantic import (
 Granularity = Literal["M15", "H1"]
 NEW_YORK = ZoneInfo("America/New_York")
 BAR_DURATION = {"M15": timedelta(minutes=15), "H1": timedelta(hours=1)}
-DEFAULT_MARKET_CALENDAR_VERSION = "fx-ny-weekly-v1"
+DEFAULT_MARKET_CALENDAR_VERSION = "fx-ny-weekly-oanda-holidays-2024-2025-v2"
 
 
 class MarketClosureInterval(BaseModel):
@@ -104,7 +104,29 @@ class MarketCalendar(BaseModel):
         return saw_closed_bar
 
 
-DEFAULT_MARKET_CALENDAR = MarketCalendar(version=DEFAULT_MARKET_CALENDAR_VERSION)
+OANDA_PRACTICE_HOLIDAY_CLOSURES = (
+    MarketClosureInterval(
+        start=datetime(2024, 12, 24, 21, 59, tzinfo=UTC),
+        end=datetime(2024, 12, 25, 22, 5, tzinfo=UTC),
+    ),
+    MarketClosureInterval(
+        start=datetime(2024, 12, 31, 21, 59, tzinfo=UTC),
+        end=datetime(2025, 1, 1, 22, 5, tzinfo=UTC),
+    ),
+    MarketClosureInterval(
+        start=datetime(2025, 12, 24, 21, 59, tzinfo=UTC),
+        end=datetime(2025, 12, 25, 22, 5, tzinfo=UTC),
+    ),
+    MarketClosureInterval(
+        start=datetime(2025, 12, 31, 21, 59, tzinfo=UTC),
+        end=datetime(2026, 1, 1, 22, 5, tzinfo=UTC),
+    ),
+)
+
+DEFAULT_MARKET_CALENDAR = MarketCalendar(
+    version=DEFAULT_MARKET_CALENDAR_VERSION,
+    closures=OANDA_PRACTICE_HOLIDAY_CLOSURES,
+)
 
 
 def _utc(value: datetime) -> datetime:

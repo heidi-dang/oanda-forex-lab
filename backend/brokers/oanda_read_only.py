@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
@@ -421,7 +421,7 @@ class PracticeReadOnlyClient:
         path_instrument = quote(instrument, safe="_")
         path = f"/v3/instruments/{path_instrument}/candles"
         candles: list[Candle] = []
-        cursor: str | None = None
+        earlier_than: datetime | None = None
         for _ in range(MAX_CANDLE_PAGES):
             requested_count = min(count - len(candles), self._candle_page_size)
             params: dict[str, str | int] = {
@@ -433,9 +433,9 @@ class PracticeReadOnlyClient:
                 "alignmentTimezone": "UTC",
                 "weeklyAlignment": "Monday",
             }
-            if cursor is not None:
-                params["from"] = cursor
-                params["includeFirst"] = "false"
+            if earlier_than is not None:
+                to_time = earlier_than - timedelta(seconds=1)
+                params["to"] = to_time.isoformat(timespec="seconds").replace("+00:00", "Z")
             payload = self._get_json(path, params=params)
             raw_candles = payload.get("candles")
             if (
@@ -460,12 +460,19 @@ class PracticeReadOnlyClient:
                 raise PracticeAPIError(
                     "Practice candle response did not match expected schema"
                 ) from None
-            if candles and page.candles[0].time <= candles[-1].time:
+            page_candles = page.candles
+            if earlier_than is not None:
+                page_candles = tuple(
+                    candle for candle in page_candles if candle.time < earlier_than
+                )
+                if not page_candles:
+                    raise PracticeAPIError("Practice candle pagination did not advance")
+            if candles and page_candles[-1].time >= candles[0].time:
                 raise PracticeAPIError("Practice candle pagination did not advance")
-            candles.extend(page.candles)
+            candles[0:0] = page_candles
             if len(page.candles) < requested_count or len(candles) == count:
                 break
-            cursor = page.candles[-1].time.isoformat(timespec="seconds").replace("+00:00", "Z")
+            earlier_than = page_candles[0].time
         else:
             raise PracticeAPIError("Practice candle pagination exceeded its page limit")
         if not candles:

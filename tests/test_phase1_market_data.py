@@ -25,6 +25,7 @@ from backend.brokers.oanda_read_only import (
     PracticeReadOnlyClient,
 )
 from backend.core.config import Settings
+from backend.market_data.calendar import DEFAULT_MARKET_CALENDAR
 from backend.market_data.ingest import MarketDataError, parse_candle_batch, persist_candle_batch
 from backend.storage.models import (
     Base,
@@ -346,7 +347,7 @@ def test_candle_count_is_bounded_before_any_request(count: int) -> None:
     assert requests == []
 
 
-def test_candle_history_paginates_with_exclusive_cursor_and_fixed_page_limit() -> None:
+def test_candle_history_pages_backward_with_an_exclusive_time_boundary() -> None:
     requests: list[httpx.Request] = []
     source = load_fixture("candles.json")
     third = dict(source["candles"][0])
@@ -356,8 +357,10 @@ def test_candle_history_paginates_with_exclusive_cursor_and_fixed_page_limit() -
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         payload = load_fixture("candles.json")
-        if "from" in request.url.params:
-            payload["candles"] = [third]
+        if "to" in request.url.params:
+            payload["candles"] = [payload["candles"][0]]
+        else:
+            payload["candles"] = [payload["candles"][1], third]
         return httpx.Response(200, json=payload)
 
     with make_client(handler, candle_page_size=2) as client:
@@ -366,8 +369,7 @@ def test_candle_history_paginates_with_exclusive_cursor_and_fixed_page_limit() -
     assert len(requests) == 2
     assert requests[0].url.params["count"] == "2"
     assert requests[1].url.params["count"] == "1"
-    assert requests[1].url.params["from"] == "2026-01-05T00:15:00Z"
-    assert requests[1].url.params["includeFirst"] == "false"
+    assert requests[1].url.params["to"] == "2026-01-05T00:14:59Z"
     assert [candle.time.isoformat() for candle in batch.candles] == [
         "2026-01-05T00:00:00+00:00",
         "2026-01-05T00:15:00+00:00",
@@ -403,7 +405,7 @@ def test_candle_history_stops_at_the_fixed_page_budget() -> None:
         payload = load_fixture("candles.json")
         candle = dict(payload["candles"][0])
         candle["time"] = (
-            (start + timedelta(minutes=15 * request_count))
+            (start - timedelta(minutes=15 * request_count))
             .isoformat(timespec="seconds")
             .replace("+00:00", "Z")
         )
@@ -418,6 +420,42 @@ def test_candle_history_stops_at_the_fixed_page_budget() -> None:
         client.fetch_candles("EUR_USD", "M15", count=21)
 
     assert request_count == 20
+
+
+@pytest.mark.parametrize(
+    ("previous", "current"),
+    [
+        (
+            datetime(2024, 12, 24, 21, tzinfo=UTC),
+            datetime(2024, 12, 25, 22, tzinfo=UTC),
+        ),
+        (
+            datetime(2024, 12, 31, 21, tzinfo=UTC),
+            datetime(2025, 1, 1, 22, tzinfo=UTC),
+        ),
+        (
+            datetime(2025, 12, 24, 21, tzinfo=UTC),
+            datetime(2025, 12, 25, 22, tzinfo=UTC),
+        ),
+        (
+            datetime(2025, 12, 31, 21, tzinfo=UTC),
+            datetime(2026, 1, 1, 22, tzinfo=UTC),
+        ),
+    ],
+)
+def test_oanda_holiday_hours_classify_the_observed_h1_gaps(
+    previous: datetime,
+    current: datetime,
+) -> None:
+    assert DEFAULT_MARKET_CALENDAR.is_scheduled_closure_gap(previous, current, "H1")
+
+    unrelated_gap_start = datetime(2025, 1, 2, 8, tzinfo=UTC)
+    unrelated_gap_end = datetime(2025, 1, 2, 11, tzinfo=UTC)
+    assert not DEFAULT_MARKET_CALENDAR.is_scheduled_closure_gap(
+        unrelated_gap_start,
+        unrelated_gap_end,
+        "H1",
+    )
 
 
 def test_unsupported_instrument_and_granularity_fail_before_any_request() -> None:

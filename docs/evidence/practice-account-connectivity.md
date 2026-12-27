@@ -5,7 +5,7 @@
 - The existing `PracticeReadOnlyClient` used its fixed OANDA Practice HTTPS
   origin, TLS verification, disabled redirects, and a GET-only account-list
   request. The configured Practice account was authorized successfully.
-- The check ran in a one-off process with `execution_mode="practice"`,
+- The initial authorization check ran in a one-off process with `execution_mode="practice"`,
   `trading_startup_state="paused"`, and
   `broker_order_submission_enabled=false`. It did not change persistent app
   settings.
@@ -35,10 +35,18 @@
   G1/G2 before strategy-generated orders, so Practice remains read-only and
   paused. `/api/v1/health/ready` returned HTTP 200 with `ready=true`,
   `state=paused`, and no reasons.
+- Later user-authorized GET-only requests verified the three initial research
+  instruments and retrieved the historical candles summarized in
+  [`g1-g2-market-data.md`](g1-g2-market-data.md). No broker mutation or order
+  request was made.
 - The offline verification command passed with broker submission explicitly
   disabled in its test process: 298 tests passed, 11 PostgreSQL integration
   cases were skipped because no test PostgreSQL URL was supplied, and two
   deprecation warnings were reported. Frontend typechecks and build passed.
+- After the backward-pagination and holiday-calendar fixes, the full verification
+  command passed again: 303 passed, 11 PostgreSQL integration tests skipped,
+  two deprecation warnings, with frontend typechecks/build and dependency
+  security checks passing. PostgreSQL integration tests run in hosted CI.
 - The development Practice order switch is off. No broker POST or Practice
   order was sent. The app has no user-facing/API order-intent creation
   or dispatch route, so a demo order cannot yet be initiated from the app.
