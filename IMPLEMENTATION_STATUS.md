@@ -783,3 +783,20 @@ review was authorized. See
   broker order, email, deployment, production database access, or `main` merge
   occurred.
 
+### Read-only Practice account connectivity check
+
+- After the user supplied credentials through Replit Secrets, a one-off test
+  instantiated the existing fixed-host `PracticeReadOnlyClient` in isolated
+  test mode with startup paused and broker submissions disabled.
+- One GET to the OANDA Practice account-list endpoint succeeded and authorized
+  the configured account. No account identifier, balance, or response body was
+  printed or retained. The process used no persistent mode change.
+- The first supplied account identifier failed local format validation before
+  any network request. The corrected value was entered through the secure
+  Secrets flow; the read-only check then passed.
+- No order, mutation, email, production database access, deployment, or `main`
+  merge occurred. The process read credentials only from Replit Secrets and did
+  not read the chat message. Rotate the chat-exposed token if it matches the
+  stored secret.
+- Details: [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md).
+

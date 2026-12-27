@@ -261,16 +261,20 @@ provider.
 
 - Execution remains simulation-only by default, startup remains paused, and
   broker order submission remains disabled.
-- No OANDA request, broker order, Resend email, deployment, or `main` merge
-  occurred.
+- A user-authorized, single GET-only OANDA Practice account-authorization check
+  succeeded. It did not change persistent execution settings, expose or retain
+  account details, or submit an order. No Resend email, deployment, or `main`
+  merge occurred. See
+  [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md).
 - No production database or production snapshot was accessed.
 - The Replit readiness 503 without configured owner authentication/database is
   expected; it is not a production-health certification.
 - The local-paper ledger is synthetic. The code and tests do not prove
   profitability, venue liquidity, real broker fills, or the viability of a
   strategy.
-- The user-pasted API key was not accessed or used. Revoke/rotate it with its
-  issuer before any future broker test.
+- The test process loaded credentials only from Replit Secrets and did not read
+  the chat message. Rotate the chat-exposed token if it matches the stored
+  secret.
 
 **Final decision: S0–S8 and worker checks passed their documented gates. Queue
 visibility and abrupt process-recovery follow-ups passed exact-head hosted
