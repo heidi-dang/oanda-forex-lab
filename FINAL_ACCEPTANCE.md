@@ -252,11 +252,11 @@ provider.
 
 | Gate | Decision | Reason |
 |---|---|---|
-| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run; the latest data-adapter/calendar changes still require their own Actions run. |
+| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. The latest data-adapter/calendar code commit `dd86bfc347a102fbf3474065ca8b5305693664f1` passed Actions run [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527). |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
-| G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks. Exact coverage and manifest identities remain in private storage. Account-specific historical pricing, the account's commission model, historical financing, slippage evidence, and independent ledger recomputation remain outstanding. |
+| G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks and clear the roadmap's two-year coverage threshold; exact coverage and manifest identities remain private. The owner selected raw-spread-plus-commission pricing. The exact account fee schedule and account-specific historical pricing remain unverified. OANDA Australia's public financing table exposes only a rolling year of generic rates, so it does not cover the full research history or verify this account's financing. Slippage evidence and independent ledger recomputation remain outstanding. |
 | G2 historical research | **NOT PASSED; INCONCLUSIVE** | Strategy screening has not been completed against verified account costs; no sealed holdout has been released, no minimum out-of-sample trade count is evidenced, and no strategy is approved for Practice. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
@@ -289,8 +289,9 @@ provider.
   bash scripts/verify.sh`: PASS — 303 passed, 11 skipped, two deprecation
   warnings. Skipped cases require separately configured PostgreSQL integration
   test databases. Frontend typechecks and production build passed; the existing
-  bundle-size warning remains. GitHub Actions for the latest adapter/calendar
-  changes is still pending.
+  bundle-size warning remains. Exact-head GitHub Actions run
+  [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527)
+  passed for adapter/calendar commit `dd86bfc347a102fbf3474065ca8b5305693664f1`.
 - No production database or production snapshot was accessed.
 - The Replit readiness 503 without configured owner authentication/database is
   expected; it is not a production-health certification.

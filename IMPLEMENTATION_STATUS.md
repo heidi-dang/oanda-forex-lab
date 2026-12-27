@@ -857,14 +857,21 @@ review was authorized. See
   calendar remain immutable; revised manifests apply the documented holiday
   closures without filling or altering missing bars. Counts, date coverage, and
   dataset hashes remain in private development storage, not this public repo.
+  Each latest manifest clears the production plan's two-year minimum coverage
+  threshold.
 - This passes the initial data-coverage and candle-integrity checks only.
   OANDA documents that historical candles may use a base price group and differ
-  from account-specific live pricing. The API returned current financing data,
-  not a historical financing series, and does not identify whether this account
-  uses spread-only or raw-spread-plus-commission pricing. Account-specific
-  commissions, slippage evidence, independent ledger recomputation, and the
-  frozen-cost research run remain outstanding.
+  from account-specific live pricing. The owner selected raw-spread-plus-
+  commission pricing, but the exact account fee schedule is unverified. The
+  public OANDA Australia financing table exposes a rolling year of generic
+  historical rates; it is not account-specific and does not cover the full
+  research history. Account-specific spread evidence, historical financing
+  beyond the public window, slippage evidence, independent ledger
+  recomputation, and the frozen-cost research run remain outstanding.
 - G1 and G2 remain **INCONCLUSIVE**. No strategy is approved for Practice,
   broker submission remains disabled, and no order was sent. See
   [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
+- The latest adapter/calendar code commit `dd86bfc347a102fbf3474065ca8b5305693664f1`
+  passed exact-head GitHub Actions run
+  [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527).
 

@@ -23,7 +23,8 @@
 
 The private development database contains versioned H1 MBA manifests for all
 three pairs. Structural candle-integrity and gap-classification checks passed
-for the revised manifests. Exact counts, coverage dates, and dataset hashes
+for the revised manifests, and each clears the production plan's two-year
+minimum coverage threshold. Exact counts, coverage dates, and dataset hashes
 remain in private development storage and are intentionally omitted from this
 public repository because the applicable market-data license may restrict
 sharing of both data and derived results.
@@ -38,10 +39,15 @@ not fill or alter missing bars.
 - OANDA states that historical candle prices can use a base price group and
   differ from the account-specific live pricing group. These data therefore do
   not prove the account's executable historical spreads.
-- The API response provides current financing terms, not a historical financing
-  series. The account's spread-only versus raw-spread-plus-commission model is
-  not exposed by the instrument endpoint.
-- Historical slippage evidence and an account-specific commission schedule have
+- The owner selected raw-spread-plus-commission pricing. This identifies the
+  pricing model but does not verify the account's exact commission schedule or
+  legal-entity-specific terms.
+- OANDA Australia's public financing page exposes a rolling year of historical
+  funding rates through its public table. The history is generic rather than
+  account-specific and is shorter than the research datasets. The instrument
+  API's current financing fields are not a substitute for a dated historical
+  series. No rate values or derived account costs are published here.
+- Historical slippage evidence and the exact account commission schedule have
   not been verified. The independent ledger has not yet been recomputed on
   these datasets.
 - No frozen strategy run has passed G2. No untouched holdout was released, the
@@ -57,5 +63,7 @@ inputs only; they do not authorize order submission or demonstrate profitability
 - [OANDA API user guide: historical candle limits and query parameters](https://help.oanda.com/us/en/faqs/api-user-guide.htm)
 - [OANDA v20 FAQ: historical and live pricing can differ](https://help.oanda.com/us/en/faqs/rest-v20-api-troubleshooting-guide.htm)
 - [OANDA Australia pricing models](https://www.oanda.com/au-en/trading/our-pricing)
+- [OANDA Australia financing costs and public historical funding table](https://www.oanda.com/au-en/trading/financing-costs)
+- [OANDA Australia raw spreads and commissions price sheet](https://legal.oanda.com/?code=core_pricing_commissions_price_sheet&language=en)
 - [OANDA Australia holiday trading hours](https://www.oanda.com/au-en/trading/holiday-trading-hours)
 - [OANDA 2024 Christmas/New Year hours](https://www.oanda.com/eu-it/node/358974)
