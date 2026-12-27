@@ -662,9 +662,10 @@ review was authorized. See
 - `uv run --locked python -m scripts.check_openapi_contract`: **PASS** — all 44
   FastAPI operations match the typed OpenAPI contract. Generated TypeScript and
   Zod clients include worker readiness fields.
-- Four PostgreSQL-only worker tests cover duplicate locking/recovery, API status
-  against the shared process lock, graceful child shutdown, and child-thread
-  loss. They require `TEST_POSTGRES_URL` and are exercised in hosted CI.
+- Five PostgreSQL-only worker tests cover duplicate locking/recovery, API status
+  against the shared process lock, graceful child shutdown, child-thread loss,
+  and abrupt process termination. They require `TEST_POSTGRES_URL` and run in
+  hosted CI.
 - Implementation commit `7e5e333230a65150d76d52c6478d9ce49c05c0d8` passed
   exact-head GitHub Actions run
   [52034597021](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52034597021):
@@ -755,4 +756,30 @@ review was authorized. See
   submission is false. This is the intended fail-closed response.
 - No OANDA request, broker order, email, deployment, production database
   access, or `main` merge occurred.
+
+### Abrupt worker process recovery follow-up
+
+- Scope: verify the PostgreSQL session advisory lock across real process
+  boundaries using a synthetic queued job, with no broker code or network calls.
+- The subprocess test confirms a live worker holds the lock, a second process is
+  rejected, SIGKILL releases the lock, and a replacement starts without
+  executing the already completed synthetic job again.
+- The probe uses a unique PostgreSQL schema and test-only database URL. Its
+  environment removes broker, owner, session, and alert credentials and forces
+  simulation mode, paused startup, and disabled broker submissions.
+- `uv run --locked pytest tests/test_worker_supervisor.py -q`: **PASS** — 9
+  passed, 5 PostgreSQL-only cases skipped locally because `TEST_POSTGRES_URL`
+  is not configured. Ruff, formatting, and Python compilation passed.
+- `bash scripts/verify.sh`: **PASS** — 298 passed, 11 PostgreSQL-only tests
+  skipped locally, 84.88% total coverage. The new subprocess case was skipped
+  locally and ran in hosted PostgreSQL CI.
+- Final test commit `8ad59728474f43b0a157f1d012c25ffdde763527` passed exact-head
+  GitHub Actions run
+  [52069127104](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52069127104):
+  all checks passed, 309 Python tests passed with no skips, both browser suites
+  passed (12 and 1 tests), and migration, restore, dependency-audit, and secret
+  scan steps passed.
+- The hosted recovery test used only a synthetic database row. No OANDA request,
+  broker order, email, deployment, production database access, or `main` merge
+  occurred.
 

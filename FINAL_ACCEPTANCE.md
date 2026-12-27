@@ -108,8 +108,9 @@ provider.
 - `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
   Chromium tests. `pnpm --filter @workspace/oanda-forex-lab run
   test:e2e:fullstack`: **PASS** — 1 authenticated FastAPI browser test.
-- Four worker lock, status, shutdown, and loss tests require hosted PostgreSQL;
-  they were skipped locally because `TEST_POSTGRES_URL` is not configured.
+- Five worker lock, status, shutdown, thread-loss, and process-crash tests
+  require hosted PostgreSQL; they are skipped locally because
+  `TEST_POSTGRES_URL` is not configured.
 - Implementation commit `7e5e333230a65150d76d52c6478d9ce49c05c0d8` passed
   exact-head GitHub Actions run
   [52034597021](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52034597021):
@@ -181,6 +182,27 @@ provider.
 - No migration, broker access, email, deployment, production database access,
   or `main` merge was performed.
 
+## Abrupt worker process recovery follow-up
+
+- The new PostgreSQL integration test starts the production advisory-lock code
+  in isolated worker subprocesses and uses only a synthetic queued job. A second
+  process cannot acquire the lock while the first is alive; after SIGKILL,
+  PostgreSQL releases the lock; the replacement acquires it without executing
+  the completed synthetic job twice.
+- The child process uses only the test database URL and a unique schema. Broker,
+  owner, session, and alert credentials are removed from its environment;
+  simulation mode, paused startup, and disabled broker submissions are forced.
+- Focused local test: **PASS** — 9 passed and 5 PostgreSQL-only cases skipped;
+  lint, formatting, and syntax checks passed. The complete local verification
+  passed 298 tests with 11 PostgreSQL-only skips and 84.88% coverage.
+- Final test commit
+  `8ad59728474f43b0a157f1d012c25ffdde763527` passed exact-head
+  [GitHub Actions run 52069127104](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52069127104):
+  309 Python tests passed with no skips, both browser suites passed (12 and 1),
+  and every migration, restore, audit, build, and secret-scan step passed.
+- No broker request, email, deployment, production database access, or `main`
+  merge occurred.
+
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
@@ -250,7 +272,7 @@ provider.
 - The user-pasted API key was not accessed or used. Revoke/rotate it with its
   issuer before any future broker test.
 
-**Final decision: S0–S8 and worker checks passed their documented gates. The
-alert-visibility follow-up passed exact-head hosted PostgreSQL CI on `44a7421`.
-Production acceptance remains blocked; do not deploy, merge, or enable broker
-execution.**
+**Final decision: S0–S8 and worker checks passed their documented gates. Queue
+visibility and abrupt process-recovery follow-ups passed exact-head hosted
+PostgreSQL CI. Production acceptance remains blocked; do not deploy, merge, or
+enable broker execution.**
