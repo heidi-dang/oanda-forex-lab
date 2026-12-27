@@ -5,7 +5,7 @@ All fixtures are synthetic. No broker token, HTTP transport or order is used.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -16,7 +16,12 @@ from backend.backtesting.runner import run_backtest
 from backend.domain.signals import PortfolioView, Signal
 from backend.market_data.schemas import Candle, CandleBatch
 from backend.risk.engine import RiskPolicy, RiskReason
-from backend.simulation.engine import SimulationConfig, SimulationCosts, run_simulation
+from backend.simulation.engine import (
+    ConversionObservation,
+    SimulationConfig,
+    SimulationCosts,
+    run_simulation,
+)
 from backend.strategies.baselines import NoTradeStrategy
 from tests.phase2_helpers import make_batch as make_simple_batch
 from tests.test_phase2_risk import NOW, make_context, make_engine
@@ -41,6 +46,93 @@ class ShortIntoSyntheticGap:
                 stop_distance=Decimal("0.01"),
             )
         return None
+
+
+class OneShotTinyMark:
+    strategy_id = "TINY_MARK_AUDIT"
+    strategy_version = "1.0.0"
+    parameter_hash = "d" * 64
+    history_lookback = 8
+
+    def __init__(self, entry_at: datetime, instrument: str) -> None:
+        self.entry_at = entry_at
+        self.instrument = instrument
+
+    def on_bar(
+        self,
+        batch: CandleBatch,
+        portfolio: PortfolioView,
+        *,
+        as_of: datetime,
+    ) -> Signal | None:
+        if portfolio.position_units and portfolio.bars_held >= 1:
+            return Signal(
+                strategy_id=self.strategy_id,
+                strategy_version=self.strategy_version,
+                parameter_hash=self.parameter_hash,
+                instrument=self.instrument,
+                bar_end_utc=as_of,
+                side="FLAT",
+                reason_codes=("AUDIT_EXIT",),
+            )
+        if portfolio.position_units == 0 and as_of == self.entry_at:
+            return Signal(
+                strategy_id=self.strategy_id,
+                strategy_version=self.strategy_version,
+                parameter_hash=self.parameter_hash,
+                instrument=self.instrument,
+                bar_end_utc=as_of,
+                side="LONG",
+                reason_codes=("AUDIT_ENTRY",),
+                stop_distance=Decimal("0.01"),
+            )
+        return None
+
+
+def test_independent_ledger_preserves_tiny_mark_next_to_large_cash() -> None:
+    batch = make_simple_batch(["1.1", "1.1", "1.1001", "1.1002", "1.1003", "1.1004"])
+    spec = make_spec().model_copy(
+        update={
+            "maximum_order_units": Decimal("10"),
+            "maximum_position_size": Decimal("10"),
+        }
+    )
+    observations = tuple(
+        ConversionObservation(
+            effective_at=candle.time,
+            published_at=candle.time,
+            rate=Decimal("0.6543210987654321098765432101")
+            + Decimal(index) * Decimal("0.0000000000000000000000000003"),
+            source_id="synthetic_asof_conversion",
+        )
+        for index, candle in enumerate(batch.candles)
+    )
+    costs = SimulationCosts(
+        account_currency="USD",
+        conversion_observations=observations,
+        commission_per_unit=Decimal("0.00005"),
+        slippage_price=Decimal("0.00001"),
+        financing_per_unit_per_bar=Decimal("0"),
+        conversion_stress_factor=Decimal("1.5"),
+        assumption_label="Synthetic precision regression; not broker cost evidence.",
+    )
+    config = SimulationConfig(
+        starting_balance=Decimal("1000000000000000000000000000"),
+        market_tradeable=True,
+        maximum_holding_bars=3,
+        risk_policy=RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.001")}),
+    )
+    result = run_simulation(
+        batch,
+        OneShotTinyMark(batch.candles[1].time + timedelta(minutes=15), batch.instrument),
+        spec,
+        costs,
+        config,
+    )
+
+    assert len(result.trades) == 1
+    assert any(snapshot.signed_units != 0 for snapshot in result.equity_curve)
+    assert reconcile_simulation_accounting(result, batch, costs, spec).passed
 
 
 def test_holdout_never_enters_walk_forward_results() -> None:

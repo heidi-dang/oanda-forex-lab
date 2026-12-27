@@ -714,7 +714,12 @@ def run_simulation(
         )
         high_water_nav = max(high_water_nav, current_nav)
         last_complete = candle
-        unrealized = current_nav - cash
+        unrealized = _mark_unrealized_pnl(
+            position,
+            candle,
+            costs,
+            conversion_rate=current_conversion_rate,
+        )
         gross_notional = ZERO
         if position is not None:
             gross_notional = (
@@ -1350,8 +1355,13 @@ def _spread_cost_at_open(
 ) -> Decimal | None:
     if candle.mid is None:
         return None
-    conversion = conversion_rate_at(costs, at_time) * costs.conversion_stress_factor
-    return abs(signed_units) * abs(raw_price - candle.mid.open) * conversion
+    conversion = conversion_rate_at(costs, at_time)
+    return (
+        abs(signed_units)
+        * abs(raw_price - candle.mid.open)
+        * conversion
+        * costs.conversion_stress_factor
+    )
 
 
 def _mark_nav(
@@ -1363,12 +1373,27 @@ def _mark_nav(
     at_time: datetime,
     conversion_rate: Decimal | None = None,
 ) -> Decimal:
+    unrealized = _mark_unrealized_pnl(
+        position,
+        candle,
+        costs,
+        conversion_rate=conversion_rate or conversion_rate_at(costs, at_time),
+    )
+    return cash + unrealized
+
+
+def _mark_unrealized_pnl(
+    position: _OpenPosition | None,
+    candle: Candle,
+    costs: SimulationCosts,
+    *,
+    conversion_rate: Decimal,
+) -> Decimal:
     if position is None or candle.bid is None or candle.ask is None:
-        return cash
-    conversion = conversion_rate or conversion_rate_at(costs, at_time)
+        return ZERO
     mark = _exit_close_price(position.signed_units, candle)
     unrealized_quote = position.signed_units * (mark - position.entry_price)
-    return cash + unrealized_quote * _conversion_for_pnl(costs, conversion, unrealized_quote)
+    return unrealized_quote * _conversion_for_pnl(costs, conversion_rate, unrealized_quote)
 
 
 def _rejection(

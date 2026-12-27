@@ -256,7 +256,7 @@ provider.
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
-| G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks and clear the roadmap's two-year coverage threshold; exact coverage and manifest identities remain private. The owner selected raw-spread-plus-commission pricing. The exact account fee schedule and account-specific historical pricing remain unverified. OANDA Australia's public financing table exposes only a rolling year of generic rates, so it does not cover the full research history or verify this account's financing. Slippage evidence and independent ledger recomputation remain outstanding. |
+| G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks and clear the roadmap's two-year coverage threshold; exact coverage and manifest identities remain private. The owner selected raw-spread-plus-commission pricing. A bounded intraday cost-path diagnostic passed independent ledger replay for each research instrument using provisional OANDA Australia standard fees, one-tick slippage, and 2x conversion stress; it excluded rollover financing and is not G1 acceptance. The exact account fee tier, account-specific historical pricing, full-history financing, and empirical slippage remain unverified. |
 | G2 historical research | **NOT PASSED; INCONCLUSIVE** | Strategy screening has not been completed against verified account costs; no sealed holdout has been released, no minimum out-of-sample trade count is evidenced, and no strategy is approved for Practice. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
@@ -286,12 +286,16 @@ provider.
 - `APP_ENV=test EXECUTION_MODE=simulation TRADING_STARTUP_STATE=paused
   BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false
   PRACTICE_ACCOUNT_IS_DEDICATED=false PRACTICE_CLIENT_EXTENSIONS_SUPPORTED=false
-  bash scripts/verify.sh`: PASS — 303 passed, 11 skipped, two deprecation
+  bash scripts/verify.sh`: PASS — 304 passed, 11 skipped, two deprecation
   warnings. Skipped cases require separately configured PostgreSQL integration
   test databases. Frontend typechecks and production build passed; the existing
   bundle-size warning remains. Exact-head GitHub Actions run
   [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527)
   passed for adapter/calendar commit `dd86bfc347a102fbf3474065ca8b5305693664f1`.
+- `uv run --project . --locked python -m scripts.g1_cost_ledger_audit`: PASS
+  for the bounded private-data diagnostic. The script uses GET-only Practice
+  reads, emits no prices, account balance, P&L, or dataset identifiers, and
+  explicitly does not validate financing or the account's exact fee tier.
 - No production database or production snapshot was accessed.
 - The Replit readiness 503 without configured owner authentication/database is
   expected; it is not a production-health certification.

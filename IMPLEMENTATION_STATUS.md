@@ -875,3 +875,31 @@ review was authorized. See
   passed exact-head GitHub Actions run
   [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527).
 
+### G1 bounded cost and ledger diagnostic
+
+- The account currency was read through an OANDA Practice account-summary GET;
+  the account identifier and monetary balances were not retained in the report.
+- The official OANDA Australia February 2026 raw-fee sheet lists a standard
+  commission for the selected model. The diagnostic applies that standard
+  schedule provisionally; it does not verify the account's legal entity or fee
+  tier. Premium fees may be lower.
+- `uv run --project . --locked python -m scripts.g1_cost_ledger_audit`: PASS
+  on the three private Practice datasets. The bounded intraday round-trip
+  checks applied commission and one-tick slippage, derived quote-to-account
+  conversions only from previously completed H1 candles, used 2x conversion
+  stress, and passed the independent ledger replay. They deliberately excluded
+  rollover financing and produced no strategy performance evidence.
+- A real-data diagnostic exposed Decimal cancellation in the simulator's
+  unrealized-P&L snapshot and a multiplication-order mismatch in spread
+  attribution. The simulator now records source-derived unrealized P&L directly
+  and calculates spread cost in the same operation order as the independent
+  ledger. A synthetic high-balance precision regression covers the failure.
+- `bash scripts/verify.sh`: PASS — 304 tests passed, 11 PostgreSQL-only tests
+  skipped locally, and two deprecation warnings. Lint, formatting, mypy,
+  dependency checks, migration drills, OpenAPI contract, frontend typechecks,
+  and production build passed.
+- G1 remains **INCONCLUSIVE**. The provisional fee and one-tick slippage are not
+  account-calibrated; financing was excluded from this diagnostic, and the
+  public funding table covers less than the full research period. G2 has not
+  started.
+

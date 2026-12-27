@@ -48,8 +48,15 @@ not fill or alter missing bars.
   API's current financing fields are not a substitute for a dated historical
   series. No rate values or derived account costs are published here.
 - Historical slippage evidence and the exact account commission schedule have
-  not been verified. The independent ledger has not yet been recomputed on
-  these datasets.
+  not been verified.
+- The reproducible bounded diagnostic
+  [`scripts/g1_cost_ledger_audit.py`](../../scripts/g1_cost_ledger_audit.py)
+  passed an independent ledger replay on an intraday round trip per pair using
+  private H1 candles and explicitly provisional costs. It uses previous-bar
+  conversion observations, one-tick slippage, 2x conversion stress, and the
+  OANDA Australia standard raw commission schedule. It excludes rollover
+  financing, emits no market prices or P&L, and does not verify the exact
+  account fee tier or account-specific spread.
 - No frozen strategy run has passed G2. No untouched holdout was released, the
   minimum out-of-sample trade count is not evidenced, and no strategy is
   approved for Practice.
@@ -65,5 +72,6 @@ inputs only; they do not authorize order submission or demonstrate profitability
 - [OANDA Australia pricing models](https://www.oanda.com/au-en/trading/our-pricing)
 - [OANDA Australia financing costs and public historical funding table](https://www.oanda.com/au-en/trading/financing-costs)
 - [OANDA Australia raw spreads and commissions price sheet](https://legal.oanda.com/?code=core_pricing_commissions_price_sheet&language=en)
+- [Bounded cost-ledger diagnostic](../../scripts/g1_cost_ledger_audit.py)
 - [OANDA Australia holiday trading hours](https://www.oanda.com/au-en/trading/holiday-trading-hours)
 - [OANDA 2024 Christmas/New Year hours](https://www.oanda.com/eu-it/node/358974)
