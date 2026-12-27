@@ -409,26 +409,22 @@ def test_worker_thread_loss_stops_sibling_and_releases_lock(
 
 def _start_worker_process(*, schema: str, lock_key: int) -> subprocess.Popen[str]:
     project_root = Path(__file__).resolve().parents[1]
-    environment = os.environ.copy()
-    environment["WORKER_TEST_SCHEMA"] = schema
-    environment["WORKER_TEST_LOCK_KEY"] = str(lock_key)
-    environment["PYTHONPATH"] = str(project_root)
-    environment["EXECUTION_MODE"] = "simulation"
-    environment["TRADING_STARTUP_STATE"] = "paused"
-    environment["BROKER_ORDER_SUBMISSION_ENABLED"] = "false"
-    for name in (
-        "OANDA_PRACTICE_TOKEN",
-        "OANDA_PRACTICE_ACCOUNT_ID",
-        "PRACTICE_ORDER_SUBMISSION_APPROVED",
-        "PRACTICE_ACCOUNT_IS_DEDICATED",
-        "PRACTICE_CLIENT_EXTENSIONS_SUPPORTED",
-        "OWNER_PASSWORD_HASH",
-        "SESSION_SECRET",
-        "RESEND_API_KEY",
-        "ALERTS_FROM_EMAIL",
-        "ALERTS_TO_EMAIL",
-    ):
-        environment.pop(name, None)
+    environment = {
+        name: os.environ[name]
+        for name in ("PATH", "HOME", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE")
+        if name in os.environ
+    }
+    environment.update(
+        {
+            "TEST_POSTGRES_URL": os.environ["TEST_POSTGRES_URL"],
+            "WORKER_TEST_SCHEMA": schema,
+            "WORKER_TEST_LOCK_KEY": str(lock_key),
+            "PYTHONPATH": str(project_root),
+            "EXECUTION_MODE": "simulation",
+            "TRADING_STARTUP_STATE": "paused",
+            "BROKER_ORDER_SUBMISSION_ENABLED": "false",
+        }
+    )
     return subprocess.Popen(
         [sys.executable, str(project_root / "tests/fixtures/worker_process_probe.py")],
         cwd=project_root,
