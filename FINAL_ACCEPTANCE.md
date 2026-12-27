@@ -4,11 +4,10 @@
 
 S0–S7 passed their documented engineering gates. S8's runbook, security
 remediation, and hosted recovery drill passed. The supervised simulation-worker
-follow-up passed local validation and hosted PostgreSQL CI. A final API
-startup-mode fail-closed check was added after that run and awaits its exact-
-head validation. The production operations/release gate remains **blocked**.
-No deployment, merge to `main`, live mode, or broker order was performed or
-authorized.
+follow-up passed local validation and hosted PostgreSQL CI on final worker-
+safety commit `9ba4c1f`. The production operations/release gate remains
+**blocked**. No deployment, merge to `main`, live mode, or broker order was
+performed or authorized.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -26,8 +25,10 @@ deployment, or production recovery was verified.
   `7e5e333230a65150d76d52c6478d9ce49c05c0d8`; exact-head Actions passed.
 - Development-supervisor test commit:
   `af7e145b8be2c8c4a7112b048e38ad02b7cb492d`; exact-head Actions passed.
-- An API startup-mode fail-closed check was added afterward and awaits its
-  exact-head Actions run.
+- Final worker-safety commit:
+  `9ba4c1fa565e083b48b204db26df34168b39ffcf`; exact-head Actions run
+  [52035673227](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035673227)
+  passed all 35 steps with no skips, including the paused-mode readiness guard.
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -60,20 +61,20 @@ recovery drill does not load runtime owner or broker secrets.
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
 | Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
 | Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
-| Local full-history Gitleaks | **PASS** — 134 committed revisions scanned; no leaks found. The hosted secret scan also passed on the S8 head. |
+| Local full-history Gitleaks | **PASS at the accepted S8 head** — 134 committed revisions scanned; no leaks found. The hosted secret scan passed again on final worker-safety commit `9ba4c1f`. |
 
 The secret scan has one fingerprint-specific allowlist entry for a synthetic
 idempotency-key value in a historical test fixture. It does not suppress
 unrelated matches; the local full-history and hosted scans passed.
 
 Ten local tests skip because this workspace has no `TEST_POSTGRES_URL`; the
-previous S8 hosted PostgreSQL job passed its database-specific tests. The new
-worker lock and lifecycle tests still require an exact-head hosted run. The full
-build reports a 517.30 KB JavaScript chunk warning. Pytest reports two upstream
-Starlette/httpx deprecation warnings. The Replit preview readiness endpoint
-returns 503 without configured owner authentication and a database; this is the
-expected fail-closed result. Authenticated screens were tested with Playwright
-using a synthetic owner session, not a production account.
+final exact-head hosted PostgreSQL run passed the worker lock and lifecycle
+tests. The full build reports a 517.30 KB JavaScript chunk warning. Pytest
+reports two upstream Starlette/httpx deprecation warnings. The Replit preview
+readiness endpoint returns 503 without configured owner authentication and a
+database; this is the expected fail-closed result. Authenticated screens were
+tested with Playwright using a synthetic owner session, not a production
+account.
 
 The S8 restore fixture writes only to a loopback PostgreSQL database named
 `oanda_test` with `APP_ENV=test`. It restores a synthetic paused simulation
@@ -105,18 +106,19 @@ provider.
   GitHub Actions run
   [52035122916](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035122916):
   all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
-- A further API startup-mode fail-closed check was added afterward; its hosted
-  result remains pending.
+- Final worker-safety commit `9ba4c1fa565e083b48b204db26df34168b39ffcf` passed
+  exact-head GitHub Actions run
+  [52035673227](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035673227):
+  all 35 steps passed with no skips. The run includes hosted PostgreSQL tests,
+  both browser suites, dependency audits, and the secret scan.
 - The production build still reports a 517.30 KB JavaScript chunk warning;
   pytest reports two upstream Starlette/httpx deprecation warnings.
-- Hosted PostgreSQL verification for this follow-up is pending and will be
-  recorded after the branch push.
 
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
 |---|---|---|
-| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests and hosted PostgreSQL checks pass on commit `af7e145`; a final API startup-mode guard awaits CI. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
+| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests and hosted PostgreSQL checks pass on final worker-safety commit `9ba4c1f`. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
 | O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
 | D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
 | D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
@@ -181,6 +183,5 @@ provider.
   issuer before any future broker test.
 
 **Final decision: S0–S8 prior gates and worker checks passed hosted PostgreSQL
-CI on commit `af7e145`. The latest API startup-mode guard awaits exact-head CI.
-Production acceptance remains blocked; do not deploy, merge, or enable broker
-execution.**
+CI on final worker-safety commit `9ba4c1f`. Production acceptance remains
+blocked; do not deploy, merge, or enable broker execution.**

@@ -235,7 +235,7 @@ based on the fetched latest `main` revision `63e88dd30a8eeaaba513726d63a784b0a58
 | S5 | Authentication, API, and persistence remediation | PASS — exact-head Actions run 51711147217 passed |
 | S6 | Local paper and durable research jobs | PASS — exact-head Actions run 51742675275 passed at `99e667d` |
 | S7 | Mobile dashboard and authenticated workflows | PASS — exact-head Actions run 51961448815 passed at `51f3ab8` |
-| S8 | Operations, runbooks, and handover | In progress — S7 gate passed |
+| S8 | Operations, runbooks, and handover | PARTIAL — development evidence passed; production release gate remains blocked |
 
 ### S0 evidence
 
@@ -620,17 +620,18 @@ blocked by their dependencies.
 - At the accepted S8 head, Replit dependency audit, SAST, and HoundDog reported
   0 findings; the Node production audit reported no known vulnerabilities.
   Those Replit scans were not rerun for the worker follow-up. The follow-up
-  changes no package dependencies; its exact-head CI will rerun the repository's
-  automated dependency and secret checks.
+  changes no package dependencies. Exact-head CI reran Python and Node dependency
+  audits plus the secret scan on the worker-safety commit; all passed.
 - Exact implementation SHA
   `90407e739f2bec61bbae8b5da22c5b5685a158f0` passed GitHub Actions
   [51963987685](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51963987685):
   all 35 steps succeeded with no skips. This includes PostgreSQL migration and
   backup/restore with a synthetic open paper lot, both browser suites, both
   dependency audits, and the secret scan.
-- Local Gitleaks scanned 134 committed revisions with no leaks. The historical
-  synthetic idempotency fixture has one exact fingerprint allowlist entry; the
-  hosted secret scan passed on the exact S8 head.
+- Local Gitleaks scanned 134 committed revisions with no leaks at the accepted
+  S8 head. The historical synthetic idempotency fixture has one exact
+  fingerprint allowlist entry; the hosted secret scan also passed on the final
+  worker-safety commit.
 - Production topology, external alert delivery, production backup/restore,
   G0–G4 independent review, and deployment remain unverified or unauthorized.
   See [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md).
@@ -671,9 +672,11 @@ alert channel, and no deployment or independent owner review was authorized. See
   GitHub Actions run
   [52035122916](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035122916):
   all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
-- A further fail-closed check now verifies the API is configured to start
-  paused before reporting worker readiness. Its exact-head Actions run is
-  pending.
+- Final worker-safety commit `9ba4c1fa565e083b48b204db26df34168b39ffcf` passed
+  exact-head GitHub Actions run
+  [52035673227](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035673227):
+  all 35 steps passed with no skips. This run includes hosted PostgreSQL worker
+  tests, browser suites, dependency audits, and the secret scan.
 - Production API role does not start worker threads. The `python -m
   backend.worker_main` entry point refuses non-PostgreSQL, incomplete-schema,
   non-simulation, or submission-enabled configurations. Research and paper
