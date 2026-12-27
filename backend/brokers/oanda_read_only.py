@@ -390,8 +390,15 @@ class PracticeReadOnlyClient:
         payload = self._get_json(f"/v3/accounts/{account_id}/instruments").get("instruments")
         if not isinstance(payload, list):
             raise PracticeAPIError("Practice API response did not match expected schema")
+        if any(not isinstance(item, dict) for item in payload):
+            raise PracticeAPIError("Practice API response did not match expected schema")
+        research_instruments = [
+            item for item in payload if item.get("name") in RESEARCH_INSTRUMENTS
+        ]
+        if not research_instruments:
+            raise PracticeAPIError("Practice account has no instruments in the research universe")
         try:
-            return tuple(InstrumentSpec.model_validate(item) for item in payload)
+            return tuple(InstrumentSpec.model_validate(item) for item in research_instruments)
         except (ValidationError, TypeError):
             raise PracticeAPIError("Practice API response did not match expected schema") from None
 

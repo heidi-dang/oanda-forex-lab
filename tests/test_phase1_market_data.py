@@ -108,6 +108,23 @@ def test_practice_reads_use_only_fixed_https_host_and_get_methods() -> None:
     assert candle_request.url.params["alignmentTimezone"] == "UTC"
 
 
+def test_instrument_listing_ignores_metadata_outside_research_universe() -> None:
+    instrument_payload = load_fixture("instruments.json")
+    instrument_payload["instruments"].append({"name": "XAU_JPY", "pipLocation": 1})
+    fixtures = {
+        "/v3/accounts": load_fixture("accounts.json"),
+        f"/v3/accounts/{FAKE_ACCOUNT_ID}/instruments": instrument_payload,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=fixtures[request.url.path])
+
+    with make_client(handler) as client:
+        instruments = client.get_instruments()
+
+    assert [item.name for item in instruments] == ["EUR_USD", "AUD_USD", "USD_JPY"]
+
+
 def test_adapter_has_no_redirect_following_and_does_not_echo_error_body() -> None:
     requests: list[httpx.Request] = []
     secret_sentinel = "synthetic-error-body-sentinel"
