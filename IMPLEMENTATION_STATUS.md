@@ -650,7 +650,7 @@ alert channel, and no deployment or independent owner review was authorized. See
 - Dependency: S0–S8 code and the existing PostgreSQL research/paper schema.
   No database migration was needed; PostgreSQL session-level advisory locks
   release automatically when the worker's dedicated connection closes.
-- `bash scripts/verify.sh`: **PASS** — 269 passed, 10 PostgreSQL-only tests
+- `bash scripts/verify.sh`: **PASS** — 270 passed, 10 PostgreSQL-only tests
   skipped locally, 84.77% total coverage. Ruff, mypy, Python dependency audit,
   SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and
   production build passed.
@@ -667,8 +667,13 @@ alert channel, and no deployment or independent owner review was authorized. See
   exact-head GitHub Actions run
   [52034597021](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52034597021):
   all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
-- A follow-up test for development API supervisor startup/shutdown was added
-  after that run and awaits its own exact-head Actions result.
+- Test commit `af7e145b8be2c8c4a7112b048e38ad02b7cb492d` passed exact-head
+  GitHub Actions run
+  [52035122916](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035122916):
+  all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
+- A further fail-closed check now verifies the API is configured to start
+  paused before reporting worker readiness. Its exact-head Actions run is
+  pending.
 - Production API role does not start worker threads. The `python -m
   backend.worker_main` entry point refuses non-PostgreSQL, incomplete-schema,
   non-simulation, or submission-enabled configurations. Research and paper

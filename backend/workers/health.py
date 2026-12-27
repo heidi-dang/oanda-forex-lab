@@ -13,6 +13,7 @@ def simulation_worker_status(settings: Settings, engine: Engine | None) -> tuple
     if (
         settings.app_env not in {"development", "production"}
         or settings.execution_mode != "simulation"
+        or settings.trading_startup_state != "paused"
         or settings.broker_order_submission_enabled
     ):
         return False, False

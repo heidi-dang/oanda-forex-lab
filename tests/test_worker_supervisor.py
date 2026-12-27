@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from threading import Barrier, Event, Thread
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from backend.main import create_app
 from backend.storage.models import Base
 from backend.worker_main import main as worker_main
 from backend.workers.config import load_worker_configuration
+from backend.workers.health import simulation_worker_status
 from backend.workers.lock import (
     WorkerAlreadyRunning,
     WorkerLease,
@@ -101,6 +103,22 @@ def test_worker_configuration_rejects_practice_and_submission() -> None:
         validate_worker_settings(practice)
     with pytest.raises(WorkerStartupError, match="paused simulation mode"):
         validate_worker_settings(submissions)
+
+
+def test_worker_status_is_unavailable_if_api_startup_is_not_paused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import backend.workers.health as health
+
+    settings = SimpleNamespace(
+        app_env="production",
+        execution_mode="simulation",
+        trading_startup_state="armed",
+        broker_order_submission_enabled=False,
+    )
+    monkeypatch.setattr(health, "simulation_worker_is_active", lambda _engine: True)
+
+    assert simulation_worker_status(settings, engine=None) == (False, False)
 
 
 def test_worker_lock_checks_fail_closed_when_database_connect_fails(

@@ -4,10 +4,10 @@
 
 S0–S7 passed their documented engineering gates. S8's runbook, security
 remediation, and hosted recovery drill passed. The supervised simulation-worker
-follow-up passed local validation and hosted PostgreSQL CI on its implementation
-commit. An additional development-supervisor lifecycle test awaits its exact-
-head run. The production operations/release gate remains **blocked**. No
-deployment, merge to `main`, live mode, or broker order was performed or
+follow-up passed local validation and hosted PostgreSQL CI. A final API
+startup-mode fail-closed check was added after that run and awaits its exact-
+head validation. The production operations/release gate remains **blocked**.
+No deployment, merge to `main`, live mode, or broker order was performed or
 authorized.
 
 This report records evidence and residuals for every audit ID in the supplied
@@ -24,8 +24,10 @@ deployment, or production recovery was verified.
   `90407e739f2bec61bbae8b5da22c5b5685a158f0`
 - Simulation-worker implementation commit:
   `7e5e333230a65150d76d52c6478d9ce49c05c0d8`; exact-head Actions passed.
-- A development-supervisor lifecycle regression was added afterward and awaits
-  its exact-head Actions run.
+- Development-supervisor test commit:
+  `af7e145b8be2c8c4a7112b048e38ad02b7cb492d`; exact-head Actions passed.
+- An API startup-mode fail-closed check was added afterward and awaits its
+  exact-head Actions run.
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -51,7 +53,7 @@ recovery drill does not load runtime owner or broker secrets.
 
 | Check | Result |
 |---|---|
-| `bash scripts/verify.sh` | **PASS** — 269 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.77% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
+| `bash scripts/verify.sh` | **PASS** — 270 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.77% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database. |
 | Exact-head GitHub Actions at S8 commit | **PASS** — all 35 steps succeeded with no skips, including hosted PostgreSQL tests, empty/prior-revision migrations, open-paper-position backup/restore, both browser suites, Python and Node audits, and secret scan. |
@@ -86,7 +88,7 @@ provider.
   absent. The production API role never starts worker threads.
 - Worker configuration is limited to a PostgreSQL database URL and safe-mode
   flags. Owner, session, and OANDA credentials are not loaded by the worker CLI.
-- `bash scripts/verify.sh`: **PASS** — 269 passed, 10 PostgreSQL-only tests
+- `bash scripts/verify.sh`: **PASS** — 270 passed, 10 PostgreSQL-only tests
   skipped locally, 84.77% coverage. Ruff, mypy, the Python dependency audit,
   SQLite migration drills, 44-operation OpenAPI contract, workspace/frontend
   typechecks, and production build passed.
@@ -99,8 +101,12 @@ provider.
   exact-head GitHub Actions run
   [52034597021](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52034597021):
   all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
-- A development API supervisor startup/shutdown test was added after that run;
-  its hosted result remains pending.
+- Test commit `af7e145b8be2c8c4a7112b048e38ad02b7cb492d` passed exact-head
+  GitHub Actions run
+  [52035122916](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035122916):
+  all 35 steps passed with no skips, including hosted PostgreSQL worker tests.
+- A further API startup-mode fail-closed check was added afterward; its hosted
+  result remains pending.
 - The production build still reports a 517.30 KB JavaScript chunk warning;
   pytest reports two upstream Starlette/httpx deprecation warnings.
 - Hosted PostgreSQL verification for this follow-up is pending and will be
@@ -110,7 +116,7 @@ provider.
 
 | ID | Disposition | Evidence and remaining limitation |
 |---|---|---|
-| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests and hosted PostgreSQL checks pass on implementation commit `7e5e333`; an added development startup/shutdown regression awaits CI. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
+| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests and hosted PostgreSQL checks pass on commit `af7e145`; a final API startup-mode guard awaits CI. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
 | O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
 | D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
 | D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
@@ -174,7 +180,7 @@ provider.
 - The user-pasted API key was not accessed or used. Revoke/rotate it with its
   issuer before any future broker test.
 
-**Final decision: S0–S8 prior gates and worker implementation checks passed,
-including hosted PostgreSQL CI on commit `7e5e333`. A later development
-supervisor regression awaits CI. Production acceptance remains blocked; do not
-deploy, merge, or enable broker execution.**
+**Final decision: S0–S8 prior gates and worker checks passed hosted PostgreSQL
+CI on commit `af7e145`. The latest API startup-mode guard awaits exact-head CI.
+Production acceptance remains blocked; do not deploy, merge, or enable broker
+execution.**
