@@ -8,10 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from backend.api.auth import SESSION_COOKIE, LoginAttempt
+from backend.api.auth import SESSION_COOKIE, LoginAttempt, _verify_owner_password
 from backend.core.config import Settings
 from backend.main import create_app
 from backend.storage.models import Base, OwnerCredential
@@ -186,8 +187,11 @@ def test_concurrent_owner_setup_creates_only_one_database_credential(
     with Session(s5_harness.engine) as session:
         credentials = session.scalars(select(OwnerCredential)).all()
     assert len(credentials) == 1
-    assert any(
-        PasswordHasher().verify(credentials[0].password_hash, password)
+    stored_hash = SecretStr(credentials[0].password_hash)
+    matching_passwords = [
+        password
         for password in candidate_passwords
-    )
+        if _verify_owner_password(password, stored_hash)
+    ]
+    assert len(matching_passwords) == 1
     assert all(password not in credentials[0].password_hash for password in candidate_passwords)
