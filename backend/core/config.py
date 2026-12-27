@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -12,6 +13,11 @@ ExecutionMode = Literal["simulation", "practice"]
 StartupState = Literal["paused"]
 OANDA_PRACTICE_REST_ORIGIN = "https://api-fxpractice.oanda.com"
 OANDA_PRACTICE_STREAM_ORIGIN = "https://stream-fxpractice.oanda.com"
+_EMAIL_ADDRESS = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[A-Za-z0-9-]{2,}$")
+
+
+def is_valid_email_address(value: str | None) -> bool:
+    return value is not None and _EMAIL_ADDRESS.fullmatch(value) is not None
 
 
 class Settings(BaseSettings):
@@ -36,6 +42,10 @@ class Settings(BaseSettings):
     oanda_practice_account_id: SecretStr | None = Field(default=None, repr=False)
     practice_account_hash_key: SecretStr | None = Field(default=None, repr=False)
     database_url: SecretStr | None = Field(default=None, repr=False)
+    resend_api_key: SecretStr | None = Field(default=None, repr=False)
+    alerts_from_email: str | None = Field(default=None, repr=False)
+    alerts_to_email: str | None = Field(default=None, repr=False)
+    alerts_enabled: bool = False
     session_secret: SecretStr | None = Field(default=None, repr=False)
     owner_password_hash: SecretStr | None = Field(default=None, repr=False)
     app_public_origin: str | None = None
@@ -121,6 +131,20 @@ class Settings(BaseSettings):
             self.database_url is not None
             and self.session_secret is not None
             and self.owner_password_hash is not None
+        )
+
+    @property
+    def alert_delivery_configured(self) -> bool:
+        """Return true only when delivery is explicitly enabled and fully configured."""
+        return (
+            self.alerts_enabled
+            and self.execution_mode == "simulation"
+            and self.trading_startup_state == "paused"
+            and not self.broker_order_submission_enabled
+            and self.resend_api_key is not None
+            and bool(self.resend_api_key.get_secret_value().strip())
+            and is_valid_email_address(self.alerts_from_email)
+            and is_valid_email_address(self.alerts_to_email)
         )
 
     def allowed_hosts(self) -> list[str]:

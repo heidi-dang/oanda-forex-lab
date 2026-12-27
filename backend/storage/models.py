@@ -476,6 +476,57 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class AlertMonitorStateRecord(Base):
+    """Latest observed safety state and monitor heartbeat."""
+
+    __tablename__ = "alert_monitor_state"
+    __table_args__ = (
+        CheckConstraint(
+            "observed_state IN ('available', 'unavailable')",
+            name="ck_alert_monitor_observed_state",
+        ),
+    )
+
+    component: Mapped[str] = mapped_column(String(48), primary_key=True)
+    observed_state: Mapped[str] = mapped_column(String(24), nullable=False)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AlertEventRecord(Base):
+    """Idempotent, bounded-retry notification outbox event."""
+
+    __tablename__ = "alert_events"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_alert_events_idempotency_key"),
+        CheckConstraint(
+            "event_type IN ('worker_unavailable', 'worker_recovered', 'delivery_test')",
+            name="ck_alert_events_type",
+        ),
+        CheckConstraint(
+            "delivery_state IN ('pending', 'sending', 'delivered', 'failed')",
+            name="ck_alert_events_delivery_state",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_alert_events_attempt_count"),
+        Index("ix_alert_events_due", "delivery_state", "next_attempt_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    component: Mapped[str] = mapped_column(String(48), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    delivery_state: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(48))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class StrategyVersionRecord(Base):
     """Immutable, content-addressed strategy definition owned by one workspace."""
 

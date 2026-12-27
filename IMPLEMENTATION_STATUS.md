@@ -638,8 +638,9 @@ blocked by their dependencies.
 
 **S8 development evidence: PASS. Production operations/release gate: BLOCKED.**
 The separate simulation worker and worker-aware API status are implemented, but
-the worker is not deployed under a production supervisor, there is no external
-alert channel, and no deployment or independent owner review was authorized. See
+the worker and alert monitor are not deployed under production supervisors, live
+Resend delivery is not configured, and no deployment or independent owner
+review was authorized. See
 [`docs/evidence/S8.md`](docs/evidence/S8.md) and
 [`FINAL_ACCEPTANCE.md`](FINAL_ACCEPTANCE.md) for the finding-by-finding result.
 
@@ -687,4 +688,28 @@ alert channel, and no deployment or independent owner review was authorized. See
   pytest reports two upstream Starlette/httpx deprecation warnings.
 - No OANDA requests or orders, Practice submission, deployment, or `main` merge
   occurred.
+
+### Safety-alert delivery follow-up
+
+- Scope: make simulation-worker outages and recovery visible through a durable,
+  disabled-by-default Resend outbox, independent monitor, safe API status, and
+  authenticated overview. This does not start a production monitor or send email.
+- `bash scripts/verify.sh`: **PASS** — 289 passed, 10 PostgreSQL-only tests
+  skipped locally, 84.86% total coverage. Ruff, mypy, dependency audit, SQLite
+  migration upgrade/downgrade, OpenAPI, workspace/frontend typechecks, and
+  production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
+  Chromium tests. `pnpm --filter @workspace/oanda-forex-lab run
+  test:e2e:fullstack`: **PASS** — 1 authenticated FastAPI browser test,
+  including alert health fields.
+- Offline tests cover Resend success, timeout/rejection, fixed host and no
+  redirects, idempotency, bounded retries and crash recovery, worker transition
+  deduplication/recovery, status redaction, disabled safety gates, and CLI test
+  behavior without provider calls.
+- Alert migration `0014_alert_delivery` upgraded and downgraded successfully in
+  SQLite. Hosted PostgreSQL and exact-head GitHub Actions evidence is pending.
+- No Replit Resend connection or alert secrets are configured. `ALERTS_ENABLED`
+  remains false; no real email or Resend request was made. The owner must add
+  credentials and verify delivery before relying on alerts.
+- Details: [`docs/evidence/alert-delivery.md`](docs/evidence/alert-delivery.md).
 

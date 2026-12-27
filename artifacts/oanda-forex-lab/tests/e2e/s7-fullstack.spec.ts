@@ -36,6 +36,10 @@ test('authenticated screens use the same-origin FastAPI service without broker c
   await page.setViewportSize({ width: 320, height: 568 });
   await signIn(page);
   await expect(page.getByTestId('text-overview-mode')).toHaveText('SIMULATION');
+  await expect(page.getByTestId('status-config-alerts')).toHaveText('Not configured');
+  await expect(page.getByTestId('status-config-alert-monitor')).toHaveText('Unavailable');
+  await expect(page.getByTestId('status-config-alert-delivery')).toHaveText('Disabled');
+  await expect(page.getByText('0 pending · 0 failed')).toBeVisible();
   await expect(page.getByText('No account summary is available in the current mode.')).toBeVisible();
   await expect(page.getByTestId('account-balance')).toHaveCount(0);
 

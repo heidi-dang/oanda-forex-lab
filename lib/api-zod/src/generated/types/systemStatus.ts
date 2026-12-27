@@ -5,6 +5,9 @@
  * OANDA Forex Lab API with owner-authenticated Practice lifecycle controls.
  * OpenAPI spec version: 0.1.0
  */
+import type { SystemStatusAlertDeliveryState } from './systemStatusAlertDeliveryState';
+import type { SystemStatusAlertLastErrorCode } from './systemStatusAlertLastErrorCode';
+import type { SystemStatusAlertMonitorState } from './systemStatusAlertMonitorState';
 import type { SystemStatusMode } from './systemStatusMode';
 import type { SystemStatusState } from './systemStatusState';
 
@@ -16,5 +19,18 @@ export interface SystemStatus {
   brokerAdapterImplemented: boolean;
   researchWorkerReady: boolean;
   paperWorkerReady: boolean;
+  alertsConfigured: boolean;
+  alertMonitorState: SystemStatusAlertMonitorState;
+  alertDeliveryState: SystemStatusAlertDeliveryState;
+  /** @minimum 0 */
+  alertPendingCount: number;
+  /** @minimum 0 */
+  alertFailedCount: number;
+  /** @nullable */
+  alertLastErrorCode: SystemStatusAlertLastErrorCode;
+  /** @nullable */
+  alertLastAttemptAt: Date | null;
+  /** @nullable */
+  alertLastSuccessAt: Date | null;
   updatedAt: Date;
 }

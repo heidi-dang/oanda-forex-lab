@@ -125,6 +125,10 @@ function OverviewContent() {
             { label: 'Broker adapter', value: system.brokerAdapterImplemented ? 'Implemented' : 'Not implemented', testId: 'status-config-adapter' },
             { label: 'Research worker', value: system.researchWorkerReady ? 'Available' : 'Unavailable', detail: 'Process health, not queue progress', testId: 'status-config-research-worker' },
             { label: 'Paper worker', value: system.paperWorkerReady ? 'Available' : 'Unavailable', detail: 'Process health, not queue progress', testId: 'status-config-paper-worker' },
+            { label: 'Alert channel', value: system.alertsConfigured ? 'Configured' : 'Not configured', detail: 'Sender, recipient, and provider credentials stay server-side', testId: 'status-config-alerts' },
+            { label: 'Alert monitor', value: humanizeCode(system.alertMonitorState), detail: 'Monitors worker readiness independently', testId: 'status-config-alert-monitor' },
+            { label: 'Alert delivery', value: humanizeCode(system.alertDeliveryState), detail: `${system.alertPendingCount} pending · ${system.alertFailedCount} failed`, testId: 'status-config-alert-delivery' },
+            { label: 'Last alert failure', value: system.alertLastErrorCode ? humanizeCode(system.alertLastErrorCode) : 'None reported', detail: system.alertLastAttemptAt ? `Last attempt ${formatTimestamp(system.alertLastAttemptAt)}` : 'No delivery attempt recorded', testId: 'status-config-alert-error' },
           ]} />
         ) : <QueryNotice title="Configuration unconfirmed" detail="System status is unavailable." onRetry={() => void systemQuery.refetch()} testId="overview-system" />}
       </section>

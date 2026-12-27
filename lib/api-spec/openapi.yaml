@@ -2072,6 +2072,38 @@ components:
           type: boolean
         paperWorkerReady:
           type: boolean
+        alertsConfigured:
+          type: boolean
+        alertMonitorState:
+          type: string
+          enum: [running, unavailable]
+        alertDeliveryState:
+          type: string
+          enum: [disabled, not_configured, idle, pending, healthy, degraded, unavailable]
+        alertPendingCount:
+          type: integer
+          minimum: 0
+        alertFailedCount:
+          type: integer
+          minimum: 0
+        alertLastErrorCode:
+          type: [string, "null"]
+          enum:
+            - provider_timeout
+            - network_error
+            - rate_limited
+            - provider_unavailable
+            - provider_auth_failed
+            - provider_rejected
+            - invalid_provider_response
+            - delivery_internal_error
+            - null
+        alertLastAttemptAt:
+          type: [string, "null"]
+          format: date-time
+        alertLastSuccessAt:
+          type: [string, "null"]
+          format: date-time
         updatedAt:
           type: string
           format: date-time
@@ -2083,6 +2115,14 @@ components:
         - brokerAdapterImplemented
         - researchWorkerReady
         - paperWorkerReady
+        - alertsConfigured
+        - alertMonitorState
+        - alertDeliveryState
+        - alertPendingCount
+        - alertFailedCount
+        - alertLastErrorCode
+        - alertLastAttemptAt
+        - alertLastSuccessAt
         - updatedAt
     SessionStatus:
       type: object

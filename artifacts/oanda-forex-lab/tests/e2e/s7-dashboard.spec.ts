@@ -135,6 +135,14 @@ async function installWorkspaceApi(
         brokerAdapterImplemented: true,
         researchWorkerReady: false,
         paperWorkerReady: false,
+        alertsConfigured: false,
+        alertMonitorState: 'unavailable',
+        alertDeliveryState: 'disabled',
+        alertPendingCount: 0,
+        alertFailedCount: 0,
+        alertLastErrorCode: null,
+        alertLastAttemptAt: null,
+        alertLastSuccessAt: null,
         updatedAt: observedAt,
       });
     }
@@ -456,6 +464,11 @@ test('authenticated dashboard stays source-led and fits the required viewports',
   await expect(page.getByTestId('text-overview-mode')).toHaveText('SIMULATION');
   await expect(page.getByTestId('status-config-research-worker')).toHaveText('Unavailable');
   await expect(page.getByTestId('status-config-paper-worker')).toHaveText('Unavailable');
+  await expect(page.getByTestId('status-config-alerts')).toHaveText('Not configured');
+  await expect(page.getByTestId('status-config-alert-monitor')).toHaveText('Unavailable');
+  await expect(page.getByTestId('status-config-alert-delivery')).toContainText('Disabled');
+  await expect(page.getByText('0 pending · 0 failed')).toBeVisible();
+  await expect(page.getByTestId('status-config-alert-error')).toHaveText('None reported');
   await expect(page.getByText('No account summary is available in the current mode.')).toBeVisible();
   await expect(page.getByTestId('account-balance')).toHaveCount(0);
   await expect(page.getByTestId('account-nav')).toHaveCount(0);

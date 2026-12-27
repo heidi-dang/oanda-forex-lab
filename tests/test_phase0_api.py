@@ -29,6 +29,9 @@ def test_public_status_reports_only_paused_phase0_capabilities() -> None:
     assert status.json()["state"] == "paused"
     assert status.json()["brokerOrderSubmissionEnabled"] is False
     assert status.json()["brokerAdapterImplemented"] is True
+    assert status.json()["alertsConfigured"] is False
+    assert status.json()["alertDeliveryState"] == "disabled"
+    assert status.json()["alertMonitorState"] == "unavailable"
     assert "oandaPracticeToken" not in status.text
     assert readiness.status_code == 503
     assert readiness.json()["ready"] is False

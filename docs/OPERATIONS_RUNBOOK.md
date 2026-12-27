@@ -27,12 +27,18 @@ on autoscale or change `APP_ENV` to production expecting the API to start them.
    its database session closes after normal shutdown or process loss.
 3. Keep schema migration as a separate, reviewed maintenance action. Do not run
    DDL from application startup.
-4. Keep practice order submission disabled. This worker topology is for
+4. Run `python -m backend.alerts.main` as one separately supervised monitor
+   process. It has its own PostgreSQL advisory lock, observes simulation-worker
+   readiness transitions, and dispatches a durable outbox. It does not load
+   owner, session, or OANDA credentials.
+5. Keep practice order submission disabled. This worker topology is for
    simulation jobs only; it is not an order executor.
 
-The worker entry point, singleton lock, and worker-aware API status are
-implemented and locally testable. A production process supervisor, migration
-operator flow, trusted proxy boundary, external alerting, and owner-approved
+The worker and alert-monitor entry points, singleton locks, alert outbox, and
+worker-aware API status are implemented and locally testable. Resend was selected
+but its connection card was declined; no Resend credential or recipient is
+configured, and no email was sent. A production process supervisor, migration
+operator flow, trusted proxy boundary, tested live delivery, and owner-approved
 deployment configuration remain unimplemented or unverified. No paid resource
 or deployment was created for this remediation.
 
@@ -76,7 +82,10 @@ appropriate local secret store; tests do not require them.
   and do not relabel it healthy.
 - `GET /api/v1/system/status` reports the configured mode and safe runtime
   state, including `researchWorkerReady` and `paperWorkerReady`. It does not
-  expose broker credentials or the full broker account ID.
+  expose broker credentials, the full broker account ID, alert credentials,
+  sender address, or recipient address. It also reports alert configuration,
+  monitor freshness, delivery state, pending/failed counts, and a bounded
+  provider error code.
 - In development and production, readiness checks whether the single simulation
   worker process holds the PostgreSQL advisory lock. A missing lock reports
   `research_worker_unavailable` and `paper_worker_unavailable`, and job-start
@@ -85,6 +94,47 @@ appropriate local secret store; tests do not require them.
 - No external paging or alert-delivery integration is configured. A failed
   alert-delivery path has not been exercised; passing health checks do not
   demonstrate alerting.
+
+## Safety-alert configuration and verification
+
+Resend is the owner-selected provider. External email delivery remains off until
+the owner stores all three values in Replit Secrets and explicitly enables
+`ALERTS_ENABLED`:
+
+- `RESEND_API_KEY`
+- `ALERTS_FROM_EMAIL` — a sender address verified in the Resend account
+- `ALERTS_TO_EMAIL` — the owner-selected alert recipient
+
+The application calls only the fixed HTTPS endpoint
+`https://api.resend.com/emails`, uses a bounded timeout and a unique idempotency
+key, and never follows redirects. It stores safe error codes, not provider bodies,
+email addresses, or credentials. A request is attempted only when delivery is
+enabled and all required settings pass validation.
+
+After a reviewed PostgreSQL migration, start exactly one alert monitor process
+under a long-lived supervisor with the paused simulation settings used by the
+simulation worker. The monitor observes worker readiness transitions and sends
+through the durable outbox. It uses a separate advisory lock from the simulation
+worker; a second monitor exits without duplicating delivery.
+
+To verify delivery, inspect `/api/v1/system/status` for `alertsConfigured`,
+`alertMonitorState`, `alertDeliveryState`, pending/failed counts, and the
+sanitized last error code. The owner may explicitly run
+`uv run --locked python -m backend.alerts.main --send-test` after configuration;
+this sends one real verification email to `ALERTS_TO_EMAIL`. Automated tests
+never invoke this command or contact Resend.
+
+Resend timeouts, network failures, rate limits, and server errors receive at most
+three attempts with persisted backoff. Permanent rejection stops retries.
+Delivery failure remains visible as `degraded` and never changes worker
+readiness to healthy. If the monitor heartbeat is stale or delivery is
+unavailable, keep simulation jobs paused, inspect the sanitized status and
+database outbox, and restore the alert channel before relying on notifications.
+No alternate provider or automatic failover is configured.
+
+The implementation follows Resend's
+[Send Email API](https://resend.com/docs/api-reference/emails/send-email) and
+[idempotency-key contract](https://resend.com/docs/dashboard/emails/idempotency-keys).
 
 ## Database migration and recovery
 
@@ -143,9 +193,10 @@ or external alert delivery.
 
 ## Secret exposure
 
-Never paste a broker token, account ID, owner password, session secret, or
-database URL into chat, source, browser storage, logs, or test fixtures. Store
-eventual runtime credentials only in Replit Secrets.
+Never paste a broker token, account ID, Resend API key, owner password, session
+secret, or database URL into chat, source, browser storage, logs, or test
+fixtures. Store runtime credentials and alert destination addresses only in
+Replit Secrets.
 
 If a secret is exposed, revoke or rotate it with its issuer before any later
 use. Rotate the session secret when its confidentiality is in doubt and require
@@ -179,7 +230,9 @@ separate owner approval.
   browser tests and exact-head Actions.
 - S8 operational evidence is limited to development/test environments. There
   is no deployed topology, production database backup, external alerting,
-  separate production worker, owner review, or independent fault exercise.
+  separate production worker or alert monitor, owner review, or independent
+  fault exercise. Resend code is disabled until the required secrets and
+  explicit enable flag are configured.
 - G0 remains **not passed** until the production worker/readiness/operations
   gaps and independent review are resolved. G1 and G2 remain
   **fail/inconclusive**; G3 is **not started/not authorized**; G4 is **not

@@ -31,6 +31,16 @@ credentials in frontend variables. Set production values in Replit Secrets.
 `OWNER_PASSWORD_HASH` must be an Argon2id hash; there is no default password,
 public signup, or password recovery endpoint.
 
+Safety-alert email is disabled by default. After an owner selects and authorizes
+Resend, keep `RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, and `ALERTS_TO_EMAIL` in
+Replit Secrets, and set `ALERTS_ENABLED=true` only when delivery is approved.
+The sender must be verified with Resend. Run one separately supervised
+`uv run --locked python -m backend.alerts.main` process alongside the simulation
+worker; the API does not start this monitor. The explicit
+`uv run --locked python -m backend.alerts.main --send-test` command sends a real
+verification email to the configured recipient and must be run only by the
+owner after approval.
+
 Generate a hash locally with `uv run --locked python scripts/create_owner_hash.py`,
 then save the returned hash in Replit Secrets as `OWNER_PASSWORD_HASH`. The
 utility prompts for the password without echoing it; do not paste the password
@@ -60,7 +70,8 @@ and is never retried automatically.
 ## Database migrations
 
 Alembic migrations create owner-session, login-throttle, market-data,
-Practice-intent, transaction, reconciliation, risk-reduction, and audit tables. Use migrations
+Practice-intent, transaction, reconciliation, risk-reduction, audit, and
+safety-alert outbox tables. Use migrations
 against a development/test database only. For Replit-managed production
 PostgreSQL, apply supported schema changes through Replit's Publish database
 flow rather than running DDL on application startup.

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.alerts.status import get_alert_health
 from backend.core.config import Settings
 from backend.core.identity import practice_account_hash
 from backend.storage.models import PracticeRuntimeControl
@@ -35,6 +36,8 @@ REQUIRED_TABLES = {
     "practice_reconciliation_records",
     "practice_risk_reduction_intents",
     "audit_events",
+    "alert_monitor_state",
+    "alert_events",
 }
 REQUIRED_COLUMNS = {
     "practice_runtime_control": {
@@ -65,6 +68,16 @@ class SystemStatus(BaseModel):
     broker_adapter_implemented: bool
     research_worker_ready: bool
     paper_worker_ready: bool
+    alerts_configured: bool
+    alert_monitor_state: Literal["running", "unavailable"]
+    alert_delivery_state: Literal[
+        "disabled", "not_configured", "idle", "pending", "healthy", "degraded", "unavailable"
+    ]
+    alert_pending_count: int
+    alert_failed_count: int
+    alert_last_error_code: str | None
+    alert_last_attempt_at: datetime | None
+    alert_last_success_at: datetime | None
     updated_at: datetime
 
 
@@ -132,6 +145,7 @@ def _runtime_state(
 def get_system_status(settings: Settings, engine: Engine | None = None) -> SystemStatus:
     control = _control_state(settings, engine)
     research_ready, paper_ready = simulation_worker_status(settings, engine)
+    alert_health = get_alert_health(settings, engine)
     return SystemStatus(
         mode=settings.execution_mode,
         state=_runtime_state(settings, control),
@@ -140,6 +154,14 @@ def get_system_status(settings: Settings, engine: Engine | None = None) -> Syste
         broker_adapter_implemented=True,
         research_worker_ready=research_ready,
         paper_worker_ready=paper_ready,
+        alerts_configured=alert_health.alerts_configured,
+        alert_monitor_state=alert_health.alert_monitor_state,
+        alert_delivery_state=alert_health.alert_delivery_state,
+        alert_pending_count=alert_health.alert_pending_count,
+        alert_failed_count=alert_health.alert_failed_count,
+        alert_last_error_code=alert_health.alert_last_error_code,
+        alert_last_attempt_at=alert_health.alert_last_attempt_at,
+        alert_last_success_at=alert_health.alert_last_success_at,
         updated_at=datetime.now(UTC),
     )
 

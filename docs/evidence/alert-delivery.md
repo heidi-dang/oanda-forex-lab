@@ -1,0 +1,79 @@
+# Safety-alert delivery follow-up
+
+**Status: IMPLEMENTED AND LOCALLY VERIFIED — live Resend delivery remains
+disabled until the owner configures Replit Secrets and a supervised monitor.**
+
+## Scope and safety
+
+- Resend is the owner-selected provider. The integration connection card was
+  declined, so the app uses the provider's fixed HTTPS API through
+  `RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, and `ALERTS_TO_EMAIL`.
+- `ALERTS_ENABLED` defaults to `false`. No credentials, sender, recipient, or
+  enable flag are currently configured. No real provider request or email was
+  made in this implementation.
+- The separate monitor reads only database and simulation-safety settings plus
+  the Resend configuration. It rejects non-simulation, non-paused, or
+  broker-submission-enabled settings and does not load OANDA, owner, or session
+  credentials.
+- Broker execution remains Practice-only and disabled. This work adds no broker
+  calls, live mode, deployment, or `main` merge.
+
+## Behavior implemented
+
+- A PostgreSQL migration adds monitor heartbeat/state and a durable delivery
+  outbox with unique idempotency keys, bounded states, attempt counts, and a due
+  index.
+- A separately run monitor takes its own PostgreSQL advisory lock, observes
+  simulation-worker unavailable/recovered transitions, persists events, and
+  dispatches one due event at a time.
+- The Resend transport uses a fixed endpoint, a bounded timeout, `User-Agent`,
+  `Idempotency-Key`, and disabled redirects. It sends no request when settings
+  are missing or delivery is disabled.
+- Transient errors receive at most three attempts with persisted 15-second and
+  60-second retry delays. A 30-second lease allows recovery after process loss.
+  Exhausted attempts stop retrying; permanent rejection is not retried.
+- Provider response bodies, secret values, sender/recipient addresses, and
+  exception text are not logged or returned. Only an allowlisted error code is
+  exposed.
+- System status and the authenticated overview show channel configuration,
+  monitor freshness, delivery health, pending/failed counts, last safe error,
+  and attempt/success timestamps. Alert failure does not alter worker
+  readiness.
+- The optional `--send-test` CLI requires explicit invocation and complete,
+  enabled configuration. Automated tests stub its transport and never send an
+  email.
+
+## Local verification
+
+- `bash scripts/verify.sh`: **PASS** — 289 passed, 10 PostgreSQL-only tests
+  skipped because `TEST_POSTGRES_URL` is not configured locally, 0 failed;
+  84.86% total coverage. Ruff, mypy, Python dependency audit, SQLite migration
+  upgrade/downgrade drills, 44-operation OpenAPI contract, workspace and
+  frontend typechecks, and frontend production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
+  Chromium tests, including the alert configuration/health display and
+  no-broker-egress checks.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: **PASS** —
+  1 authenticated FastAPI browser test against temporary SQLite, including
+  disabled-by-default alert status and display.
+- Offline alert tests cover fixed-host Resend request, no redirect following,
+  timeout and rejected responses, disabled and unsafe-mode guards, bounded retry
+  and crash recovery, duplicate suppression, worker recovery, sanitized status,
+  secret redaction, minimal configuration, and CLI behavior without provider
+  calls.
+
+## Remaining limitations
+
+- Resend credentials and sender/recipient values are not configured; live
+  provider authentication and delivery have not been tested.
+- `ALERTS_ENABLED` remains false and no alert monitor supervisor or production
+  service is configured. The API does not start the monitor.
+- No production database migration or production alert test was performed.
+- The dashboard's authenticated view was exercised by Playwright; the static
+  preview screenshot remains on the sign-in screen because the preview browser
+  has no owner session.
+
+## Provider references
+
+- [Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email)
+- [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)

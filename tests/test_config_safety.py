@@ -24,6 +24,8 @@ def test_defaults_are_paused_simulation_without_order_submission() -> None:
     assert settings.execution_mode == "simulation"
     assert settings.trading_startup_state == "paused"
     assert settings.broker_order_submission_enabled is False
+    assert settings.alerts_enabled is False
+    assert settings.alert_delivery_configured is False
     assert settings.owner_password_hash is None
     status = get_system_status(settings)
     assert status.state == "paused"

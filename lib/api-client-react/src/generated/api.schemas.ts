@@ -750,6 +750,44 @@ export const SystemStatusState = {
   unavailable: 'unavailable',
 } as const;
 
+export type SystemStatusAlertMonitorState = typeof SystemStatusAlertMonitorState[keyof typeof SystemStatusAlertMonitorState];
+
+
+export const SystemStatusAlertMonitorState = {
+  running: 'running',
+  unavailable: 'unavailable',
+} as const;
+
+export type SystemStatusAlertDeliveryState = typeof SystemStatusAlertDeliveryState[keyof typeof SystemStatusAlertDeliveryState];
+
+
+export const SystemStatusAlertDeliveryState = {
+  disabled: 'disabled',
+  not_configured: 'not_configured',
+  idle: 'idle',
+  pending: 'pending',
+  healthy: 'healthy',
+  degraded: 'degraded',
+  unavailable: 'unavailable',
+} as const;
+
+/**
+ * @nullable
+ */
+export type SystemStatusAlertLastErrorCode = typeof SystemStatusAlertLastErrorCode[keyof typeof SystemStatusAlertLastErrorCode] | null;
+
+
+export const SystemStatusAlertLastErrorCode = {
+  provider_timeout: 'provider_timeout',
+  network_error: 'network_error',
+  rate_limited: 'rate_limited',
+  provider_unavailable: 'provider_unavailable',
+  provider_auth_failed: 'provider_auth_failed',
+  provider_rejected: 'provider_rejected',
+  invalid_provider_response: 'invalid_provider_response',
+  delivery_internal_error: 'delivery_internal_error',
+} as const;
+
 export interface SystemStatus {
   mode: SystemStatusMode;
   state: SystemStatusState;
@@ -758,6 +796,19 @@ export interface SystemStatus {
   brokerAdapterImplemented: boolean;
   researchWorkerReady: boolean;
   paperWorkerReady: boolean;
+  alertsConfigured: boolean;
+  alertMonitorState: SystemStatusAlertMonitorState;
+  alertDeliveryState: SystemStatusAlertDeliveryState;
+  /** @minimum 0 */
+  alertPendingCount: number;
+  /** @minimum 0 */
+  alertFailedCount: number;
+  /** @nullable */
+  alertLastErrorCode: SystemStatusAlertLastErrorCode;
+  /** @nullable */
+  alertLastAttemptAt: string | null;
+  /** @nullable */
+  alertLastSuccessAt: string | null;
   updatedAt: string;
 }
 

@@ -33,6 +33,12 @@ export const ReadinessCheckResponse = zod.object({
 /**
  * @summary Read current mode and safety state
  */
+export const getSystemStatusResponseAlertPendingCountMin = 0;
+
+export const getSystemStatusResponseAlertFailedCountMin = 0;
+
+
+
 export const GetSystemStatusResponse = zod.object({
   "mode": zod.enum(['simulation', 'practice']),
   "state": zod.enum(['paused', 'armed', 'fault', 'unavailable']),
@@ -41,6 +47,14 @@ export const GetSystemStatusResponse = zod.object({
   "brokerAdapterImplemented": zod.boolean(),
   "researchWorkerReady": zod.boolean(),
   "paperWorkerReady": zod.boolean(),
+  "alertsConfigured": zod.boolean(),
+  "alertMonitorState": zod.enum(['running', 'unavailable']),
+  "alertDeliveryState": zod.enum(['disabled', 'not_configured', 'idle', 'pending', 'healthy', 'degraded', 'unavailable']),
+  "alertPendingCount": zod.int().min(getSystemStatusResponseAlertPendingCountMin),
+  "alertFailedCount": zod.int().min(getSystemStatusResponseAlertFailedCountMin),
+  "alertLastErrorCode": zod.union([zod.literal('provider_timeout'),zod.literal('network_error'),zod.literal('rate_limited'),zod.literal('provider_unavailable'),zod.literal('provider_auth_failed'),zod.literal('provider_rejected'),zod.literal('invalid_provider_response'),zod.literal('delivery_internal_error'),zod.literal(null)]).nullable(),
+  "alertLastAttemptAt": zod.coerce.date().nullable(),
+  "alertLastSuccessAt": zod.coerce.date().nullable(),
   "updatedAt": zod.coerce.date()
 })
 
