@@ -52,7 +52,10 @@ def get_settings(request: Request) -> Settings:
 def _secret(settings: Settings) -> bytes:
     if settings.session_secret is None:
         raise HTTPException(status_code=503, detail="Service is not configured")
-    return settings.session_secret.get_secret_value().encode("utf-8")
+    try:
+        return settings.session_secret.get_secret_value().encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise HTTPException(status_code=503, detail="Service is not configured") from error
 
 
 def _csrf_token(session_token: str, settings: Settings) -> str:
@@ -186,7 +189,7 @@ def _verify_owner_password(password: str, password_hash: SecretStr | None) -> bo
         return False
     try:
         return password_hasher.verify(password_hash.get_secret_value(), password)
-    except (InvalidHashError, VerificationError):
+    except (InvalidHashError, VerificationError, UnicodeEncodeError):
         return False
 
 

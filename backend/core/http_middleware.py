@@ -114,7 +114,8 @@ class RequestContextMiddleware:
             await self.app(scope, replay_receive, send_with_request_id)
         except Exception as error:
             logger.error(
-                "Unhandled request failure",
+                "Unhandled request failure (%s)",
+                type(error).__name__,
                 extra={
                     "request_id": request_id,
                     "exception_type": type(error).__name__,

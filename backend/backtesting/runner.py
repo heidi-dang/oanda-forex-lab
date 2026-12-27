@@ -7,7 +7,7 @@ import os
 import re
 from collections.abc import Callable
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal
@@ -616,6 +616,7 @@ def _run_case(
     scenario_batch = _spread_stressed_batch(
         batch,
         scenario.spread_stress_factor,
+        instrument_spec=instrument_spec,
         start_time=window.start_time,
         end_time=window.end_time,
     )
@@ -697,12 +698,9 @@ def _scaled_costs(
             "conversion_stress_factor": (
                 base.conversion_stress_factor * scenario.conversion_stress_factor
             ),
-            "assumption_label": (
-                f"{base.assumption_label} Scenario={scenario.name}; "
-                f"variable_cost_factor={factor}; "
-                f"spread_stress_factor={scenario.spread_stress_factor}; "
-                f"adverse_conversion_factor={scenario.conversion_stress_factor}."
-            ),
+            # Scenario metadata is recorded on each report case; preserve the
+            # user-supplied label within its fixed length limit.
+            "assumption_label": base.assumption_label,
         }
     )
     return SimulationCosts.model_validate(updated)
@@ -712,11 +710,15 @@ def _spread_stressed_batch(
     batch: CandleBatch,
     factor: Decimal,
     *,
+    instrument_spec: InstrumentSpec,
     start_time: datetime | None = None,
     end_time: datetime | None = None,
 ) -> CandleBatch:
+    if instrument_spec.name != batch.instrument:
+        raise ValueError("Spread stress instrument metadata does not match the candle batch")
     if factor == ONE:
         return batch
+    tick = Decimal("1").scaleb(-instrument_spec.display_precision)
 
     def widen(
         component: CandlePrice | None,
@@ -729,10 +731,14 @@ def _spread_stressed_batch(
         values: dict[str, Decimal] = {}
         for field in ("open", "high", "low", "close"):
             distance = abs(getattr(component, field) - getattr(mid, field))
-            values[field] = (
+            widened = (
                 getattr(mid, field) - distance * factor
                 if is_bid
                 else getattr(mid, field) + distance * factor
+            )
+            values[field] = widened.quantize(
+                tick,
+                rounding=ROUND_FLOOR if is_bid else ROUND_CEILING,
             )
         values["high"] = max(values.values())
         values["low"] = min(values.values())

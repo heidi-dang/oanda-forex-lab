@@ -5,14 +5,34 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from argon2 import PasswordHasher
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from backend.api.auth import SESSION_COOKIE, SESSION_TTL
+from backend.api.auth import SESSION_COOKIE, SESSION_TTL, _secret, _verify_owner_password
 from backend.core.config import Settings
 from backend.main import create_app
 from backend.storage.models import AuthSession, Base
+
+
+def test_malformed_unicode_password_is_rejected_without_raising() -> None:
+    settings = Settings(
+        _env_file=None,
+        owner_password_hash=PasswordHasher().hash("synthetic-password"),
+    )
+
+    assert _verify_owner_password("\ud800", settings.owner_password_hash) is False
+
+
+def test_non_utf8_session_secret_fails_closed() -> None:
+    settings = Settings(_env_file=None, session_secret="\ud800" * 32)
+
+    with pytest.raises(HTTPException) as error:
+        _secret(settings)
+
+    assert error.value.status_code == 503
 
 
 def test_public_status_reports_only_paused_phase0_capabilities() -> None:

@@ -10,6 +10,8 @@ from backend.backtesting.exports import export_backtest_report
 from backend.backtesting.metrics import _block_bootstrap_mean_ci, calculate_metrics
 from backend.backtesting.runner import (
     BacktestRequest,
+    ScenarioDefinition,
+    _scaled_costs,
     _spread_stressed_batch,
     run_backtest,
 )
@@ -413,10 +415,45 @@ def test_stale_quote_stress_blocks_entries_and_no_trade_costs_remain_zero() -> N
 
 
 def test_spread_stress_rebuilds_bid_ask_around_the_unchanged_mid() -> None:
-    base = make_batch(30)
+    tick = Decimal("0.00001")
+    mid = CandlePrice(
+        o=Decimal("1.10000"),
+        h=Decimal("1.10003"),
+        l=Decimal("1.09997"),
+        c=Decimal("1.10000"),
+    )
+    bid = CandlePrice(
+        o=Decimal("1.09999"),
+        h=Decimal("1.10002"),
+        l=Decimal("1.09996"),
+        c=Decimal("1.09999"),
+    )
+    ask = CandlePrice(
+        o=Decimal("1.10001"),
+        h=Decimal("1.10004"),
+        l=Decimal("1.09998"),
+        c=Decimal("1.10001"),
+    )
+    base = CandleBatch.build(
+        instrument="EUR_USD",
+        granularity="M15",
+        source="synthetic_fixture",
+        candles=tuple(
+            Candle(
+                time=START + timedelta(minutes=15 * index),
+                bid=bid,
+                ask=ask,
+                mid=mid,
+                volume=100,
+                complete=True,
+            )
+            for index in range(30)
+        ),
+    )
     stressed = _spread_stressed_batch(
         base,
-        Decimal("2"),
+        Decimal("1.5"),
+        instrument_spec=make_spec(),
         start_time=base.candles[10].time,
         end_time=base.candles[20].time,
     )
@@ -430,9 +467,49 @@ def test_spread_stress_rebuilds_bid_ask_around_the_unchanged_mid() -> None:
     assert base_bar.ask is not None and base_bar.bid is not None
     base_open_spread = base_bar.ask.open - base_bar.bid.open
     stressed_open_spread = stressed_bar.ask.open - stressed_bar.bid.open
-    assert stressed_open_spread == base_open_spread * 2
+    assert stressed_open_spread >= base_open_spread * Decimal("1.5")
+    assert stressed_bar.bid.open <= base_bar.bid.open
+    assert stressed_bar.ask.open >= base_bar.ask.open
+    for component in (stressed_bar.bid, stressed_bar.ask):
+        assert component is not None
+        assert all(
+            value == value.quantize(tick)
+            for value in (component.open, component.high, component.low, component.close)
+        )
     assert stress_boundary_bar == untouched_bar
     assert stressed.dataset_hash != base.dataset_hash
+    simulation = run_simulation(
+        stressed,
+        NoTradeStrategy(),
+        make_spec(),
+        make_costs(),
+        SimulationConfig(
+            starting_balance=Decimal("10000"),
+            market_tradeable=True,
+            maximum_holding_bars=1,
+            risk_policy=RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.01")}),
+        ),
+    )
+    assert simulation.termination_reason == "completed"
+
+
+def test_scenario_cost_scaling_preserves_a_max_length_assumption_label() -> None:
+    label = "x" * 240
+    costs = make_costs().model_copy(update={"assumption_label": label})
+    scenario = ScenarioDefinition(
+        name="label_limit",
+        variable_cost_factor=Decimal("1.5"),
+        spread_stress_factor=Decimal("1"),
+        conversion_stress_factor=Decimal("1"),
+        gap_stress_price_buffer=Decimal("0.00050"),
+        quote_age_stress_seconds=0,
+        execution_latency_bars=0,
+        description="Synthetic scenario for the label-length regression.",
+    )
+
+    scaled = _scaled_costs(costs, scenario)
+
+    assert scaled.assumption_label == label
 
 
 def test_block_bootstrap_is_seeded_and_short_samples_are_inconclusive() -> None:
