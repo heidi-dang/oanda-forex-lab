@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from backend.api.auth import SESSION_COOKIE, LoginAttempt
 from backend.core.config import Settings
 from backend.main import create_app
-from backend.storage.models import Base
+from backend.storage.models import Base, OwnerCredential
 from tests.test_phase4_postgres import PostgresHarness
 
 
@@ -146,3 +146,48 @@ def test_concurrent_logout_and_relogin_keep_sessions_independent(
     new_session = verifier.get("/api/v1/auth/me", cookies={SESSION_COOKIE: new_token})
     assert old_session.json()["authenticated"] is False
     assert new_session.json()["authenticated"] is True
+
+
+@pytest.mark.postgres
+def test_concurrent_owner_setup_creates_only_one_database_credential(
+    s5_harness: PostgresHarness,
+) -> None:
+    setup_token = "synthetic-owner-setup-token-" + "x" * 32
+    candidate_passwords = (
+        "synthetic-owner-password-candidate-one",
+        "synthetic-owner-password-candidate-two",
+    )
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        session_secret="s" * 32,
+        owner_setup_token=setup_token,
+        database_url=s5_harness.database_url,
+    )
+    app = create_app(settings, database_engine=s5_harness.engine)
+
+    def claim(password: str) -> int:
+        client = TestClient(app, base_url="https://lab.example")
+        try:
+            response = client.post(
+                "/api/v1/auth/setup",
+                headers={"Origin": "https://lab.example"},
+                json={"setupToken": setup_token, "password": password},
+            )
+            return response.status_code
+        finally:
+            client.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(claim, candidate_passwords))
+
+    assert sorted(statuses) == [200, 409]
+    with Session(s5_harness.engine) as session:
+        credentials = session.scalars(select(OwnerCredential)).all()
+    assert len(credentials) == 1
+    assert any(
+        PasswordHasher().verify(credentials[0].password_hash, password)
+        for password in candidate_passwords
+    )
+    assert all(password not in credentials[0].password_hash for password in candidate_passwords)

@@ -442,6 +442,25 @@ def test_one_time_owner_setup_rejects_wrong_token_and_short_password(
     assert invalid_token.status_code == 401
     assert "setupToken" not in invalid_token.text
     assert "valid-test-owner-password" not in invalid_token.text
+    for _ in range(4):
+        repeated_failure = client.post(
+            "/api/v1/auth/setup",
+            headers=headers,
+            json={
+                "setupToken": "wrong-setup-token-" + "y" * 32,
+                "password": "valid-test-owner-password",
+            },
+        )
+        assert repeated_failure.status_code == 401
+    throttled_setup = client.post(
+        "/api/v1/auth/setup",
+        headers=headers,
+        json={
+            "setupToken": "wrong-setup-token-" + "y" * 32,
+            "password": "valid-test-owner-password",
+        },
+    )
+    assert throttled_setup.status_code == 429
 
     short_password = client.post(
         "/api/v1/auth/setup",

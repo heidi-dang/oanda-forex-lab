@@ -927,7 +927,7 @@ review was authorized. See
   token is configured and no owner credential exists. No open signup or
   password-recovery endpoint was added.
 - `bash scripts/verify.sh`: PASS — Ruff, formatting, mypy, OpenAPI contract,
-  312 tests passed with 11 PostgreSQL-only tests skipped locally, 84.80%
+  312 tests passed with 12 PostgreSQL-only tests skipped locally, 84.80%
   combined coverage, dependency audit, migration upgrade/downgrade,
   typechecks, and production build.
 - `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — 13 browser
@@ -935,7 +935,15 @@ review was authorized. See
   @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS — one full-stack
   browser flow; the complete Alembic chain, including `0015_owner_credentials`,
   upgraded a temporary SQLite database.
-- `OWNER_SETUP_TOKEN` has not yet been configured for the development app, so
-  the live setup form has not been exercised against its persistent database.
+- `OWNER_SETUP_TOKEN` is now present in Replit Secrets. The restarted API
+  reports `setupAvailable=true`; readiness is HTTP 200, the engine remains
+  paused, and broker order submission remains disabled. The owner has not yet
+  submitted a new password, so this report does not claim a live credential
+  creation test.
+- The first exact-head Actions run exposed a backup/restore check still pinned
+  to Alembic revision `0014_alert_delivery`. The CI gate now verifies revision
+  `0015_owner_credentials` and the new schema; the rerun for the corrective
+  commit is in progress. An additional PostgreSQL-only concurrent-claim test
+  was added after that run started; the next CI run will verify that test.
 - No deployment, merge, live trading, or broker order occurred.
 
