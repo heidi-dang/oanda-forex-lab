@@ -216,10 +216,10 @@ No Practice credentials are required for development or offline tests.
 ## Release constraints
 
 - Nothing in this project enables real-money trading.
-- Owner approval now covers the Practice order capability in development only.
-  Development is configured for `practice`, startup `paused`, and
-  `BROKER_ORDER_SUBMISSION_ENABLED=true`; no order has been sent. Production
-  remains untouched.
+- The owner authorized development-only Practice setup, then chose to complete
+  G1/G2 before strategy-generated orders. Development remains in `practice`,
+  startup `paused`, with `BROKER_ORDER_SUBMISSION_ENABLED=false`; no order has
+  been sent. Production remains untouched.
 - Each later phase remains blocked until its own acceptance gate passes.
 
 ## Development Practice setup (2026-12-27)
@@ -242,9 +242,9 @@ No Practice credentials are required for development or offline tests.
   dedicated account, client correlation, owner authentication, PostgreSQL,
   Practice credentials, and stable account identity. Startup remained paused.
 - `GET /api/v1/health/ready`: HTTP 200; `ready=true`, `state=paused`,
-  `brokerOrderSubmissionEnabled=true`, no readiness reasons.
+  `brokerOrderSubmissionEnabled=false`, no readiness reasons.
 - `GET /api/v1/system/status`: HTTP 200; `mode=practice`, `state=paused`,
-  Practice credentials configured, order submission enabled. Research and
+  Practice credentials configured, order submission disabled. Research and
   paper workers report unavailable in Practice mode; readiness does not require
   the simulation-only workers for this mode.
 - With the test process explicitly forced to simulation and submission off,
@@ -252,10 +252,10 @@ No Practice credentials are required for development or offline tests.
   skipped because no test PostgreSQL URL was supplied, and two deprecation
   warnings. Lint, formatting, mypy, OpenAPI contract, dependency audit,
   migrations, typechecks, and frontend build passed.
-- This enables the development order path only. No Practice order has been
-  submitted and no broker POST has been tested. The app currently has no
-  user-facing/API order-intent creation or dispatch route, so the enabled switch
-  does not yet provide a usable order-entry flow. G3 forward validation has not
+- The development order switch was turned off after the owner chose to finish
+  G1/G2 first. No Practice order has been submitted and no broker POST has been
+  tested. The app has no user-facing/API order-intent creation or dispatch
+  route, so it has no usable order-entry flow. G3 forward validation has not
   started, and production remains disabled and undeployed.
 - Configuration/evidence commit `11d14f1` was pushed to
   `audit-remediation-2026-12-25`; exact-head Actions run `52075463782` passed.

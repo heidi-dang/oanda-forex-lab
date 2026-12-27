@@ -1,1 +1,2 @@
 - [SQLite migration triggers](sqlite-migration-triggers.md) — Alembic batch table rebuilds can remove SQLite triggers; restore and test safety triggers after schema changes.
+- [OANDA market data licensing](oanda-market-data-license.md) — Keep raw OANDA prices internal; check the account agreement before collection, exports, or external sharing.

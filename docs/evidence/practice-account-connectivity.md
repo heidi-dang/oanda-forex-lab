@@ -31,15 +31,16 @@
   `0014_alert_delivery`, and the API was restarted.
 - Development configuration is now `execution_mode="practice"`,
   `trading_startup_state="paused"`, and
-  `broker_order_submission_enabled=true`, with owner approval, account
-  dedication, and client-correlation gates enabled. `/api/v1/health/ready`
-  returned HTTP 200 with `ready=true`, `state=paused`, and no reasons.
+  `broker_order_submission_enabled=false`. The owner then selected completing
+  G1/G2 before strategy-generated orders, so Practice remains read-only and
+  paused. `/api/v1/health/ready` returned HTTP 200 with `ready=true`,
+  `state=paused`, and no reasons.
 - The offline verification command passed with broker submission explicitly
   disabled in its test process: 298 tests passed, 11 PostgreSQL integration
   cases were skipped because no test PostgreSQL URL was supplied, and two
   deprecation warnings were reported. Frontend typechecks and build passed.
-- This enables the development Practice order path only. No broker POST or
-  Practice order was sent. The app has no user-facing/API order-intent creation
+- The development Practice order switch is off. No broker POST or Practice
+  order was sent. The app has no user-facing/API order-intent creation
   or dispatch route, so a demo order cannot yet be initiated from the app.
   Actual order submission, G3 forward validation, production operations,
   deployment, and live trading remain unverified or prohibited as documented.

@@ -4,10 +4,11 @@
 
 This branch is not approved for deployment. The default mode remains
 `simulation`. The development environment has owner-approved OANDA Practice
-order capability enabled, with startup paused; no Practice order has been
-submitted. There is no order-intent creation or dispatch route in the app yet.
-Production remains untouched. This runbook does not authorize a deployment,
-production Practice execution, or live trading.
+read-only access configured, with startup paused and broker order submission
+disabled while G1/G2 remain incomplete; no Practice order has been submitted.
+There is no order-intent creation or dispatch route in the app yet. Production
+remains untouched. This runbook does not authorize a deployment, production
+Practice execution, or live trading.
 
 The existing `.replit` deployment target is autoscale. The API launcher runs one
 Uvicorn process with proxy-header trust disabled. Development runs research and
@@ -33,7 +34,8 @@ on autoscale or change `APP_ENV` to production expecting the API to start them.
    process. It has its own PostgreSQL advisory lock, observes simulation-worker
    readiness transitions, and dispatches a durable outbox. It does not load
    owner, session, or OANDA credentials.
-5. Keep Practice order submission disabled in production until a separate
+5. Keep Practice order submission disabled in development until G1/G2 pass and
+   a strategy is approved, and disabled in production until a separate
    production review and approval. The development Practice path remains paused
    and has no user-facing order-entry workflow; it is not exercised by this
    simulation-worker topology.

@@ -9,8 +9,9 @@ safety commit `9ba4c1f`. The later alert-visibility follow-up passed local
 validation and exact-head hosted CI; live Resend delivery remains disabled
 and unverified despite the required secret keys being present. The production
 operations/release gate remains **blocked**. No deployment, merge to `main`,
-live mode, or broker order was performed. The owner authorized the development-
-only Practice order capability; it remains paused and no order has been sent.
+live mode, or broker order was performed. The owner authorized development-only
+Practice setup, then chose to complete G1/G2 first; the development submission
+switch is now off and startup remains paused.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -259,20 +260,18 @@ provider.
 | G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
-| G3 forward Practice | **AUTHORIZED; VALIDATION NOT STARTED** | Owner authorized development-only Practice order capability. Startup remains paused; no forward observation period or trade-count evidence was collected, and no strategy is approved for Practice use. |
+| G3 forward Practice | **NOT STARTED; BLOCKED ON G1/G2** | Owner chose to complete the research gates first. Development order submission is disabled; no forward observation period or trade-count evidence was collected, and no strategy is approved for Practice use. |
 | G4 independent operations review | **NOT PASSED** | No independent reviewer performed deployment or fault-drill acceptance. |
 | G5 live trading | **PROHIBITED** | No live adapter, live-mode switch, or automatic promotion was added. |
 
 ## Safety and remaining limitations
 
-- Simulation remains the default. In the development environment only,
-  execution is configured for Practice with startup paused and broker order
-  submission enabled under the owner-approved, dedicated-account, and verified
-  client-correlation gates. Readiness returned HTTP 200 with `ready=true`,
-  `state=paused`, and `brokerOrderSubmissionEnabled=true`. No user-facing/API
-  order-intent creation or dispatch route exists yet, so the switch does not
-  provide a usable order-entry flow. No order was sent; production remains
-  untouched.
+- Simulation remains the default. Development is configured for read-only
+  Practice access with startup paused and broker order submission disabled,
+  because G1/G2 are incomplete and no strategy is approved. Readiness returned
+  HTTP 200 with `ready=true`, `state=paused`, and
+  `brokerOrderSubmissionEnabled=false`. No user-facing/API order-intent creation
+  or dispatch route exists yet. No order was sent; production remains untouched.
 - A user-authorized, single GET-only OANDA Practice account-authorization check
   succeeded. It did not change persistent execution settings, expose or retain
   account details, or submit an order. No Resend email, deployment, or `main`
@@ -301,7 +300,8 @@ provider.
 
 **Final decision: S0–S8 and worker checks passed their documented engineering
 gates. Queue visibility and abrupt process-recovery follow-ups passed exact-head
-hosted PostgreSQL CI. Development-only Practice order capability is enabled but
-paused, but the app has no order-intent entry route or UI. No order has been
-submitted. Production acceptance remains blocked; do not deploy, merge, or
-enable Practice order execution in production. Live trading remains prohibited.**
+hosted PostgreSQL CI. Development remains in paused Practice mode with broker
+submission disabled until G1/G2 pass and a strategy is approved. The app also
+lacks an order-intent entry route or UI. No order has been submitted. Production
+acceptance remains blocked; do not deploy, merge, or enable Practice order
+execution in production. Live trading remains prohibited.**
