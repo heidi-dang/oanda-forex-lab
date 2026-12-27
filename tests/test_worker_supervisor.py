@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import os
+import select
+import subprocess
+import sys
+import time
 from collections.abc import Iterator
+from pathlib import Path
 from threading import Barrier, Event, Thread
 from types import SimpleNamespace
 from uuid import uuid4
@@ -400,3 +405,121 @@ def test_worker_thread_loss_stops_sibling_and_releases_lock(
     assert len(failures) == 1
     assert isinstance(failures[0], WorkerStoppedUnexpectedly)
     assert not simulation_worker_is_active(worker_engine, lock_key=key)
+
+
+def _start_worker_process(*, schema: str, lock_key: int) -> subprocess.Popen[str]:
+    project_root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["WORKER_TEST_SCHEMA"] = schema
+    environment["WORKER_TEST_LOCK_KEY"] = str(lock_key)
+    environment["PYTHONPATH"] = str(project_root)
+    environment["EXECUTION_MODE"] = "simulation"
+    environment["TRADING_STARTUP_STATE"] = "paused"
+    environment["BROKER_ORDER_SUBMISSION_ENABLED"] = "false"
+    for name in (
+        "OANDA_PRACTICE_TOKEN",
+        "OANDA_PRACTICE_ACCOUNT_ID",
+        "PRACTICE_ORDER_SUBMISSION_APPROVED",
+        "PRACTICE_ACCOUNT_IS_DEDICATED",
+        "PRACTICE_CLIENT_EXTENSIONS_SUPPORTED",
+        "OWNER_PASSWORD_HASH",
+        "SESSION_SECRET",
+        "RESEND_API_KEY",
+        "ALERTS_FROM_EMAIL",
+        "ALERTS_TO_EMAIL",
+    ):
+        environment.pop(name, None)
+    return subprocess.Popen(
+        [sys.executable, str(project_root / "tests/fixtures/worker_process_probe.py")],
+        cwd=project_root,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+
+
+def _read_worker_line(process: subprocess.Popen[str], *, timeout: float = 15) -> str:
+    assert process.stdout is not None
+    ready, _, _ = select.select([process.stdout], [], [], timeout)
+    if not ready:
+        raise AssertionError(f"Worker process did not report status; exit code={process.poll()}")
+    line = process.stdout.readline()
+    if not line:
+        raise AssertionError(
+            f"Worker process exited before reporting status; exit code={process.poll()}"
+        )
+    return line.strip()
+
+
+def _kill_worker_process(process: subprocess.Popen[str] | None) -> None:
+    if process is None or process.poll() is not None:
+        return
+    process.kill()
+    process.wait(timeout=10)
+
+
+@pytest.mark.postgres
+def test_abrupt_worker_process_exit_releases_lock_without_replaying_job(
+    worker_engine: Engine,
+) -> None:
+    with worker_engine.connect() as connection:
+        schema = str(connection.execute(text("SELECT current_schema()")).scalar_one())
+    assert schema.startswith("worker_") and schema.removeprefix("worker_").isalnum()
+    key = _lock_key()
+    first: subprocess.Popen[str] | None = None
+    second: subprocess.Popen[str] | None = None
+    replacement: subprocess.Popen[str] | None = None
+
+    with worker_engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE worker_recovery_jobs ("
+                "id TEXT PRIMARY KEY, state TEXT NOT NULL, execution_count INTEGER NOT NULL)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO worker_recovery_jobs (id, state, execution_count) "
+                "VALUES ('synthetic-job', 'queued', 0)"
+            )
+        )
+
+    try:
+        first = _start_worker_process(schema=schema, lock_key=key)
+        assert _read_worker_line(first) == "WORKER_LOCKED"
+        assert _read_worker_line(first) == "JOB_EXECUTIONS=1"
+        assert first.poll() is None
+
+        second = _start_worker_process(schema=schema, lock_key=key)
+        assert _read_worker_line(second) == "WORKER_ALREADY_RUNNING"
+        assert second.wait(timeout=10) == 0
+        with worker_engine.connect() as connection:
+            executions = connection.execute(
+                text("SELECT execution_count FROM worker_recovery_jobs WHERE id='synthetic-job'")
+            ).scalar_one()
+        assert executions == 1
+
+        first.kill()
+        first.wait(timeout=10)
+        deadline = time.monotonic() + 10
+        while simulation_worker_is_active(worker_engine, lock_key=key):
+            if time.monotonic() >= deadline:
+                raise AssertionError("PostgreSQL did not release the lock after worker termination")
+            time.sleep(0.05)
+
+        replacement = _start_worker_process(schema=schema, lock_key=key)
+        assert _read_worker_line(replacement) == "WORKER_LOCKED"
+        assert _read_worker_line(replacement) == "JOB_EXECUTIONS=0"
+        assert simulation_worker_is_active(worker_engine, lock_key=key)
+        with worker_engine.connect() as connection:
+            executions = connection.execute(
+                text("SELECT execution_count FROM worker_recovery_jobs WHERE id='synthetic-job'")
+            ).scalar_one()
+        assert executions == 1
+    finally:
+        for process in (second, replacement, first):
+            _kill_worker_process(process)
+        with worker_engine.begin() as connection:
+            connection.execute(text("DROP TABLE IF EXISTS worker_recovery_jobs"))
