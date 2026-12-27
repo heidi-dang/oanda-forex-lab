@@ -938,14 +938,22 @@ review was authorized. See
 - `OWNER_SETUP_TOKEN` is now present in Replit Secrets. The restarted API
   reports `setupAvailable=true`; readiness is HTTP 200, the engine remains
   paused, and broker order submission remains disabled. The owner has not yet
-  submitted a new password, so this report does not claim a live credential
-  creation test.
+  submitted a new password, so setup and sign-in have not been tested with the
+  owner's chosen credential in the running app.
 - The first exact-head Actions run exposed a backup/restore check still pinned
   to Alembic revision `0014_alert_delivery`; CI now expects
   `0015_owner_credentials`. The rerun then found a PostgreSQL-specific
   formatting difference in the check-constraint text, so the migration test
   now verifies the named constraint by rejecting an invalid owner key. A
-  PostgreSQL-only concurrent-claim test was also added. The next exact-head CI
-  run must verify these corrections and the backup/restore gate.
+  PostgreSQL-only concurrent-claim test was also added. Its verifier now treats
+  an Argon2 password mismatch as a failed candidate rather than a test error.
+- Exact code-and-test HEAD
+  `e0cfcb281cb0071c74c1cfb494a72a2c533d22f0` passed GitHub Actions
+  [run 52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207):
+  all 35 steps succeeded with no skips. Pytest reported 324 passed, 0 failed,
+  and 85.15% total coverage. PostgreSQL owner-claim concurrency, empty/prior
+  revision migrations, backup/restore, both browser suites, dependency audits,
+  and the full-history secret scan passed; no known vulnerabilities or leaks
+  were reported.
 - No deployment, merge, live trading, or broker order occurred.
 

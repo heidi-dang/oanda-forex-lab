@@ -7,11 +7,14 @@ remediation, and hosted recovery drill passed. The supervised simulation-worker
 follow-up passed local validation and hosted PostgreSQL CI on final worker-
 safety commit `9ba4c1f`. The later alert-visibility follow-up passed local
 validation and exact-head hosted CI; live Resend delivery remains disabled
-and unverified despite the required secret keys being present. The production
-operations/release gate remains **blocked**. No deployment, merge to `main`,
-live mode, or broker order was performed. The owner authorized development-only
-Practice setup, then chose to complete G1/G2 first; the development submission
-switch is now off and startup remains paused.
+and unverified despite the required secret keys being present. A token-gated
+one-time owner setup page is now available in the development preview and its
+code passed exact-head CI. The setup token is configured, but the owner has not
+submitted a password; this report does not claim that a database credential or
+runtime owner session was created. The production operations/release gate remains
+**blocked**. No deployment, merge to `main`, live mode, or broker order was
+performed. The owner chose to complete G1/G2 first; development startup remains
+paused and broker submission remains disabled.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -48,6 +51,13 @@ deployment, or production recovery was verified.
   [52075463782](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52075463782)
   passed. It enables the guarded development configuration only; it does not
   add an order-intent entry route or UI.
+- One-time owner setup commits `bf62e71`, `f4d3391`, `81fe1af`, and
+  `e0cfcb281cb0071c74c1cfb494a72a2c533d22f0` add the singleton owner credential,
+  migration `0015_owner_credentials`, token-gated Argon2id setup, concurrent
+  claim protection, and the PostgreSQL migration/backup checks. Exact-head
+  Actions run
+  [52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207)
+  passed all 35 steps with no skips.
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -77,6 +87,7 @@ recovery drill does not load runtime owner or broker secrets.
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests, including alert status display. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database; alert status fields rendered. |
 | Exact-head GitHub Actions at alert follow-up head | **PASS** — run 52040656688 passed hosted PostgreSQL tests/migrations, backup/restore, browser checks, audits, and secret scan; the documentation head also passed run 52041186248. The earlier run 52040268606 failed only because the restore revision assertion still expected 0013; the subsequent commit corrected it to 0014. |
+| Exact-head GitHub Actions at owner-setup code head `e0cfcb2` | **PASS** — [run 52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207), all 35 steps succeeded with no skips; 324 passed, 0 failed, 85.15% coverage. PostgreSQL concurrency/migration/restore checks, both browser suites, dependency audits, and full-history secret scan passed. |
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
 | Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
 | Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
@@ -86,14 +97,14 @@ The secret scan has one fingerprint-specific allowlist entry for a synthetic
 idempotency-key value in a historical test fixture. It does not suppress
 unrelated matches; the local full-history and hosted scans passed.
 
-Ten local tests skip because this workspace has no `TEST_POSTGRES_URL`; the
-final exact-head hosted PostgreSQL run passed the worker lock and lifecycle
-tests. The full build reports a 517.30 KB JavaScript chunk warning. Pytest
-reports two upstream Starlette/httpx deprecation warnings. The Replit preview
-readiness endpoint returns 503 without configured owner authentication and a
-database; this is the expected fail-closed result. Authenticated screens were
-tested with Playwright using a synthetic owner session, not a production
-account.
+Twelve local PostgreSQL-only tests skip because this workspace has no
+`TEST_POSTGRES_URL`; the latest exact-head hosted run executed them and reported
+324 passed with no skips. That run emitted six test warnings. The full build
+reports a roughly 517 KB JavaScript chunk warning. The setup route is visible in
+Preview because `OWNER_SETUP_TOKEN` is configured, but the owner has not
+submitted a password. The setup flow has browser-mock coverage and hosted
+PostgreSQL concurrency coverage; actual owner credential creation remains
+untested until the owner completes setup in `/sign-in`.
 
 The S8 restore fixture writes only to a loopback PostgreSQL database named
 `oanda_test` with `APP_ENV=test`. It restores a synthetic paused simulation
@@ -236,9 +247,9 @@ provider.
 | E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
 | E06 | **Verified** | S4 uses a stable account HMAC key separate from session signing, pauses on identity changes, and tests scoped reads and cursor isolation. |
 | E07 | **Verified with limitation** | S3 tests fixed-host GET-only behavior, shared request budgets, bounded retry/backoff, and log redaction with fixtures. No external broker service was contacted. |
-| A01 | **Verified** | [`docs/evidence/S5.md`](docs/evidence/S5.md): validation errors are sanitized, request sizes and login rates are bounded, and auth/session behavior is tested without real credentials. |
+| A01 | **Verified** | [`docs/evidence/S5.md`](docs/evidence/S5.md): validation errors are sanitized, request sizes and login rates are bounded, and auth/session behavior is tested without real credentials. The one-time owner setup requires a 32+ character secret token, uses constant-time comparison and rate limits, stores only an Argon2id hash, and permits one database claim under PostgreSQL concurrency tests. The owner has not yet completed setup in Preview. |
 | A02 | **Partial** | S5/S7 provide authenticated, bounded, typed API routes and generated OpenAPI validation (44 operations). SSE is not implemented and production route mapping was not deployed or verified. |
-| A03 | **Partial** | S5/S6 add durable owner-scoped persistence and migration drills; S8 tests PostgreSQL restore with an open synthetic paper lot. Production backup retention and production restore remain untested. |
+| A03 | **Partial** | S5/S6 add durable owner-scoped persistence and migration drills; migration `0015_owner_credentials` passed fresh/prior-revision PostgreSQL upgrade and backup/restore CI checks. S8 tests restore with an open synthetic paper lot. Production backup retention and production restore remain untested. |
 | F01 | **Verified** | [`docs/evidence/S7.md`](docs/evidence/S7.md): missing account balance, NAV, P&L, and risk-budget values remain explicitly unknown rather than fabricated. |
 | F02 | **Verified with limitation** | S6/S7 display dataset provenance, durable jobs and report IDs, cancellation, freeze, sealed exports, costs, and local-paper replay. Rich UI fixtures are synthetic; no market edge is implied. |
 | F03 | **Partial** | S7 shows persisted, paginated and source-separated activity. Time, strategy, and text filters apply to the currently loaded page and are labeled accordingly. |
@@ -252,12 +263,12 @@ provider.
 
 | Gate | Decision | Reason |
 |---|---|---|
-| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. The latest cost-ledger diagnostic fix commit `55419c6496bc47b3e17208fcef1aa57b27777c3f` passed Actions run [52097271239](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52097271239). |
+| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. The later owner-setup code head `e0cfcb2` also passed all 35 Actions steps in [run 52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207). |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
 | G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks and clear the roadmap's two-year coverage threshold; exact coverage and manifest identities remain private. The owner selected raw-spread-plus-commission pricing. A bounded intraday cost-path diagnostic passed independent ledger replay for each research instrument using provisional OANDA Australia standard fees, one-tick slippage, and 2x conversion stress; it excluded rollover financing and is not G1 acceptance. The exact account fee tier, account-specific historical pricing, full-history financing, and empirical slippage remain unverified. |
-| G2 historical research | **NOT PASSED; INCONCLUSIVE** | Strategy screening has not been completed against verified account costs; no sealed holdout has been released, no minimum out-of-sample trade count is evidenced, and no strategy is approved for Practice. |
+| G2 historical research | **NOT PASSED; INCONCLUSIVE** | The exploratory `AUD_USD` EMA_CROSS sensitivity reconciled its ledgers and stayed within the 2x validation drawdown cap, but validation expectancy was not positive at 1.5x costs and the minimum trade count was not met. The holdout remains sealed, account costs and financing are incomplete, and no strategy is approved for Practice. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
 | G3 forward Practice | **NOT STARTED; BLOCKED ON G1/G2** | Owner chose to complete the research gates first. Development order submission is disabled; no forward observation period or trade-count evidence was collected, and no strategy is approved for Practice use. |
@@ -280,9 +291,13 @@ provider.
   [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md)
   and [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
 - Development PostgreSQL was advanced from migration `0002_market_data` to
-  `0014_alert_delivery`; both Alembic and the Replit development database
-  reported the head revision. The readiness check now passes in paused Practice
-  mode. This did not access production.
+  `0015_owner_credentials`; Alembic and the Replit development database report
+  that head. The restarted development API reports owner setup available and
+  readiness HTTP 200 in paused Practice mode. This did not access production.
+- `OWNER_SETUP_TOKEN` is configured in Replit Secrets. The sign-in page now
+  offers a one-time owner password setup. The owner has not submitted a new
+  password, so the database owner credential and successful sign-in have not
+  been verified in the running development app.
 - `APP_ENV=test EXECUTION_MODE=simulation TRADING_STARTUP_STATE=paused
   BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false
   PRACTICE_ACCOUNT_IS_DEDICATED=false PRACTICE_CLIENT_EXTENSIONS_SUPPORTED=false
@@ -306,11 +321,13 @@ provider.
   the chat message. Rotate the chat-exposed token if it matches the stored
   secret.
 
-**Final decision: S0–S8 and worker checks passed their documented engineering
-gates. Queue visibility and abrupt process-recovery follow-ups passed exact-head
-hosted PostgreSQL CI. Three historical datasets are stored privately and pass
+**Final decision: S0–S8 and worker checks passed their documented development
+engineering gates. Queue visibility and abrupt process-recovery follow-ups
+passed exact-head hosted PostgreSQL CI. The one-time owner setup code and
+migration also passed exact-head CI, but the owner still needs to complete setup
+in Preview. Three historical datasets are stored privately and pass
 candle-integrity and gap-classification checks, but G1 accounting and G2
-strategy evidence remain inconclusive. Development stays paused with broker submission disabled;
-no order has been submitted. Production acceptance remains blocked; do not
-deploy, merge, or enable Practice order execution in production. Live trading
-remains prohibited.**
+strategy evidence remain inconclusive. Development stays paused with broker
+submission disabled; no order has been submitted. Production acceptance remains
+blocked; do not deploy, merge, or enable Practice order execution in production.
+Live trading remains prohibited.**
