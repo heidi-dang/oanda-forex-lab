@@ -159,7 +159,7 @@ provider.
   its new update time rather than its original creation time.
 - The overview labels the research worker process separately from queue state,
   and shows counts and last heartbeat without exposing job IDs or owner data.
-- `bash scripts/verify.sh`: **PASS** — 297 passed, 10 PostgreSQL-only tests
+- `bash scripts/verify.sh`: **PASS** — 298 passed, 10 PostgreSQL-only tests
   skipped locally, 84.88% coverage; lint, mypy, dependency audit, migration
   drills, OpenAPI validation, typechecks, and build all passed.
 - `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12 tests.
@@ -170,6 +170,12 @@ provider.
   [52065266189](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52065266189),
   including hosted PostgreSQL checks, both browser suites, audits, and the
   secret scan.
+- Test-refinement commit `ed127fb272335a17d258853be83d9c4e9d6be3da` passed
+  exact-head Actions run
+  [52066163909](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52066163909).
+  Status-documentation commit `55eb7e7abbeb646b54704914ed16964c89284b41`
+  passed run
+  [52065760588](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52065760588).
 - The development preview returns queue `unknown` without a configured
   database, while reporting broker order submission disabled. This is expected.
 - No migration, broker access, email, deployment, production database access,

@@ -727,7 +727,7 @@ review was authorized. See
 - A running job is stale when its heartbeat is older than 60 seconds or its
   lease has expired. A queued job becomes stale 60 seconds after its latest
   state update; this keeps recently requeued work from being mislabeled.
-- `bash scripts/verify.sh`: **PASS** — 297 passed, 10 PostgreSQL-only tests
+- `bash scripts/verify.sh`: **PASS** — 298 passed, 10 PostgreSQL-only tests
   skipped locally, 0 failed; 84.88% total coverage. Ruff, mypy, Python
   dependency audit, SQLite migration drills, 44-operation OpenAPI contract,
   workspace/frontend typechecks, and production build passed.
@@ -740,9 +740,16 @@ review was authorized. See
   [52065266189](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52065266189),
   including hosted PostgreSQL checks, both browser suites, audits, and secret
   scanning.
+- Test-refinement commit `ed127fb272335a17d258853be83d9c4e9d6be3da` passed
+  exact-head Actions run
+  [52066163909](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52066163909).
+  The status-documentation commit `55eb7e7abbeb646b54704914ed16964c89284b41`
+  also passed run
+  [52065760588](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52065760588).
 - Unit cases cover recent and stale running heartbeats, a fresh queued job, a
   requeued job, an old unclaimed job, an empty queue, unavailable database, and
-  the separate process/queue fields in API status.
+  the separate process/queue fields in API status. Stale heartbeat and expired
+  lease are tested independently.
 - The running preview status endpoint reports queue `unknown` because the
   development preview has no database; worker availability is false and broker
   submission is false. This is the intended fail-closed response.
