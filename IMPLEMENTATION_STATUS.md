@@ -941,9 +941,11 @@ review was authorized. See
   submitted a new password, so this report does not claim a live credential
   creation test.
 - The first exact-head Actions run exposed a backup/restore check still pinned
-  to Alembic revision `0014_alert_delivery`. The CI gate now verifies revision
-  `0015_owner_credentials` and the new schema; the rerun for the corrective
-  commit is in progress. An additional PostgreSQL-only concurrent-claim test
-  was added after that run started; the next CI run will verify that test.
+  to Alembic revision `0014_alert_delivery`; CI now expects
+  `0015_owner_credentials`. The rerun then found a PostgreSQL-specific
+  formatting difference in the check-constraint text, so the migration test
+  now verifies the named constraint by rejecting an invalid owner key. A
+  PostgreSQL-only concurrent-claim test was also added. The next exact-head CI
+  run must verify these corrections and the backup/restore gate.
 - No deployment, merge, live trading, or broker order occurred.
 

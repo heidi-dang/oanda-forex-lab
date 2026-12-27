@@ -20,10 +20,7 @@ def main() -> None:
         columns = {column["name"] for column in inspector.get_columns("owner_credentials")}
         assert {"owner_key", "password_hash", "created_at"} <= columns
         checks = inspector.get_check_constraints("owner_credentials")
-        assert any(
-            check["name"] == "ck_owner_credentials_single_owner"
-            for check in checks
-        )
+        assert any(check["name"] == "ck_owner_credentials_single_owner" for check in checks)
         try:
             with engine.begin() as connection:
                 connection.execute(
