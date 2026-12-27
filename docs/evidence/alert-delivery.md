@@ -1,16 +1,16 @@
 # Safety-alert delivery follow-up
 
 **Status: IMPLEMENTED AND LOCALLY VERIFIED — live Resend delivery remains
-disabled until the owner configures Replit Secrets and a supervised monitor.**
+disabled until the owner separately enables and verifies a supervised monitor.**
 
 ## Scope and safety
 
 - Resend is the owner-selected provider. The integration connection card was
   declined, so the app uses the provider's fixed HTTPS API through
   `RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, and `ALERTS_TO_EMAIL`.
-- `ALERTS_ENABLED` defaults to `false`. No credentials, sender, recipient, or
-  enable flag are currently configured. No real provider request or email was
-  made in this implementation.
+- The three required Replit Secret keys are present, but their values were not
+  read. Key presence does not verify the sender or prove provider delivery.
+  `ALERTS_ENABLED` remains false; no real provider request or email was made.
 - The separate monitor reads only database and simulation-safety settings plus
   the Resend configuration. It rejects non-simulation, non-paused, or
   broker-submission-enabled settings and does not load OANDA, owner, or session
@@ -75,8 +75,8 @@ disabled until the owner configures Replit Secrets and a supervised monitor.**
 
 ## Remaining limitations
 
-- Resend credentials and sender/recipient values are not configured; live
-  provider authentication and delivery have not been tested.
+- Live provider authentication and delivery have not been tested. Secret values
+  were not inspected, and sender verification has not been established.
 - `ALERTS_ENABLED` remains false and no alert monitor supervisor or production
   service is configured. The API does not start the monitor.
 - No production database migration or production alert test was performed.

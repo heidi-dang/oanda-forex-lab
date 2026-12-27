@@ -7,7 +7,7 @@ remediation, and hosted recovery drill passed. The supervised simulation-worker
 follow-up passed local validation and hosted PostgreSQL CI on final worker-
 safety commit `9ba4c1f`. The later alert-visibility follow-up passed local
 validation and exact-head hosted CI; live Resend delivery remains disabled
-pending owner secrets and a supervised monitor. The production
+and unverified despite the required secret keys being present. The production
 operations/release gate remains **blocked**. No deployment, merge to `main`,
 live mode, or broker order was performed or authorized.
 
@@ -143,16 +143,38 @@ provider.
 - SQLite migration upgrade/downgrade passed. The exact-head hosted CI run
   [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
   passed with PostgreSQL migration and backup/restore checks.
-- Resend credentials and sender/recipient addresses remain unconfigured;
-  `ALERTS_ENABLED` stays false, and no live email or provider request was made.
-  There is no production alert-monitor supervisor or production migration.
+- The three required Replit Secret keys are present, but values were not read
+  and live provider authentication/delivery were not tested. `ALERTS_ENABLED`
+  stays false, and no live email or provider request was made. There is no
+  production alert-monitor supervisor or production migration.
 - See [`docs/evidence/alert-delivery.md`](docs/evidence/alert-delivery.md).
+
+## Queued simulation progress follow-up
+
+- System status now exposes queue progress independently from worker process
+  health: `unknown`, `idle`, `queued`, `progressing`, or `stale`, with queued,
+  running, stale counts and the most recent active-job heartbeat.
+- Running work is stale after a 60-second heartbeat age or lease expiry. Queued
+  work is stale 60 seconds after its most recent state update; requeued work uses
+  its new update time rather than its original creation time.
+- The overview labels the research worker process separately from queue state,
+  and shows counts and last heartbeat without exposing job IDs or owner data.
+- `bash scripts/verify.sh`: **PASS** — 297 passed, 10 PostgreSQL-only tests
+  skipped locally, 84.88% coverage; lint, mypy, dependency audit, migration
+  drills, OpenAPI validation, typechecks, and build all passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12 tests.
+  `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: **PASS** —
+  1 authenticated API/browser test.
+- The development preview returns queue `unknown` without a configured
+  database, while reporting broker order submission disabled. This is expected.
+- No migration, broker access, email, deployment, production database access,
+  or `main` merge was performed.
 
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
 |---|---|---|
-| O01 | **Partial** | A separate simulation worker and alert monitor entry point, PostgreSQL singleton locks, worker-aware readiness, durable alert outbox, and safe alert status are implemented. Local tests and hosted PostgreSQL checks pass. No production process supervisor, trusted proxy boundary, or deployment is configured; Resend delivery remains disabled until owner setup. |
+| O01 | **Partial** | A separate simulation worker and alert monitor entry point, PostgreSQL singleton locks, worker-aware readiness, durable alert outbox, and safe alert status are implemented. Local tests and hosted PostgreSQL checks pass. No production process supervisor, trusted proxy boundary, or deployment is configured; Resend delivery remains disabled and unverified. |
 | O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
 | D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
 | D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
@@ -168,7 +190,7 @@ provider.
 | M05 | **Verified** | [`docs/evidence/S3.md`](docs/evidence/S3.md): reducing exits precede entry-only filters, invalid ATR prevents entry, and frozen parameter drift is detected. No strategy profitability is established. |
 | M06 | **Partial** | S3 binds persisted risk decisions to typed inputs, reservations, and approved versions. No authoritative live-account snapshot producer is connected; Practice submission remains disabled. |
 | E01 | **Verified for mock/CI scope** | [`docs/evidence/S4.md`](docs/evidence/S4.md): PostgreSQL fencing, concurrent admission, dispatch cutoffs, and uncertain outcomes are tested with injected transports. A request already sent cannot be recalled. |
-| E02 | **Partial** | S4 preserves fault/paused state. The worker follow-up makes API readiness fail closed and the alert follow-up records worker loss/recovery and displays delivery failures. No external email was sent; production supervision, owner configuration, and live delivery verification remain outstanding. |
+| E02 | **Partial** | S4 preserves fault/paused state. The worker follow-up makes API readiness fail closed and the alert follow-up records worker loss/recovery and displays delivery failures. No external email was sent; production supervision, owner approval, and live delivery verification remain outstanding. |
 | E03 | **Partial** | S4/S6 provide mock risk-reduction workflows and deterministic local paper replay. There is no production broker close/flatten transport; the simulation worker is not deployed under a production supervisor. |
 | E04 | **Verified for mock transport** | S4 tests correlation, mismatched/partial acknowledgements, uncertain outcomes, and no automatic retry. No live OANDA request or broker acknowledgement was used. |
 | E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
@@ -197,7 +219,7 @@ provider.
 | G1 data/accounting | **FAIL/INCONCLUSIVE** | No qualifying licensed market dataset or external independent ledger evidence was produced. |
 | G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
-| Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, Resend settings, live delivery verification, and deployment are not configured or approved. |
+| Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
 | G3 forward Practice | **NOT STARTED / NOT AUTHORIZED** | No forward Practice observation period or trade-count evidence was collected. |
 | G4 independent operations review | **NOT PASSED** | No independent reviewer performed deployment or fault-drill acceptance. |
 | G5 live trading | **PROHIBITED** | No live adapter, live-mode switch, or automatic promotion was added. |

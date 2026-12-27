@@ -33,6 +33,12 @@ export const ReadinessCheckResponse = zod.object({
 /**
  * @summary Read current mode and safety state
  */
+export const getSystemStatusResponseResearchQueueQueuedCountMin = 0;
+
+export const getSystemStatusResponseResearchQueueRunningCountMin = 0;
+
+export const getSystemStatusResponseResearchQueueStaleCountMin = 0;
+
 export const getSystemStatusResponseAlertPendingCountMin = 0;
 
 export const getSystemStatusResponseAlertFailedCountMin = 0;
@@ -47,6 +53,11 @@ export const GetSystemStatusResponse = zod.object({
   "brokerAdapterImplemented": zod.boolean(),
   "researchWorkerReady": zod.boolean(),
   "paperWorkerReady": zod.boolean(),
+  "researchQueueState": zod.enum(['unknown', 'idle', 'queued', 'progressing', 'stale']).describe('Queue progress is independent of worker process availability. Unknown means the database status could not be confirmed; idle means no active jobs; queued means recent unclaimed work; progressing means a running job has a fresh heartbeat; stale means active work has exceeded its progress or lease deadline.\n'),
+  "researchQueueQueuedCount": zod.int().min(getSystemStatusResponseResearchQueueQueuedCountMin),
+  "researchQueueRunningCount": zod.int().min(getSystemStatusResponseResearchQueueRunningCountMin),
+  "researchQueueStaleCount": zod.int().min(getSystemStatusResponseResearchQueueStaleCountMin),
+  "researchQueueLastProgressAt": zod.coerce.date().nullable().describe('Most recent heartbeat among active running research jobs.'),
   "alertsConfigured": zod.boolean(),
   "alertMonitorState": zod.enum(['running', 'unavailable']),
   "alertDeliveryState": zod.enum(['disabled', 'not_configured', 'idle', 'pending', 'healthy', 'degraded', 'unavailable']),

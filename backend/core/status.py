@@ -13,7 +13,7 @@ from backend.alerts.status import get_alert_health
 from backend.core.config import Settings
 from backend.core.identity import practice_account_hash
 from backend.storage.models import PracticeRuntimeControl
-from backend.workers.health import simulation_worker_status
+from backend.workers.health import research_queue_health, simulation_worker_status
 
 RuntimeState = Literal["paused", "armed", "fault", "unavailable"]
 RECONCILIATION_MAX_AGE = timedelta(seconds=15)
@@ -68,6 +68,11 @@ class SystemStatus(BaseModel):
     broker_adapter_implemented: bool
     research_worker_ready: bool
     paper_worker_ready: bool
+    research_queue_state: Literal["unknown", "idle", "queued", "progressing", "stale"]
+    research_queue_queued_count: int
+    research_queue_running_count: int
+    research_queue_stale_count: int
+    research_queue_last_progress_at: datetime | None
     alerts_configured: bool
     alert_monitor_state: Literal["running", "unavailable"]
     alert_delivery_state: Literal[
@@ -145,6 +150,7 @@ def _runtime_state(
 def get_system_status(settings: Settings, engine: Engine | None = None) -> SystemStatus:
     control = _control_state(settings, engine)
     research_ready, paper_ready = simulation_worker_status(settings, engine)
+    research_queue = research_queue_health(engine)
     alert_health = get_alert_health(settings, engine)
     return SystemStatus(
         mode=settings.execution_mode,
@@ -154,6 +160,11 @@ def get_system_status(settings: Settings, engine: Engine | None = None) -> Syste
         broker_adapter_implemented=True,
         research_worker_ready=research_ready,
         paper_worker_ready=paper_ready,
+        research_queue_state=research_queue.state,
+        research_queue_queued_count=research_queue.queued_count,
+        research_queue_running_count=research_queue.running_count,
+        research_queue_stale_count=research_queue.stale_count,
+        research_queue_last_progress_at=research_queue.last_progress_at,
         alerts_configured=alert_health.alerts_configured,
         alert_monitor_state=alert_health.alert_monitor_state,
         alert_delivery_state=alert_health.alert_delivery_state,

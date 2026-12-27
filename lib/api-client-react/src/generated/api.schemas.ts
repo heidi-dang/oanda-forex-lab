@@ -750,6 +750,20 @@ export const SystemStatusState = {
   unavailable: 'unavailable',
 } as const;
 
+/**
+ * Queue progress is independent of worker process availability. Unknown means the database status could not be confirmed; idle means no active jobs; queued means recent unclaimed work; progressing means a running job has a fresh heartbeat; stale means active work has exceeded its progress or lease deadline.
+ */
+export type SystemStatusResearchQueueState = typeof SystemStatusResearchQueueState[keyof typeof SystemStatusResearchQueueState];
+
+
+export const SystemStatusResearchQueueState = {
+  unknown: 'unknown',
+  idle: 'idle',
+  queued: 'queued',
+  progressing: 'progressing',
+  stale: 'stale',
+} as const;
+
 export type SystemStatusAlertMonitorState = typeof SystemStatusAlertMonitorState[keyof typeof SystemStatusAlertMonitorState];
 
 
@@ -796,6 +810,19 @@ export interface SystemStatus {
   brokerAdapterImplemented: boolean;
   researchWorkerReady: boolean;
   paperWorkerReady: boolean;
+  /** Queue progress is independent of worker process availability. Unknown means the database status could not be confirmed; idle means no active jobs; queued means recent unclaimed work; progressing means a running job has a fresh heartbeat; stale means active work has exceeded its progress or lease deadline. */
+  researchQueueState: SystemStatusResearchQueueState;
+  /** @minimum 0 */
+  researchQueueQueuedCount: number;
+  /** @minimum 0 */
+  researchQueueRunningCount: number;
+  /** @minimum 0 */
+  researchQueueStaleCount: number;
+  /**
+     * Most recent heartbeat among active running research jobs.
+     * @nullable
+     */
+  researchQueueLastProgressAt: string | null;
   alertsConfigured: boolean;
   alertMonitorState: SystemStatusAlertMonitorState;
   alertDeliveryState: SystemStatusAlertDeliveryState;

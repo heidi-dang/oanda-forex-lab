@@ -2072,6 +2072,28 @@ components:
           type: boolean
         paperWorkerReady:
           type: boolean
+        researchQueueState:
+          type: string
+          enum: [unknown, idle, queued, progressing, stale]
+          description: >
+            Queue progress is independent of worker process availability.
+            Unknown means the database status could not be confirmed; idle
+            means no active jobs; queued means recent unclaimed work; progressing
+            means a running job has a fresh heartbeat; stale means active work
+            has exceeded its progress or lease deadline.
+        researchQueueQueuedCount:
+          type: integer
+          minimum: 0
+        researchQueueRunningCount:
+          type: integer
+          minimum: 0
+        researchQueueStaleCount:
+          type: integer
+          minimum: 0
+        researchQueueLastProgressAt:
+          type: [string, "null"]
+          format: date-time
+          description: Most recent heartbeat among active running research jobs.
         alertsConfigured:
           type: boolean
         alertMonitorState:
@@ -2115,6 +2137,11 @@ components:
         - brokerAdapterImplemented
         - researchWorkerReady
         - paperWorkerReady
+        - researchQueueState
+        - researchQueueQueuedCount
+        - researchQueueRunningCount
+        - researchQueueStaleCount
+        - researchQueueLastProgressAt
         - alertsConfigured
         - alertMonitorState
         - alertDeliveryState

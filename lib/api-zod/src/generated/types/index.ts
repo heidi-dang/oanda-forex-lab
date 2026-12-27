@@ -105,6 +105,7 @@ export * from './systemStatusAlertDeliveryState';
 export * from './systemStatusAlertLastErrorCode';
 export * from './systemStatusAlertMonitorState';
 export * from './systemStatusMode';
+export * from './systemStatusResearchQueueState';
 export * from './systemStatusState';
 export * from './tradeItem';
 export * from './tradePage';

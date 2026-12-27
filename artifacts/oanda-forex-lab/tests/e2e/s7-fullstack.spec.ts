@@ -39,6 +39,9 @@ test('authenticated screens use the same-origin FastAPI service without broker c
   await expect(page.getByTestId('status-config-alerts')).toHaveText('Not configured');
   await expect(page.getByTestId('status-config-alert-monitor')).toHaveText('Unavailable');
   await expect(page.getByTestId('status-config-alert-delivery')).toHaveText('Disabled');
+  await expect(page.getByTestId('status-config-research-worker')).toHaveText('Unavailable');
+  await expect(page.getByTestId('status-config-research-queue')).toHaveText('Idle');
+  await expect(page.getByText('0 queued · 0 running · 0 stale')).toBeVisible();
   await expect(page.getByText('0 pending · 0 failed')).toBeVisible();
   await expect(page.getByText('No account summary is available in the current mode.')).toBeVisible();
   await expect(page.getByTestId('account-balance')).toHaveCount(0);

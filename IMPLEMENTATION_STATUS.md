@@ -639,7 +639,7 @@ blocked by their dependencies.
 **S8 development evidence: PASS. Production operations/release gate: BLOCKED.**
 The separate simulation worker and worker-aware API status are implemented, but
 the worker and alert monitor are not deployed under production supervisors, live
-Resend delivery is not configured, and no deployment or independent owner
+Resend delivery remains disabled and unverified, and no deployment or independent owner
 review was authorized. See
 [`docs/evidence/S8.md`](docs/evidence/S8.md) and
 [`FINAL_ACCEPTANCE.md`](FINAL_ACCEPTANCE.md) for the finding-by-finding result.
@@ -713,8 +713,34 @@ review was authorized. See
   [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
   passed. The later evidence-documentation commit also passed exact-head run
   [52041186248](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52041186248).
-- No Replit Resend connection or alert secrets are configured. `ALERTS_ENABLED`
-  remains false; no real email or Resend request was made. The owner must add
-  credentials and verify delivery before relying on alerts.
+- No Replit Resend integration connection was added. The three required secret
+  keys are present, but values were not read and provider delivery is unverified.
+  `ALERTS_ENABLED` remains false; no real email or Resend request was made.
 - Details: [`docs/evidence/alert-delivery.md`](docs/evidence/alert-delivery.md).
+
+### Queued simulation progress follow-up
+
+- Scope: separate research-worker process availability from persisted research
+  queue progress in the system-status API and authenticated overview. Queue
+  states are unknown, idle, queued, progressing, and stale. No schema migration
+  was needed.
+- A running job is stale when its heartbeat is older than 60 seconds or its
+  lease has expired. A queued job becomes stale 60 seconds after its latest
+  state update; this keeps recently requeued work from being mislabeled.
+- `bash scripts/verify.sh`: **PASS** — 297 passed, 10 PostgreSQL-only tests
+  skipped locally, 0 failed; 84.88% total coverage. Ruff, mypy, Python
+  dependency audit, SQLite migration drills, 44-operation OpenAPI contract,
+  workspace/frontend typechecks, and production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
+  Chromium tests. `pnpm --filter @workspace/oanda-forex-lab run
+  test:e2e:fullstack`: **PASS** — 1 authenticated FastAPI browser test,
+  including worker-versus-queue display.
+- Unit cases cover recent and stale running heartbeats, a fresh queued job, a
+  requeued job, an old unclaimed job, an empty queue, unavailable database, and
+  the separate process/queue fields in API status.
+- The running preview status endpoint reports queue `unknown` because the
+  development preview has no database; worker availability is false and broker
+  submission is false. This is the intended fail-closed response.
+- No OANDA request, broker order, email, deployment, production database
+  access, or `main` merge occurred.
 

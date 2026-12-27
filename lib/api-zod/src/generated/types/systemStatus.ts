@@ -9,6 +9,7 @@ import type { SystemStatusAlertDeliveryState } from './systemStatusAlertDelivery
 import type { SystemStatusAlertLastErrorCode } from './systemStatusAlertLastErrorCode';
 import type { SystemStatusAlertMonitorState } from './systemStatusAlertMonitorState';
 import type { SystemStatusMode } from './systemStatusMode';
+import type { SystemStatusResearchQueueState } from './systemStatusResearchQueueState';
 import type { SystemStatusState } from './systemStatusState';
 
 export interface SystemStatus {
@@ -19,6 +20,19 @@ export interface SystemStatus {
   brokerAdapterImplemented: boolean;
   researchWorkerReady: boolean;
   paperWorkerReady: boolean;
+  /** Queue progress is independent of worker process availability. Unknown means the database status could not be confirmed; idle means no active jobs; queued means recent unclaimed work; progressing means a running job has a fresh heartbeat; stale means active work has exceeded its progress or lease deadline. */
+  researchQueueState: SystemStatusResearchQueueState;
+  /** @minimum 0 */
+  researchQueueQueuedCount: number;
+  /** @minimum 0 */
+  researchQueueRunningCount: number;
+  /** @minimum 0 */
+  researchQueueStaleCount: number;
+  /**
+     * Most recent heartbeat among active running research jobs.
+     * @nullable
+     */
+  researchQueueLastProgressAt: Date | null;
   alertsConfigured: boolean;
   alertMonitorState: SystemStatusAlertMonitorState;
   alertDeliveryState: SystemStatusAlertDeliveryState;
