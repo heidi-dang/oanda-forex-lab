@@ -75,13 +75,32 @@ def test_fresh_running_heartbeat_reports_progressing(queue_engine: Engine) -> No
     assert health.last_progress_at == now - timedelta(seconds=10)
 
 
-def test_expired_running_heartbeat_reports_stale(queue_engine: Engine) -> None:
+def test_stale_heartbeat_reports_stale_with_a_live_lease(queue_engine: Engine) -> None:
     now = datetime(2026, 12, 27, 1, 0, tzinfo=UTC)
     _insert_job(
         queue_engine,
         state="running",
         created_at=now - timedelta(minutes=3),
         heartbeat_at=now - timedelta(seconds=90),
+        lease_expires_at=now + timedelta(seconds=30),
+    )
+
+    health = research_queue_health(queue_engine, now=now)
+
+    assert health.state == "stale"
+    assert health.running_count == 1
+    assert health.stale_count == 1
+
+
+def test_expired_running_lease_reports_stale_with_a_fresh_heartbeat(
+    queue_engine: Engine,
+) -> None:
+    now = datetime(2026, 12, 27, 1, 0, tzinfo=UTC)
+    _insert_job(
+        queue_engine,
+        state="running",
+        created_at=now - timedelta(minutes=3),
+        heartbeat_at=now - timedelta(seconds=10),
         lease_expires_at=now - timedelta(seconds=30),
     )
 
