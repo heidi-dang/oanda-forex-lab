@@ -204,6 +204,33 @@ def test_production_api_reports_missing_simulation_workers(
     assert not worker_started.is_set()
 
 
+def test_development_api_starts_and_stops_simulation_supervisor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import backend.main as main
+
+    started = Event()
+    stopped = Event()
+
+    def supervised_worker(_settings: object, _engine: object, shutdown: Event) -> None:
+        started.set()
+        if shutdown.wait(timeout=2):
+            stopped.set()
+
+    monkeypatch.setattr(main, "run_simulation_worker", supervised_worker)
+    settings = Settings(_env_file=None, app_env="development", database_url="sqlite://")
+    engine = create_engine("sqlite://")
+
+    try:
+        with TestClient(create_app(settings, database_engine=engine)) as client:
+            assert client.get("/api/healthz").status_code == 200
+            assert started.wait(timeout=2)
+    finally:
+        engine.dispose()
+
+    assert stopped.wait(timeout=2)
+
+
 @pytest.mark.postgres
 def test_worker_lock_prevents_duplicates_and_recovers_after_connection_loss(
     worker_engine: Engine,
