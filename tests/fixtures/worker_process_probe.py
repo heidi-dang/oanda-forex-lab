@@ -54,7 +54,7 @@ def _run() -> int:
     worker_runner.run_paper_worker = synthetic_paper_worker
     try:
         worker_runner.run_simulation_worker(
-            Settings(_env_file=None, app_env="production"),
+            Settings(_env_file=None, app_env="test"),
             engine,
             shutdown,
             poll_interval=0.02,
