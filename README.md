@@ -28,8 +28,19 @@ unit tests.
 
 Copy `.env.example` only for local development. Never commit `.env` or put
 credentials in frontend variables. Set production values in Replit Secrets.
-`OWNER_PASSWORD_HASH` must be an Argon2id hash; there is no default password,
-public signup, or password recovery endpoint.
+Existing installs can keep `OWNER_PASSWORD_HASH` as the legacy Argon2id login
+fallback. For one-time owner setup, set `OWNER_SETUP_TOKEN` in Replit Secrets
+to a randomly generated value with at least 32 characters. When the database
+has no owner credential row, the sign-in page asks for that token and a new
+password of at least 12 characters. The server stores only an Argon2id hash in
+the database, creates the owner session, and permanently closes setup after
+the first successful claim. The database credential takes precedence over the
+legacy hash. If `OWNER_PASSWORD_HASH` is configured, remove
+`OWNER_SETUP_TOKEN` from Replit Secrets after setup. If setup token is the only
+owner-auth configuration, keep it in Replit Secrets so startup validation
+continues to pass; the database row still keeps setup permanently closed. Do
+not share the token, password, or hash in chat. There is no public
+registration or password recovery endpoint.
 
 Safety-alert email is disabled by default. After an owner selects and authorizes
 Resend, keep `RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, and `ALERTS_TO_EMAIL` in
@@ -41,10 +52,11 @@ worker; the API does not start this monitor. The explicit
 verification email to the configured recipient and must be run only by the
 owner after approval.
 
-Generate a hash locally with `uv run --locked python scripts/create_owner_hash.py`,
-then save the returned hash in Replit Secrets as `OWNER_PASSWORD_HASH`. The
-utility prompts for the password without echoing it; do not paste the password
-or hash into Agent chat or source control.
+For legacy installations, generate a hash locally with
+`uv run --locked python scripts/create_owner_hash.py`, then save the returned
+hash in Replit Secrets as `OWNER_PASSWORD_HASH`. The utility prompts for the
+password without echoing it; do not paste the password or hash into Agent chat
+or source control.
 
 `EXECUTION_MODE` accepts only `simulation` or `practice`; every process starts
 paused. Unknown and live modes fail validation. Practice credentials are

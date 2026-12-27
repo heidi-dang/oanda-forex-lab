@@ -48,6 +48,8 @@ export * from './listStrategiesParams';
 export * from './loginInput';
 export * from './orderItem';
 export * from './orderPage';
+export * from './ownerSetupInput';
+export * from './ownerSetupStatus';
 export * from './paperAuditItem';
 export * from './paperAuditItemEventType';
 export * from './paperAuditPage';

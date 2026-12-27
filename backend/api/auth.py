@@ -14,12 +14,13 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.core.config import Settings
 from backend.storage.database import get_db_session
-from backend.storage.models import AuthSession, LoginAttempt
+from backend.storage.models import AuthSession, LoginAttempt, OwnerCredential
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 SESSION_COOKIE = "oanda_forex_lab_session"
@@ -31,6 +32,31 @@ password_hasher = PasswordHasher()
 
 class LoginInput(BaseModel):
     password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class OwnerSetupInput(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=lambda name: (
+            name.split("_")[0] + "".join(part.title() for part in name.split("_")[1:])
+        ),
+        populate_by_name=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    setup_token: SecretStr = Field(min_length=32, max_length=1024)
+    password: SecretStr = Field(min_length=12, max_length=1024)
+
+
+class OwnerSetupStatus(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=lambda name: (
+            name.split("_")[0] + "".join(part.title() for part in name.split("_")[1:])
+        ),
+        populate_by_name=True,
+    )
+
+    setup_available: bool
 
 
 class SessionStatus(BaseModel):
@@ -177,13 +203,6 @@ def _record_failed_login(db: Session, key_hash: str) -> None:
         db.commit()
 
 
-def _clear_failed_logins(db: Session, key_hash: str) -> None:
-    attempt = db.get(LoginAttempt, key_hash)
-    if attempt is not None:
-        db.delete(attempt)
-        db.commit()
-
-
 def _verify_owner_password(password: str, password_hash: SecretStr | None) -> bool:
     if password_hash is None:
         return False
@@ -191,6 +210,29 @@ def _verify_owner_password(password: str, password_hash: SecretStr | None) -> bo
         return password_hasher.verify(password_hash.get_secret_value(), password)
     except (InvalidHashError, VerificationError, UnicodeEncodeError):
         return False
+
+
+def _owner_password_hash(db: Session, settings: Settings) -> SecretStr | None:
+    credential = db.get(OwnerCredential, "owner")
+    if credential is not None:
+        return SecretStr(credential.password_hash)
+    return settings.owner_password_hash
+
+
+def _verify_setup_token(candidate: SecretStr, configured: SecretStr | None) -> bool:
+    if configured is None:
+        return False
+    try:
+        candidate_bytes = candidate.get_secret_value().encode("utf-8")
+        configured_bytes = configured.get_secret_value().encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(candidate_bytes, configured_bytes)
+
+
+def _lock_owner_auth_state(db: Session) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": 918273646})
 
 
 @router.get("/me", response_model=SessionStatus)
@@ -219,6 +261,99 @@ def current_session(
     return SessionStatus(authenticated=True, csrf_token=_csrf_token(token, settings))
 
 
+@router.get("/setup/status", response_model=OwnerSetupStatus)
+def owner_setup_status(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> OwnerSetupStatus:
+    if settings.owner_setup_token is None:
+        return OwnerSetupStatus(setup_available=False)
+    factory = request.app.state.session_factory
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Service is not configured")
+    with factory() as db:
+        return OwnerSetupStatus(setup_available=db.get(OwnerCredential, "owner") is None)
+
+
+@router.post(
+    "/setup",
+    response_model=SessionStatus,
+    dependencies=[Depends(require_same_origin)],
+)
+def setup_owner(
+    payload: OwnerSetupInput,
+    request: Request,
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db_session)],
+) -> SessionStatus:
+    if settings.owner_setup_token is None or settings.session_secret is None:
+        raise HTTPException(status_code=503, detail="Service is not configured")
+
+    now = datetime.now(UTC)
+    db.begin()
+    try:
+        attempt_key = _check_login_limit(db, request, settings, now)
+        _lock_owner_auth_state(db)
+        if db.get(OwnerCredential, "owner") is not None:
+            raise HTTPException(status_code=409, detail="Owner setup is already complete")
+        if not _verify_setup_token(payload.setup_token, settings.owner_setup_token):
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=401, detail="Invalid setup credentials")
+        try:
+            password_hash = password_hasher.hash(payload.password.get_secret_value())
+        except UnicodeEncodeError as error:
+            raise HTTPException(
+                status_code=422, detail="Password contains unsupported text"
+            ) from error
+
+        db.add(
+            OwnerCredential(
+                owner_key="owner",
+                password_hash=password_hash,
+                created_at=now,
+            )
+        )
+        db.execute(
+            update(AuthSession).where(AuthSession.revoked_at.is_(None)).values(revoked_at=now)
+        )
+        attempt = db.get(LoginAttempt, attempt_key)
+        if attempt is not None:
+            db.delete(attempt)
+        token = secrets.token_urlsafe(32)
+        db.add(
+            AuthSession(
+                id=str(uuid4()),
+                owner_key="owner",
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                created_at=now,
+                expires_at=now + SESSION_TTL,
+                revoked_at=None,
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+            raise HTTPException(
+                status_code=409, detail="Owner setup is already complete"
+            ) from error
+    except Exception:
+        db.rollback()
+        raise
+
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        secure=settings.app_env == "production" or request.url.scheme == "https",
+        samesite="strict",
+        max_age=int(SESSION_TTL.total_seconds()),
+        path="/",
+    )
+    return SessionStatus(authenticated=True, csrf_token=_csrf_token(token, settings))
+
+
 @router.post(
     "/login",
     response_model=SessionStatus,
@@ -231,18 +366,22 @@ def login_owner(
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db_session)],
 ) -> SessionStatus:
-    if not settings.owner_auth_configured:
+    if settings.session_secret is None:
         raise HTTPException(status_code=503, detail="Service is not configured")
     now = datetime.now(UTC)
     db.begin()
     try:
         attempt_key = _check_login_limit(db, request, settings, now)
-        if not _verify_owner_password(
-            payload.password.get_secret_value(), settings.owner_password_hash
-        ):
+        _lock_owner_auth_state(db)
+        password_hash = _owner_password_hash(db, settings)
+        if password_hash is None:
+            raise HTTPException(status_code=503, detail="Service is not configured")
+        if not _verify_owner_password(payload.password.get_secret_value(), password_hash):
             _record_failed_login(db, attempt_key)
             raise HTTPException(status_code=401, detail="Invalid credentials")
-        _clear_failed_logins(db, attempt_key)
+        attempt = db.get(LoginAttempt, attempt_key)
+        if attempt is not None:
+            db.delete(attempt)
         token = secrets.token_urlsafe(32)
         record = AuthSession(
             id=str(uuid4()),

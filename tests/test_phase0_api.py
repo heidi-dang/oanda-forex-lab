@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from backend.api.auth import SESSION_COOKIE, SESSION_TTL, _secret, _verify_owner_password
 from backend.core.config import Settings
 from backend.main import create_app
-from backend.storage.models import AuthSession, Base
+from backend.storage.models import AuthSession, Base, OwnerCredential
 
 
 def test_malformed_unicode_password_is_rejected_without_raising() -> None:
@@ -67,6 +67,7 @@ def test_owner_session_is_not_authenticated_without_a_cookie() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"authenticated": False, "csrfToken": None}
+    assert client.get("/api/v1/auth/setup/status").json() == {"setupAvailable": False}
 
 
 def test_auth_mutations_fail_closed_without_database_configuration() -> None:
@@ -327,6 +328,137 @@ def test_public_signup_does_not_exist() -> None:
     client = TestClient(create_app(Settings(_env_file=None)))
     response = client.get("/api/v1/auth/signup")
     assert response.status_code == 404
+
+
+def test_one_time_owner_setup_saves_argon2id_hash_and_closes_setup(
+    tmp_path: Path,
+) -> None:
+    setup_token = "synthetic-owner-setup-token-" + "x" * 32
+    new_password = "new-owner-password-for-test-only"
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        session_secret="s" * 32,
+        owner_password_hash=PasswordHasher().hash("legacy-password-for-test"),
+        owner_setup_token=setup_token,
+        database_url="sqlite:///unused-by-injected-engine",
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'one-time-owner-setup.db'}")
+    Base.metadata.create_all(engine)
+    client = TestClient(
+        create_app(settings, database_engine=engine), base_url="https://lab.example"
+    )
+
+    assert client.get("/api/v1/auth/setup/status").json() == {"setupAvailable": True}
+    legacy_login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": "legacy-password-for-test"},
+    )
+    assert legacy_login.status_code == 200
+    legacy_session = client.cookies.get(SESSION_COOKIE)
+    assert legacy_session
+
+    setup = client.post(
+        "/api/v1/auth/setup",
+        headers={"Origin": "https://lab.example"},
+        json={"setupToken": setup_token, "password": new_password},
+    )
+    assert setup.status_code == 200
+    assert setup.json()["authenticated"] is True
+    assert setup_token not in setup.text
+    assert new_password not in setup.text
+    assert "owner_credentials" not in setup.text
+    assert client.get("/api/v1/auth/setup/status").json() == {"setupAvailable": False}
+    assert (
+        client.get("/api/v1/auth/me", cookies={SESSION_COOKIE: legacy_session}).json()[
+            "authenticated"
+        ]
+        is False
+    )
+
+    with Session(engine) as db:
+        owner = db.get(OwnerCredential, "owner")
+        assert owner is not None
+        assert owner.password_hash.startswith("$argon2id$")
+        assert owner.password_hash != new_password
+        assert setup_token not in owner.password_hash
+        original_password_hash = owner.password_hash
+
+    client.cookies.clear()
+    old_password_login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": "legacy-password-for-test"},
+    )
+    assert old_password_login.status_code == 401
+
+    new_password_login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://lab.example"},
+        json={"password": new_password},
+    )
+    assert new_password_login.status_code == 200
+
+    second_setup = client.post(
+        "/api/v1/auth/setup",
+        headers={"Origin": "https://lab.example"},
+        json={"setupToken": setup_token, "password": "another-new-password-for-test"},
+    )
+    assert second_setup.status_code == 409
+    with Session(engine) as db:
+        owner_after_second_attempt = db.get(OwnerCredential, "owner")
+        assert owner_after_second_attempt is not None
+        assert owner_after_second_attempt.password_hash == original_password_hash
+
+
+def test_one_time_owner_setup_rejects_wrong_token_and_short_password(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        app_public_origin="https://lab.example",
+        session_secret="s" * 32,
+        owner_setup_token="configured-setup-token-" + "x" * 32,
+        database_url="sqlite:///unused-by-injected-engine",
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'owner-setup-rejections.db'}")
+    Base.metadata.create_all(engine)
+    client = TestClient(
+        create_app(settings, database_engine=engine), base_url="https://lab.example"
+    )
+    headers = {"Origin": "https://lab.example"}
+
+    invalid_token = client.post(
+        "/api/v1/auth/setup",
+        headers=headers,
+        json={
+            "setupToken": "wrong-setup-token-" + "y" * 32,
+            "password": "valid-test-owner-password",
+        },
+    )
+    assert invalid_token.status_code == 401
+    assert "setupToken" not in invalid_token.text
+    assert "valid-test-owner-password" not in invalid_token.text
+
+    short_password = client.post(
+        "/api/v1/auth/setup",
+        headers=headers,
+        json={
+            "setupToken": settings.owner_setup_token.get_secret_value(),
+            "password": "short",
+        },
+    )
+    assert short_password.status_code == 422
+    with Session(engine) as db:
+        assert db.get(OwnerCredential, "owner") is None
+
+
+def test_owner_setup_token_requires_at_least_32_characters() -> None:
+    with pytest.raises(ValueError, match="OWNER_SETUP_TOKEN"):
+        Settings(_env_file=None, owner_setup_token="too-short")
 
 
 def test_origin_validation_rejects_scheme_mismatch_without_public_origin_setting() -> None:

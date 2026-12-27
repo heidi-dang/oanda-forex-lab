@@ -21,6 +21,7 @@ REQUIRED_TABLES = {
     "alembic_version",
     "auth_sessions",
     "login_attempts",
+    "owner_credentials",
     "market_candles",
     "dataset_manifests",
     "dataset_candles",

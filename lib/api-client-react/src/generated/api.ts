@@ -54,6 +54,8 @@ import type {
   ListStrategiesParams,
   LoginInput,
   OrderPage,
+  OwnerSetupInput,
+  OwnerSetupStatus,
   PaperAuditPage,
   PaperEventPage,
   PaperPortfolio,
@@ -544,6 +546,179 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
 
 
 
+
+export const getGetOwnerSetupStatusUrl = () => {
+
+
+
+
+  return `/api/v1/auth/setup/status`
+}
+
+/**
+ * @summary Check whether one-time owner setup is available
+ */
+export const getOwnerSetupStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<OwnerSetupStatus> => {
+
+  return customFetch<OwnerSetupStatus>(getGetOwnerSetupStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOwnerSetupStatusQueryKey = () => {
+    return [
+    `/api/v1/auth/setup/status`
+    ] as const;
+    }
+
+
+export const getGetOwnerSetupStatusQueryOptions = <TData = Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError = ErrorType<ApiErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOwnerSetupStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOwnerSetupStatus>>> = ({ signal }) => getOwnerSetupStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOwnerSetupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getOwnerSetupStatus>>>
+export type GetOwnerSetupStatusQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Check whether one-time owner setup is available */
+export function useGetOwnerSetupStatus<TData = Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError = ErrorType<ApiErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOwnerSetupStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getOwnerSetupStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Check whether one-time owner setup is available */
+export function useGetOwnerSetupStatus<TData = Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOwnerSetupStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getOwnerSetupStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Check whether one-time owner setup is available */
+export function useGetOwnerSetupStatus<TData = Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Check whether one-time owner setup is available */
+export function useGetOwnerSetupStatus<TData = Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError = ErrorType<ApiErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOwnerSetupStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOwnerSetupStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetupOwnerAccountUrl = () => {
+
+
+
+
+  return `/api/v1/auth/setup`
+}
+
+/**
+ * @summary Create the single owner account once
+ */
+export const setupOwnerAccount = async (ownerSetupInput: OwnerSetupInput, options?: Parameters<typeof customFetch>[1]): Promise<SessionStatus> => {
+
+  return customFetch<SessionStatus>(getSetupOwnerAccountUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownerSetupInput)
+  }
+);}
+
+
+
+
+
+export const getSetupOwnerAccountMutationKey = () => ['setupOwnerAccount'] as const;
+
+export const getSetupOwnerAccountMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setupOwnerAccount>>, TError,SetupOwnerAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setupOwnerAccount>>, TError,SetupOwnerAccountMutationVariables, TContext> => {
+
+const mutationKey = getSetupOwnerAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setupOwnerAccount>>, SetupOwnerAccountMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  setupOwnerAccount(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetupOwnerAccountMutationResult = NonNullable<Awaited<ReturnType<typeof setupOwnerAccount>>>
+    export type SetupOwnerAccountMutationBody = BodyType<OwnerSetupInput>
+    export type SetupOwnerAccountMutationError = ErrorType<ApiErrorResponse>
+    export type SetupOwnerAccountMutationVariables = {data: BodyType<OwnerSetupInput>}
+
+    /** @summary Create the single owner account once */
+export const useSetupOwnerAccount = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setupOwnerAccount>>, TError,SetupOwnerAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setupOwnerAccount>>,
+        TError,
+        SetupOwnerAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetupOwnerAccountMutationOptions(options), queryClient);
+    }
 
 export const getLoginOwnerUrl = () => {
 

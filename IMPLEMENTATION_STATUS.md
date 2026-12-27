@@ -900,6 +900,42 @@ review was authorized. See
   and production build passed.
 - G1 remains **INCONCLUSIVE**. The provisional fee and one-tick slippage are not
   account-calibrated; financing was excluded from this diagnostic, and the
-  public funding table covers less than the full research period. G2 has not
-  started.
+  public funding table covers less than the full research period.
+
+### G2 exploratory sensitivity (2026-12-27)
+
+- `EXECUTION_MODE=practice TRADING_STARTUP_STATE=paused BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false uv run --project . --locked python -m scripts.g2_exploratory_sensitivity --instrument AUD_USD --strategy EMA_CROSS`: completed successfully as an exploratory diagnostic.
+- Every simulated ledger reconciled; the 1.5x training-cost scenario was
+  present, and the 2x validation drawdown stayed within its cap. The validation
+  expectancy was not positive at 1.5x, and the minimum trade count was not met.
+- Holdout remained sealed, account-specific pricing was not verified, financing
+  was not included, and broker order submission remained disabled.
+- G1 and G2 remain **INCONCLUSIVE**. This run is not an acceptance result and
+  does not approve any strategy for Practice execution.
+
+### One-time owner setup (2026-12-27)
+
+- Added a server-side, token-gated one-time owner setup flow. The API generates
+  an Argon2id hash, stores it in the singleton owner credential row, closes
+  setup after the first claim, revokes any earlier owner sessions, and
+  authenticates the new owner.
+- A configured `OWNER_SETUP_TOKEN` must contain at least 32 characters and is
+  compared in constant time. The token and password are never persisted or
+  returned. Existing `OWNER_PASSWORD_HASH` remains a login fallback until the
+  database credential exists.
+- The sign-in screen shows the setup form only when the API reports that the
+  token is configured and no owner credential exists. No open signup or
+  password-recovery endpoint was added.
+- `bash scripts/verify.sh`: PASS — Ruff, formatting, mypy, OpenAPI contract,
+  312 tests passed with 11 PostgreSQL-only tests skipped locally, 84.80%
+  combined coverage, dependency audit, migration upgrade/downgrade,
+  typechecks, and production build.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: PASS — 13 browser
+  tests, including setup-form behavior. `pnpm --filter
+  @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS — one full-stack
+  browser flow; the complete Alembic chain, including `0015_owner_credentials`,
+  upgraded a temporary SQLite database.
+- `OWNER_SETUP_TOKEN` has not yet been configured for the development app, so
+  the live setup form has not been exercised against its persistent database.
+- No deployment, merge, live trading, or broker order occurred.
 

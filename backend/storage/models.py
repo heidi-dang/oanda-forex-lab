@@ -38,6 +38,17 @@ class AuthSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class OwnerCredential(Base):
+    __tablename__ = "owner_credentials"
+    __table_args__ = (
+        CheckConstraint("owner_key = 'owner'", name="ck_owner_credentials_single_owner"),
+    )
+
+    owner_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 

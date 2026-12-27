@@ -241,6 +241,27 @@ def test_backtest_report_is_deterministic_and_holdout_is_sealed_by_default() -> 
     }
 
 
+def test_backtest_cost_replay_reconciles_with_stressed_high_precision_conversion() -> None:
+    costs = make_costs().model_copy(
+        update={"quote_to_account_rate": Decimal("1.234567890123456789012345")}
+    )
+
+    report = run_backtest(
+        make_batch(),
+        CycleStrategy(),
+        make_spec(),
+        costs,
+        make_request(),
+    )
+
+    visible_cases = tuple(
+        case for split in report.split_reports if split.visible for case in split.cases
+    )
+    assert visible_cases
+    assert all(case.strategy_accounting.passed for case in visible_cases)
+    assert all(case.no_trade_accounting.passed for case in visible_cases)
+
+
 def test_holdout_suffix_changes_do_not_change_visible_results_or_exports() -> None:
     original = make_batch(300)
     cutoff = build_chronological_splits(original).holdout.start_index

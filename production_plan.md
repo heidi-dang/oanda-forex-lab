@@ -120,6 +120,8 @@ OANDA_PRACTICE_ACCOUNT_ID=
 DATABASE_URL=
 SESSION_SECRET=
 OWNER_PASSWORD_HASH=
+# Optional first-owner bootstrap token (remove after setup).
+# OWNER_SETUP_TOKEN=
 APP_PUBLIC_ORIGIN=
 LOG_LEVEL=INFO
 ```
@@ -128,7 +130,7 @@ LOG_LEVEL=INFO
 - Fixed Practice REST origin: `https://api-fxpractice.oanda.com`. Fixed streaming origin: `https://stream-fxpractice.oanda.com`. Use validated relative endpoint paths; no caller-supplied URLs, no redirect following; TLS verification enabled. No general proxy or arbitrary HTTP endpoint.
 - Startup: verify account appears in Practice account list and exactly matches configured ID, account currency and metadata. Require a dedicated Practice account not used by unrelated bots or manual trading. Account list access does not imply the token is read-only; treat it as high privilege.
 - Use separate development and published deployment secrets; never copy real data/tokens to test fixtures. No front-end env variables containing broker token. If missing Practice credentials, show offline/simulation mode or failed readiness; don't attempt a fallback broker.
-- Owner auth: single-user app, Argon2id password hash set by local setup utility (never hardcode a password); signed or opaque server-side session, Secure/HttpOnly/SameSite cookies in HTTPS deployment, short idle expiry, logout/revocation, CSRF token plus origin validation on mutations; enforce HTTPS trusted proxy handling narrowly; no wildcard CORS. Rate-limit login and commands; use generic login errors. Optional MFA via vetted provider if affordable. No open registration, guest trading or unauthenticated admin endpoints.
+- Owner auth: single-user app; optional first-owner bootstrap requires a server-side `OWNER_SETUP_TOKEN` of at least 32 characters and can succeed only once. Generate an Argon2id password hash on the server and store it in the database; never hardcode or log a password or setup token. The database credential takes precedence over the legacy `OWNER_PASSWORD_HASH` fallback. Use Secure/HttpOnly/SameSite cookies in HTTPS deployment, short session expiry, logout/revocation, CSRF token plus origin validation on mutations; enforce HTTPS trusted proxy handling narrowly; no wildcard CORS. Rate-limit login and setup; use generic login errors. Optional MFA via vetted provider if affordable. No open registration, guest trading or unauthenticated admin endpoints.
 - Never return raw broker requests, stack traces, tokens, cookies, connection strings or full account IDs. Redact headers and exception payloads. Log only masked accounts and internal job/intent IDs. Scrub all CI output; enable secret scanning, dependency audit. On accidental exposure, pause, revoke token at OANDA, replace secrets and reconcile.
 - All UI command mutations authenticated, CSRF-protected, audited, idempotent by request ID. Confirm arm and flatten separately, require recent authentication for sensitive commands.
 

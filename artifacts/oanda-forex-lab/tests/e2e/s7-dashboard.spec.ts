@@ -117,6 +117,7 @@ async function installWorkspaceApi(
     const method = request.method();
 
     if (path === '/api/healthz') return json(route, { status: 'ok' });
+    if (path === '/api/v1/auth/setup/status') return json(route, { setupAvailable: false });
     if (path === '/api/v1/auth/me') return json(route, { authenticated, csrfToken: authenticated ? 'synthetic-csrf' : null });
     if (path === '/api/v1/auth/login' && method === 'POST') {
       authenticated = true;

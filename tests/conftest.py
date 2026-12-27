@@ -80,6 +80,7 @@ def isolate_application_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "ALERTS_ENABLED",
         "SESSION_SECRET",
         "OWNER_PASSWORD_HASH",
+        "OWNER_SETUP_TOKEN",
         "APP_PUBLIC_ORIGIN",
         "LOG_LEVEL",
     ):

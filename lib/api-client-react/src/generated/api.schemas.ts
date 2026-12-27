@@ -853,6 +853,23 @@ export interface LoginInput {
   password: string;
 }
 
+export interface OwnerSetupInput {
+  /**
+     * @minLength 32
+     * @maxLength 1024
+     */
+  setupToken: string;
+  /**
+     * @minLength 12
+     * @maxLength 1024
+     */
+  password: string;
+}
+
+export interface OwnerSetupStatus {
+  setupAvailable: boolean;
+}
+
 export type EngineStatusMode = typeof EngineStatusMode[keyof typeof EngineStatusMode];
 
 

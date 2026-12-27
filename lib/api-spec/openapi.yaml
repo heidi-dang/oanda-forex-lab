@@ -101,6 +101,55 @@ paths:
                 $ref: "#/components/schemas/SessionStatus"
         default:
           $ref: "#/components/responses/ApiError"
+  /v1/auth/setup/status:
+    get:
+      operationId: getOwnerSetupStatus
+      tags: [auth]
+      summary: Check whether one-time owner setup is available
+      responses:
+        "200":
+          description: Whether the token-gated one-time setup can be completed.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerSetupStatus"
+        default:
+          $ref: "#/components/responses/ApiError"
+  /v1/auth/setup:
+    post:
+      operationId: setupOwnerAccount
+      tags: [auth]
+      summary: Create the single owner account once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnerSetupInput"
+      responses:
+        "200":
+          description: Owner credential created and a session started.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionStatus"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "409":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/auth/login:
     post:
       operationId: loginOwner
@@ -2167,6 +2216,24 @@ components:
           minLength: 1
           maxLength: 1024
       required: [password]
+    OwnerSetupInput:
+      type: object
+      properties:
+        setupToken:
+          type: string
+          minLength: 32
+          maxLength: 1024
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+      required: [setupToken, password]
+    OwnerSetupStatus:
+      type: object
+      properties:
+        setupAvailable:
+          type: boolean
+      required: [setupAvailable]
     EngineStatus:
       type: object
       properties:

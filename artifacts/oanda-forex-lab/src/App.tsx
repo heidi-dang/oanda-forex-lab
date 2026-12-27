@@ -13,15 +13,19 @@ import {
 } from 'lucide-react';
 import {
   getGetCurrentSessionQueryKey,
+  getGetOwnerSetupStatusQueryKey,
   getHealthCheckQueryKey,
   getGetSystemStatusQueryKey,
   getReadinessCheckQueryKey,
   useGetCurrentSession,
+  useGetOwnerSetupStatus,
   useGetSystemStatus,
   useHealthCheck,
   useLoginOwner,
+  useSetupOwnerAccount,
   useReadinessCheck,
   type LoginInput,
+  type OwnerSetupInput,
   type SessionStatus,
 } from '@workspace/api-client-react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
@@ -168,9 +172,16 @@ function SignIn() {
   const [, setLocation] = useLocation();
   const queryClientInstance = useQueryClient();
   const session = useGetCurrentSession({ query: { queryKey: getGetCurrentSessionQueryKey() } });
+  const setupStatus = useGetOwnerSetupStatus({
+    query: { queryKey: getGetOwnerSetupStatusQueryKey() },
+  });
   const login = useLoginOwner();
+  const ownerSetup = useSetupOwnerAccount();
   const [password, setPassword] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [formError, setFormError] = useState('');
+  const setupAvailable = setupStatus.data?.setupAvailable === true;
+  const authPending = setupAvailable ? ownerSetup.isPending : login.isPending;
 
   useEffect(() => {
     if (session.data?.authenticated) setLocation('/dashboard', { replace: true });
@@ -179,20 +190,30 @@ function SignIn() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
-    const credentials: LoginInput = { password };
     try {
-      const result = await login.mutateAsync({ data: credentials });
+      const result = setupAvailable
+        ? await ownerSetup.mutateAsync({
+            data: { setupToken, password } satisfies OwnerSetupInput,
+          })
+        : await login.mutateAsync({ data: { password } satisfies LoginInput });
       if (result.authenticated) {
         await queryClientInstance.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() });
+        await queryClientInstance.invalidateQueries({ queryKey: getGetOwnerSetupStatusQueryKey() });
         setLocation('/dashboard', { replace: true });
       } else {
         setFormError('The service did not establish an authenticated session.');
       }
     } catch {
-      setFormError('Sign in was not completed. Check the details or try again.');
+      setFormError(
+        setupAvailable
+          ? 'Owner setup was not completed. Check the token and try again.'
+          : 'Sign in was not completed. Check the details or try again.',
+      );
     } finally {
       setPassword('');
+      setSetupToken('');
       login.reset();
+      ownerSetup.reset();
       queryClientInstance.getMutationCache().clear();
     }
   };
@@ -204,23 +225,33 @@ function SignIn() {
         <section className="auth-aside">
           <p className="eyebrow">OWNER ACCESS</p>
           <h1 className="serif">A measured<br />space for<br /><em>research.</em></h1>
-          <div className="access-note"><LockKeyhole size={17} /><p>Access is restricted to the workspace owner. There is no public registration.</p></div>
+          <div className="access-note"><LockKeyhole size={17} /><p>Access is restricted to the workspace owner. Initial setup is one-time and requires a private token.</p></div>
           <div className="access-rule"><span />SESSION SECURITY<span /></div>
         </section>
         <section className="auth-panel">
           <div className="auth-panel-top"><span className="auth-icon"><LockKeyhole size={19} /></span><span className="eyebrow">SECURE SESSION</span></div>
-          <h2>Sign in</h2>
-          <p className="auth-description">Use your owner account to continue to the private workspace.</p>
+          <h2>{setupAvailable ? 'Set up owner access' : 'Sign in'}</h2>
+          <p className="auth-description">
+            {setupAvailable
+              ? 'Complete the one-time setup. The server generates and stores the password hash.'
+              : 'Use your owner account to continue to the private workspace.'}
+          </p>
           {session.isLoading && <div className="session-check" role="status"><span className="mini-spinner" /> Checking existing session…</div>}
+          {setupStatus.isLoading && <div className="session-check" role="status"><span className="mini-spinner" /> Checking owner setup…</div>}
+          {setupStatus.isError && <QueryNotice title="Setup status unavailable" detail="You may still attempt sign in. The server will determine access." onRetry={() => void setupStatus.refetch()} />}
           {session.isError && <QueryNotice title="Session check unavailable" detail="You may still attempt sign in. The server will determine access." onRetry={() => void session.refetch()} />}
-          <form onSubmit={submit} className="signin-form">
-            <label htmlFor="owner-password">Owner password</label>
-            <input id="owner-password" type="password" autoComplete="current-password" required minLength={1} maxLength={1024} value={password} onChange={(event) => setPassword(event.target.value)} data-testid="input-password" />
-            {(formError || login.isError) && <p className="form-error" role="alert"><CircleAlert size={16} />{formError || 'Sign in was not completed. Please try again.'}</p>}
-            <button type="submit" className="button-primary signin-submit" disabled={login.isPending} data-testid="button-submit-login">
-              {login.isPending ? <><span className="mini-spinner light" /> Verifying…</> : <>Continue securely <ArrowRight size={17} /></>}
+          {(!setupStatus.isLoading || setupStatus.isError) && <form onSubmit={submit} className="signin-form">
+            {setupAvailable && <>
+              <label htmlFor="owner-setup-token">One-time setup token</label>
+              <input id="owner-setup-token" type="password" autoComplete="off" required minLength={32} maxLength={1024} value={setupToken} onChange={(event) => setSetupToken(event.target.value)} data-testid="input-setup-token" />
+            </>}
+            <label htmlFor="owner-password">{setupAvailable ? 'New owner password' : 'Owner password'}</label>
+            <input id="owner-password" type="password" autoComplete={setupAvailable ? 'new-password' : 'current-password'} required minLength={setupAvailable ? 12 : 1} maxLength={1024} value={password} onChange={(event) => setPassword(event.target.value)} data-testid="input-password" />
+            {(formError || login.isError || ownerSetup.isError) && <p className="form-error" role="alert"><CircleAlert size={16} />{formError || (setupAvailable ? 'Owner setup was not completed. Please try again.' : 'Sign in was not completed. Please try again.')}</p>}
+            <button type="submit" className="button-primary signin-submit" disabled={authPending} data-testid={setupAvailable ? 'button-submit-owner-setup' : 'button-submit-login'}>
+              {authPending ? <><span className="mini-spinner light" /> {setupAvailable ? 'Setting up…' : 'Verifying…'}</> : <>{setupAvailable ? 'Create owner account' : 'Continue securely'} <ArrowRight size={17} /></>}
             </button>
-          </form>
+          </form>}
           <div className="form-footnote"><ShieldCheck size={16} /><span>Credentials are sent to the authentication service and are not saved in this browser.</span></div>
           <div className="signin-divider"><span /><span className="mono">PRIVATE · OWNER ONLY</span><span /></div>
         </section>

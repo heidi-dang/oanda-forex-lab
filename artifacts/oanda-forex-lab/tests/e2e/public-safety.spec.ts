@@ -74,6 +74,13 @@ test('public landing page reports the fail-closed safety state without broker eg
 
 test('failed sign-in clears the password field after the server response', async ({ page }) => {
   const syntheticPassword = 'SYNTHETIC-AUTH-TEST-ONLY';
+  await page.route('**/api/v1/auth/setup/status', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ setupAvailable: false }),
+    });
+  });
   await page.route('**/api/v1/auth/me', async (route) => {
     await route.fulfill({
       status: 200,
@@ -102,6 +109,52 @@ test('failed sign-in clears the password field after the server response', async
   await expect(page.getByRole('alert')).toContainText('Sign in was not completed');
 });
 
+test('one-time owner setup appears only when the API enables it', async ({ page }) => {
+  const setupToken = 'SYNTHETIC-OWNER-SETUP-TOKEN-ONLY-FOR-THIS-TEST';
+  const newPassword = 'SYNTHETIC-NEW-OWNER-PASSWORD-ONLY-FOR-THIS-TEST';
+  let authenticated = false;
+
+  await page.route('**/api/v1/auth/setup/status', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ setupAvailable: true }),
+    });
+  });
+  await page.route('**/api/v1/auth/me', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        authenticated,
+        csrfToken: authenticated ? 'synthetic-owner-setup-csrf' : null,
+      }),
+    });
+  });
+  await page.route('**/api/v1/auth/setup', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      setupToken,
+      password: newPassword,
+    });
+    authenticated = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        authenticated: true,
+        csrfToken: 'synthetic-owner-setup-csrf',
+      }),
+    });
+  });
+
+  await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { name: 'Set up owner access' })).toBeVisible();
+  await page.getByTestId('input-setup-token').fill(setupToken);
+  await page.getByTestId('input-password').fill(newPassword);
+  await page.getByTestId('button-submit-owner-setup').click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
 test('logout and re-login do not display the previous authenticated cache', async ({ page }) => {
   let authenticated = false;
   let loginCount = 0;
@@ -109,6 +162,13 @@ test('logout and re-login do not display the previous authenticated cache', asyn
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/setup/status') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ setupAvailable: false }),
+      });
+    }
     if (path === '/api/v1/auth/me') {
       await route.fulfill({
         status: 200,

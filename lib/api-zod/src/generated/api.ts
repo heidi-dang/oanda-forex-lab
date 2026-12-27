@@ -80,6 +80,36 @@ export const GetCurrentSessionResponse = zod.object({
 
 
 /**
+ * @summary Check whether one-time owner setup is available
+ */
+export const GetOwnerSetupStatusResponse = zod.object({
+  "setupAvailable": zod.boolean()
+})
+
+
+/**
+ * @summary Create the single owner account once
+ */
+export const setupOwnerAccountBodySetupTokenMin = 32;
+export const setupOwnerAccountBodySetupTokenMax = 1024;
+
+export const setupOwnerAccountBodyPasswordMin = 12;
+export const setupOwnerAccountBodyPasswordMax = 1024;
+
+
+
+export const SetupOwnerAccountBody = zod.object({
+  "setupToken": zod.string().min(setupOwnerAccountBodySetupTokenMin).max(setupOwnerAccountBodySetupTokenMax),
+  "password": zod.string().min(setupOwnerAccountBodyPasswordMin).max(setupOwnerAccountBodyPasswordMax)
+})
+
+export const SetupOwnerAccountResponse = zod.object({
+  "authenticated": zod.boolean(),
+  "csrfToken": zod.string().nullable()
+})
+
+
+/**
  * @summary Start an owner session
  */
 export const loginOwnerBodyPasswordMin = 1;

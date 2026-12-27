@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     alerts_enabled: bool = False
     session_secret: SecretStr | None = Field(default=None, repr=False)
     owner_password_hash: SecretStr | None = Field(default=None, repr=False)
+    owner_setup_token: SecretStr | None = Field(default=None, repr=False)
     app_public_origin: str | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
@@ -55,6 +56,11 @@ class Settings(BaseSettings):
     def enforce_safe_startup(self) -> Settings:
         if self.session_secret is not None and len(self.session_secret.get_secret_value()) < 32:
             raise ValueError("SESSION_SECRET must contain at least 32 characters")
+        if (
+            self.owner_setup_token is not None
+            and len(self.owner_setup_token.get_secret_value()) < 32
+        ):
+            raise ValueError("OWNER_SETUP_TOKEN must contain at least 32 characters")
         if (
             self.practice_account_hash_key is not None
             and len(self.practice_account_hash_key.get_secret_value()) < 32
@@ -105,11 +111,12 @@ class Settings(BaseSettings):
                 for name, value in (
                     ("DATABASE_URL", self.database_url),
                     ("SESSION_SECRET", self.session_secret),
-                    ("OWNER_PASSWORD_HASH", self.owner_password_hash),
                     ("APP_PUBLIC_ORIGIN", self.app_public_origin),
                 )
                 if value is None
             ]
+            if self.owner_password_hash is None and self.owner_setup_token is None:
+                missing.append("OWNER_PASSWORD_HASH or OWNER_SETUP_TOKEN")
             if missing:
                 raise ValueError("Required production settings are missing")
         return self
@@ -130,7 +137,7 @@ class Settings(BaseSettings):
         return (
             self.database_url is not None
             and self.session_secret is not None
-            and self.owner_password_hash is not None
+            and (self.owner_password_hash is not None or self.owner_setup_token is not None)
         )
 
     @property
