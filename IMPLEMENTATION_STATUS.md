@@ -216,8 +216,47 @@ No Practice credentials are required for development or offline tests.
 ## Release constraints
 
 - Nothing in this project enables real-money trading.
-- No deployment or Practice order execution has been approved.
+- Owner approval now covers the Practice order capability in development only.
+  Development is configured for `practice`, startup `paused`, and
+  `BROKER_ORDER_SUBMISSION_ENABLED=true`; no order has been sent. Production
+  remains untouched.
 - Each later phase remains blocked until its own acceptance gate passes.
+
+## Development Practice setup (2026-12-27)
+
+- The owner authorized development-only Practice order capability and confirmed
+  that the demo account is dedicated to this application.
+- A read-only account-detail GET found no `mt4AccountID`. OANDA's account
+  reference documents that field as present only for MT4-associated accounts;
+  its order schema prohibits `clientExtensions` on those accounts. The selected
+  non-MT4 account therefore passes the app's client-correlation compatibility
+  gate. No order request was sent.
+- `OWNER_PASSWORD_HASH` and `PRACTICE_ACCOUNT_HASH_KEY` were added through
+  Replit Secrets. The API started successfully without displaying either value.
+- The development database moved from `0002_market_data` to
+  `0014_alert_delivery` through the reviewed Alembic chain. Alembic and the
+  Replit development database both reported `0014_alert_delivery` at head.
+  Existing application tables were empty before the upgrade; production was
+  not accessed.
+- Configuration precheck passed for Practice mode, explicit owner approval,
+  dedicated account, client correlation, owner authentication, PostgreSQL,
+  Practice credentials, and stable account identity. Startup remained paused.
+- `GET /api/v1/health/ready`: HTTP 200; `ready=true`, `state=paused`,
+  `brokerOrderSubmissionEnabled=true`, no readiness reasons.
+- `GET /api/v1/system/status`: HTTP 200; `mode=practice`, `state=paused`,
+  Practice credentials configured, order submission enabled. Research and
+  paper workers report unavailable in Practice mode; readiness does not require
+  the simulation-only workers for this mode.
+- With the test process explicitly forced to simulation and submission off,
+  `bash scripts/verify.sh` passed: 298 passed, 11 PostgreSQL integration cases
+  skipped because no test PostgreSQL URL was supplied, and two deprecation
+  warnings. Lint, formatting, mypy, OpenAPI contract, dependency audit,
+  migrations, typechecks, and frontend build passed.
+- This enables the development order path only. No Practice order has been
+  submitted and no broker POST has been tested. The app currently has no
+  user-facing/API order-intent creation or dispatch route, so the enabled switch
+  does not yet provide a usable order-entry flow. G3 forward validation has not
+  started, and production remains disabled and undeployed.
 
 ## Audit remediation roadmap stages
 

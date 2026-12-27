@@ -1,4 +1,4 @@
-modules = ["nodejs-24", "python-3.12"]
+modules = ["nodejs-24", "python-3.12", "postgresql-16"]
 
 [deployment]
 router = "application"
@@ -34,3 +34,13 @@ externalPort = 8081
 [[ports]]
 localPort = 20044
 externalPort = 80
+
+[userenv]
+
+[userenv.development]
+BROKER_ORDER_SUBMISSION_ENABLED = "true"
+EXECUTION_MODE = "practice"
+PRACTICE_ACCOUNT_IS_DEDICATED = "true"
+PRACTICE_CLIENT_EXTENSIONS_SUPPORTED = "true"
+PRACTICE_ORDER_SUBMISSION_APPROVED = "true"
+TRADING_STARTUP_STATE = "paused"

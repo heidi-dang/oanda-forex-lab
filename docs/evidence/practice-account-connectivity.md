@@ -17,7 +17,29 @@
 - The test process loaded credentials only from Replit Secrets and did not read
   the chat message. Rotate the chat-exposed token if it matches the stored
   secret.
-- This check confirms read-only Practice account authorization only. It does
-  not verify order submission, production operations, or live-trading behavior;
-  broker submissions remain disabled and the app remains simulation-only by
-  default.
+- The owner later authorized enabling the development-only Practice order
+  capability and confirmed the account is dedicated to this application. A
+  second GET of the configured account detail confirmed no `mt4AccountID` was
+  present; the ID and response body were not printed or retained.
+- OANDA documents that `mt4AccountID` is present only for MT4-associated
+  accounts and prohibits `clientExtensions` on those accounts:
+  https://developer.oanda.com/rest-live-v20/account-df/
+  https://developer.oanda.com/rest-live-v20/order-df/
+- Development Replit Secrets now include the owner password hash and stable
+  account-identity key; their values were not read, printed, or committed.
+  Development PostgreSQL was upgraded from `0002_market_data` to
+  `0014_alert_delivery`, and the API was restarted.
+- Development configuration is now `execution_mode="practice"`,
+  `trading_startup_state="paused"`, and
+  `broker_order_submission_enabled=true`, with owner approval, account
+  dedication, and client-correlation gates enabled. `/api/v1/health/ready`
+  returned HTTP 200 with `ready=true`, `state=paused`, and no reasons.
+- The offline verification command passed with broker submission explicitly
+  disabled in its test process: 298 tests passed, 11 PostgreSQL integration
+  cases were skipped because no test PostgreSQL URL was supplied, and two
+  deprecation warnings were reported. Frontend typechecks and build passed.
+- This enables the development Practice order path only. No broker POST or
+  Practice order was sent. The app has no user-facing/API order-intent creation
+  or dispatch route, so a demo order cannot yet be initiated from the app.
+  Actual order submission, G3 forward validation, production operations,
+  deployment, and live trading remain unverified or prohibited as documented.
