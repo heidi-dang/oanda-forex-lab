@@ -165,6 +165,11 @@ provider.
 - `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12 tests.
   `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: **PASS** —
   1 authenticated API/browser test.
+- Implementation commit `ce1fedcd6dd9d0a1b33ca8118dcf215a77b090d4` passed
+  exact-head GitHub Actions run
+  [52065266189](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52065266189),
+  including hosted PostgreSQL checks, both browser suites, audits, and the
+  secret scan.
 - The development preview returns queue `unknown` without a configured
   database, while reporting broker order submission disabled. This is expected.
 - No migration, broker access, email, deployment, production database access,
