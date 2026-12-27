@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 
 from fastapi import HTTPException, Request
+from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,7 +23,12 @@ def normalize_database_url(value: str) -> str:
 def create_database_engine(settings: Settings) -> Engine | None:
     if settings.database_url is None:
         return None
-    database_url = normalize_database_url(settings.database_url.get_secret_value())
+    return create_database_engine_from_url(settings.database_url)
+
+
+def create_database_engine_from_url(database_url_secret: SecretStr) -> Engine:
+    """Create an engine from a secret URL without loading unrelated app settings."""
+    database_url = normalize_database_url(database_url_secret.get_secret_value())
     engine_options: dict[str, object] = {
         "pool_pre_ping": True,
         "hide_parameters": True,

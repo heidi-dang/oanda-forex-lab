@@ -29,6 +29,8 @@ test('public landing page reports the fail-closed safety state without broker eg
         state: 'paused',
         reasons: ['owner_auth_not_configured'],
         brokerOrderSubmissionEnabled: false,
+        researchWorkerReady: false,
+        paperWorkerReady: false,
       },
       '/api/v1/system/status': {
         mode: 'simulation',
@@ -36,6 +38,8 @@ test('public landing page reports the fail-closed safety state without broker eg
         practiceCredentialsConfigured: false,
         brokerOrderSubmissionEnabled: false,
         brokerAdapterImplemented: true,
+        researchWorkerReady: false,
+        paperWorkerReady: false,
         updatedAt: '2026-12-25T00:00:00Z',
       },
     };
@@ -125,6 +129,8 @@ test('logout and re-login do not display the previous authenticated cache', asyn
           practiceCredentialsConfigured: false,
           brokerOrderSubmissionEnabled: false,
           brokerAdapterImplemented: true,
+          researchWorkerReady: false,
+          paperWorkerReady: false,
           updatedAt: '2026-12-25T00:00:00Z',
         }),
       });
@@ -187,6 +193,8 @@ test('logout and re-login do not display the previous authenticated cache', asyn
           state: 'paused',
           reasons: ['synthetic_test'],
           brokerOrderSubmissionEnabled: false,
+          researchWorkerReady: false,
+          paperWorkerReady: false,
         }),
       });
       return;

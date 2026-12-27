@@ -53,6 +53,7 @@ from backend.storage.models import (
     RiskPolicyVersionRecord,
     StrategyVersionRecord,
 )
+from backend.workers.health import simulation_worker_status
 
 router = APIRouter(prefix="/api/v1", tags=["research"])
 
@@ -297,10 +298,12 @@ def create_research_job(
     except JobLimit:
         raise HTTPException(status_code=429, detail="Research job limit reached") from None
     settings: Settings = http_request.app.state.settings
-    if settings.app_env != "test" and not getattr(
-        http_request.app.state, "research_worker_ready", False
-    ):
-        _unavailable()
+    if settings.app_env != "test":
+        research_ready, _paper_ready = simulation_worker_status(
+            settings, http_request.app.state.database_engine
+        )
+        if not research_ready:
+            _unavailable()
     manifest = db.get(DatasetManifestRecord, payload.dataset_hash)
     if manifest is None or manifest.quality_status != "complete":
         raise HTTPException(status_code=404, detail="Validated dataset not found")

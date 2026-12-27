@@ -24,7 +24,9 @@ export const ReadinessCheckResponse = zod.object({
   "ready": zod.boolean(),
   "state": zod.enum(['paused', 'armed', 'fault', 'unavailable']),
   "reasons": zod.array(zod.string()),
-  "brokerOrderSubmissionEnabled": zod.boolean()
+  "brokerOrderSubmissionEnabled": zod.boolean(),
+  "researchWorkerReady": zod.boolean(),
+  "paperWorkerReady": zod.boolean()
 })
 
 
@@ -37,6 +39,8 @@ export const GetSystemStatusResponse = zod.object({
   "practiceCredentialsConfigured": zod.boolean(),
   "brokerOrderSubmissionEnabled": zod.boolean(),
   "brokerAdapterImplemented": zod.boolean(),
+  "researchWorkerReady": zod.boolean(),
+  "paperWorkerReady": zod.boolean(),
   "updatedAt": zod.coerce.date()
 })
 

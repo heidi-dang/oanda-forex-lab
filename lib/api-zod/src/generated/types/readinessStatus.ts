@@ -12,4 +12,6 @@ export interface ReadinessStatus {
   state: ReadinessStatusState;
   reasons: string[];
   brokerOrderSubmissionEnabled: boolean;
+  researchWorkerReady: boolean;
+  paperWorkerReady: boolean;
 }

@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.core.config import Settings
 from backend.core.identity import practice_account_hash
 from backend.storage.models import PracticeRuntimeControl
+from backend.workers.health import simulation_worker_status
 
 RuntimeState = Literal["paused", "armed", "fault", "unavailable"]
 RECONCILIATION_MAX_AGE = timedelta(seconds=15)
@@ -62,6 +63,8 @@ class SystemStatus(BaseModel):
     practice_credentials_configured: bool
     broker_order_submission_enabled: bool
     broker_adapter_implemented: bool
+    research_worker_ready: bool
+    paper_worker_ready: bool
     updated_at: datetime
 
 
@@ -72,6 +75,8 @@ class ReadinessStatus(BaseModel):
     state: RuntimeState
     reasons: list[str]
     broker_order_submission_enabled: bool
+    research_worker_ready: bool
+    paper_worker_ready: bool
 
 
 def _control_state(
@@ -126,18 +131,22 @@ def _runtime_state(
 
 def get_system_status(settings: Settings, engine: Engine | None = None) -> SystemStatus:
     control = _control_state(settings, engine)
+    research_ready, paper_ready = simulation_worker_status(settings, engine)
     return SystemStatus(
         mode=settings.execution_mode,
         state=_runtime_state(settings, control),
         practice_credentials_configured=settings.practice_credentials_configured,
         broker_order_submission_enabled=settings.broker_order_submission_enabled,
         broker_adapter_implemented=True,
+        research_worker_ready=research_ready,
+        paper_worker_ready=paper_ready,
         updated_at=datetime.now(UTC),
     )
 
 
 def get_readiness_status(settings: Settings, engine: Engine | None = None) -> ReadinessStatus:
     reasons: list[str] = []
+    research_ready, paper_ready = simulation_worker_status(settings, engine)
     control: tuple[RuntimeState, bool, datetime | None] = ("unavailable", False, None)
     if not settings.owner_auth_configured:
         reasons.append("owner_auth_not_configured")
@@ -161,6 +170,11 @@ def get_readiness_status(settings: Settings, engine: Engine | None = None) -> Re
         except SQLAlchemyError:
             reasons.append("database_unavailable")
     state = _runtime_state(settings, control)
+    if settings.execution_mode == "simulation" and settings.app_env != "test":
+        if not research_ready:
+            reasons.append("research_worker_unavailable")
+        if not paper_ready:
+            reasons.append("paper_worker_unavailable")
     if settings.execution_mode == "practice":
         if not settings.practice_credentials_configured:
             reasons.append("practice_credentials_unavailable")
@@ -175,4 +189,6 @@ def get_readiness_status(settings: Settings, engine: Engine | None = None) -> Re
         state=state,
         reasons=reasons,
         broker_order_submission_enabled=settings.broker_order_submission_enabled,
+        research_worker_ready=research_ready,
+        paper_worker_ready=paper_ready,
     )

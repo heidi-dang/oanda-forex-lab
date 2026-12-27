@@ -2042,7 +2042,17 @@ components:
             type: string
         brokerOrderSubmissionEnabled:
           type: boolean
-      required: [ready, state, reasons, brokerOrderSubmissionEnabled]
+        researchWorkerReady:
+          type: boolean
+        paperWorkerReady:
+          type: boolean
+      required:
+        - ready
+        - state
+        - reasons
+        - brokerOrderSubmissionEnabled
+        - researchWorkerReady
+        - paperWorkerReady
     SystemStatus:
       type: object
       properties:
@@ -2058,6 +2068,10 @@ components:
           type: boolean
         brokerAdapterImplemented:
           type: boolean
+        researchWorkerReady:
+          type: boolean
+        paperWorkerReady:
+          type: boolean
         updatedAt:
           type: string
           format: date-time
@@ -2067,6 +2081,8 @@ components:
         - practiceCredentialsConfigured
         - brokerOrderSubmissionEnabled
         - brokerAdapterImplemented
+        - researchWorkerReady
+        - paperWorkerReady
         - updatedAt
     SessionStatus:
       type: object

@@ -13,7 +13,7 @@ No Practice credentials are required for development or offline tests.
 | 3 | Historical backtesting and reports | Leakage and accounting tests | PASS |
 | 4 | Practice executor, reconciliation, recovery | Fault-injection and duplicate-prevention tests | PASS |
 | 5 | Mobile dashboard and audit controls | Responsive end-to-end flows | Engineering PASS; owner review pending |
-| 6 | Integration, hardening, operations, deployment | Full release checklist | BLOCKED — production worker, alerting, backup/restore, independent review, and owner approval remain |
+| 6 | Integration, hardening, operations, deployment | Full release checklist | BLOCKED — worker code is implemented; production supervision, alerting, backup/restore, independent review, and owner approval remain |
 | 7 | Independent forward validation | Evidence review; no live unlock | Not started; not authorized |
 
 ## Final remediation stages
@@ -617,11 +617,11 @@ blocked by their dependencies.
   `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS — 1
   authenticated test. Both were rerun after the dependency update and before
   the docs-only runbook changes.
-- Security scans on the current working tree: dependency audit 0 findings;
-  SAST 0 findings (`incomplete: false`); HoundDog 0 findings. The Node
-  production audit reports no known vulnerabilities. The earlier two moderate
-  `postcss-selector-parser` findings are resolved by a targeted pnpm override
-  to 6.1.6, the latest safe compatible 6.x release.
+- At the accepted S8 head, Replit dependency audit, SAST, and HoundDog reported
+  0 findings; the Node production audit reported no known vulnerabilities.
+  Those Replit scans were not rerun for the worker follow-up. The follow-up
+  changes no package dependencies; its exact-head CI will rerun the repository's
+  automated dependency and secret checks.
 - Exact implementation SHA
   `90407e739f2bec61bbae8b5da22c5b5685a158f0` passed GitHub Actions
   [51963987685](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/51963987685):
@@ -636,8 +636,41 @@ blocked by their dependencies.
   See [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md).
 
 **S8 development evidence: PASS. Production operations/release gate: BLOCKED.**
-The application has no separate production worker or external alert channel,
-and no deployment or independent owner review was authorized. See
+The separate simulation worker and worker-aware API status are implemented, but
+the worker is not deployed under a production supervisor, there is no external
+alert channel, and no deployment or independent owner review was authorized. See
 [`docs/evidence/S8.md`](docs/evidence/S8.md) and
 [`FINAL_ACCEPTANCE.md`](FINAL_ACCEPTANCE.md) for the finding-by-finding result.
+
+### Supervised simulation worker follow-up
+
+- Scope: give research and local-paper jobs a separately runnable,
+  simulation-only process, fail API readiness closed when the worker is absent,
+  and prevent duplicate active workers. This does not authorize deployment.
+- Dependency: S0–S8 code and the existing PostgreSQL research/paper schema.
+  No database migration was needed; PostgreSQL session-level advisory locks
+  release automatically when the worker's dedicated connection closes.
+- `bash scripts/verify.sh`: **PASS** — 268 passed, 10 PostgreSQL-only tests
+  skipped locally, 84.63% total coverage. Ruff, mypy, Python dependency audit,
+  SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and
+  production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
+  Chromium tests. `pnpm --filter @workspace/oanda-forex-lab run
+  test:e2e:fullstack`: **PASS** — 1 authenticated FastAPI browser test.
+- `uv run --locked python -m scripts.check_openapi_contract`: **PASS** — all 44
+  FastAPI operations match the typed OpenAPI contract. Generated TypeScript and
+  Zod clients include worker readiness fields.
+- Four PostgreSQL-only worker tests cover duplicate locking/recovery, API status
+  against the shared process lock, graceful child shutdown, and child-thread
+  loss. They require `TEST_POSTGRES_URL` and are exercised in hosted CI.
+- Production API role does not start worker threads. The `python -m
+  backend.worker_main` entry point refuses non-PostgreSQL, incomplete-schema,
+  non-simulation, or submission-enabled configurations. Research and paper
+  endpoints remain unavailable until the worker lock is held. The worker CLI
+  reads only the database URL and safety settings, not owner, session, or OANDA
+  secrets.
+- The production build still emits a 517.30 KB JavaScript chunk warning;
+  pytest reports two upstream Starlette/httpx deprecation warnings.
+- No OANDA requests or orders, Practice submission, deployment, or `main` merge
+  occurred.
 

@@ -728,6 +728,8 @@ export interface ReadinessStatus {
   state: ReadinessStatusState;
   reasons: string[];
   brokerOrderSubmissionEnabled: boolean;
+  researchWorkerReady: boolean;
+  paperWorkerReady: boolean;
 }
 
 export type SystemStatusMode = typeof SystemStatusMode[keyof typeof SystemStatusMode];
@@ -754,6 +756,8 @@ export interface SystemStatus {
   practiceCredentialsConfigured: boolean;
   brokerOrderSubmissionEnabled: boolean;
   brokerAdapterImplemented: boolean;
+  researchWorkerReady: boolean;
+  paperWorkerReady: boolean;
   updatedAt: string;
 }
 

@@ -133,6 +133,8 @@ async function installWorkspaceApi(
         practiceCredentialsConfigured: false,
         brokerOrderSubmissionEnabled: false,
         brokerAdapterImplemented: true,
+        researchWorkerReady: false,
+        paperWorkerReady: false,
         updatedAt: observedAt,
       });
     }
@@ -169,6 +171,8 @@ async function installWorkspaceApi(
         state: engineState,
         reasons: ['broker_submission_disabled'],
         brokerOrderSubmissionEnabled: false,
+        researchWorkerReady: false,
+        paperWorkerReady: false,
       });
     }
     if (path === '/api/v1/engine/account-summary') {
@@ -450,6 +454,8 @@ test('authenticated dashboard stays source-led and fits the required viewports',
   await signIn(page);
 
   await expect(page.getByTestId('text-overview-mode')).toHaveText('SIMULATION');
+  await expect(page.getByTestId('status-config-research-worker')).toHaveText('Unavailable');
+  await expect(page.getByTestId('status-config-paper-worker')).toHaveText('Unavailable');
   await expect(page.getByText('No account summary is available in the current mode.')).toBeVisible();
   await expect(page.getByTestId('account-balance')).toHaveCount(0);
   await expect(page.getByTestId('account-nav')).toHaveCount(0);

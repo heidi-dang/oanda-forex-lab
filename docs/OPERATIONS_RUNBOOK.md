@@ -8,30 +8,33 @@ broker order submission disabled. This runbook does not authorize a deployment,
 Practice orders, or live trading.
 
 The existing `.replit` deployment target is autoscale. The API launcher runs one
-Uvicorn process with proxy-header trust disabled. Research and local-paper
-workers currently start only inside the development API process when PostgreSQL
-and their required schemas are present. There is no separate production worker
-entry point or supervisor. Do not deploy long-lived workers on autoscale or
-change `APP_ENV` to production expecting those workers to start.
+Uvicorn process with proxy-header trust disabled. Development runs research and
+local-paper workers under an in-process supervisor. Production API processes do
+not start workers; `python -m backend.worker_main` is the separate
+simulation-only worker entry point. It is not configured under a production
+process supervisor and has not been deployed. Do not deploy long-lived workers
+on autoscale or change `APP_ENV` to production expecting the API to start them.
 
-### Recommended topology, not yet implemented or deployed
+### Recommended topology, partly implemented but not deployed
 
 1. Serve the web app and same-origin FastAPI API behind a TLS-terminating,
    explicitly trusted proxy. Keep the API process stateless and do not trust
    forwarded headers until the proxy boundary is configured and tested.
-2. Run historical research and local-paper replay in one supervised worker
-   service on a single-instance Reserved VM, or an equivalent single-instance
-   service with durable process supervision. Add explicit ownership/lease
-   checks before running more than one worker.
+2. Run `python -m backend.worker_main` as one separately supervised worker
+   process on a single-instance service. The process holds a PostgreSQL
+   advisory lock shared with API readiness checks; a second process exits rather
+   than starting duplicate research or paper workers. The lock is released when
+   its database session closes after normal shutdown or process loss.
 3. Keep schema migration as a separate, reviewed maintenance action. Do not run
    DDL from application startup.
 4. Keep practice order submission disabled. This worker topology is for
    simulation jobs only; it is not an order executor.
 
-Implement and validate the separate worker role, migration process, trusted
-proxy boundary, external alerting, and owner-approved deployment configuration
-before treating the service as production-ready. No paid resource or
-deployment was created for this remediation.
+The worker entry point, singleton lock, and worker-aware API status are
+implemented and locally testable. A production process supervisor, migration
+operator flow, trusted proxy boundary, external alerting, and owner-approved
+deployment configuration remain unimplemented or unverified. No paid resource
+or deployment was created for this remediation.
 
 ## Start and verify locally without broker credentials
 
@@ -47,6 +50,16 @@ token, account ID, owner password, or production database.
 6. Inspect the GitHub Actions run attached to the exact commit before
    accepting it. Do not skip failed migration, browser, audit, or secret-scan
    steps.
+7. To run the local simulation worker, configure the same local PostgreSQL
+   database used by the API, apply migrations separately, and start exactly one
+   `uv run --locked python -m backend.worker_main` process. Keep
+   `EXECUTION_MODE=simulation`, `TRADING_STARTUP_STATE=paused`, and
+   `BROKER_ORDER_SUBMISSION_ENABLED=false`. The worker refuses non-PostgreSQL
+   databases, incomplete schemas, and non-simulation or submission-enabled
+   settings. It reads only `DATABASE_URL` and those three safety settings; it
+   does not load owner, session, or OANDA credentials, run migrations, or
+   contact OANDA. Provide the database URL through the process environment or a
+   local secret store, not a command-line argument.
 
 For a local owner session, create the Argon2id password hash with
 `uv run --locked python scripts/create_owner_hash.py`. Keep the password and
@@ -62,11 +75,13 @@ appropriate local secret store; tests do not require them.
   Practice mode is selected. A 503 is a fail-closed signal; preserve its reason
   and do not relabel it healthy.
 - `GET /api/v1/system/status` reports the configured mode and safe runtime
-  state. It does not expose broker credentials or the full broker account ID.
-- The readiness endpoint does not currently assert that research and
-  local-paper workers are running. Those endpoints return 503 when their
-  worker is unavailable. Production monitoring must check those capabilities
-  separately until the worker/service boundary is implemented.
+  state, including `researchWorkerReady` and `paperWorkerReady`. It does not
+  expose broker credentials or the full broker account ID.
+- In development and production, readiness checks whether the single simulation
+  worker process holds the PostgreSQL advisory lock. A missing lock reports
+  `research_worker_unavailable` and `paper_worker_unavailable`, and job-start
+  endpoints fail closed. This proves process/child-thread availability, not
+  queue progress or alert delivery.
 - No external paging or alert-delivery integration is configured. A failed
   alert-delivery path has not been exercised; passing health checks do not
   demonstrate alerting.

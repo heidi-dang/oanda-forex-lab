@@ -37,6 +37,7 @@ from backend.storage.models import (
     PaperPortfolioRecord,
     PaperRiskDecisionRecord,
 )
+from backend.workers.health import simulation_worker_status
 
 router = APIRouter(prefix="/api/v1/paper", tags=["paper"])
 
@@ -325,12 +326,12 @@ def start_paper_portfolio(
     db: Annotated[Session, Depends(get_db_session)],
 ) -> PaperPortfolio:
     settings: Settings = http_request.app.state.settings
-    if settings.app_env != "test" and not getattr(
-        http_request.app.state,
-        "paper_worker_ready",
-        False,
-    ):
-        raise HTTPException(status_code=503, detail="Local paper worker is unavailable")
+    if settings.app_env != "test":
+        _research_ready, paper_ready = simulation_worker_status(
+            settings, http_request.app.state.database_engine
+        )
+        if not paper_ready:
+            raise HTTPException(status_code=503, detail="Local paper worker is unavailable")
     try:
         row = start_portfolio(
             db,

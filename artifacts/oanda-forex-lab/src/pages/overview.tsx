@@ -123,6 +123,8 @@ function OverviewContent() {
             { label: 'Broker order submission', value: system.brokerOrderSubmissionEnabled ? 'Enabled' : 'Disabled', testId: 'status-config-submission' },
             { label: 'Practice credentials', value: system.practiceCredentialsConfigured ? 'Configured' : 'Not configured', detail: 'Managed on the server and never shown here', testId: 'status-config-credentials' },
             { label: 'Broker adapter', value: system.brokerAdapterImplemented ? 'Implemented' : 'Not implemented', testId: 'status-config-adapter' },
+            { label: 'Research worker', value: system.researchWorkerReady ? 'Available' : 'Unavailable', detail: 'Process health, not queue progress', testId: 'status-config-research-worker' },
+            { label: 'Paper worker', value: system.paperWorkerReady ? 'Available' : 'Unavailable', detail: 'Process health, not queue progress', testId: 'status-config-paper-worker' },
           ]} />
         ) : <QueryNotice title="Configuration unconfirmed" detail="System status is unavailable." onRetry={() => void systemQuery.refetch()} testId="overview-system" />}
       </section>

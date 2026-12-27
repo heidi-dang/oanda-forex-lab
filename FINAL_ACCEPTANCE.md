@@ -3,9 +3,11 @@
 ## Decision
 
 S0–S7 passed their documented engineering gates. S8's runbook, security
-remediation, and hosted recovery drill passed their development checks, but the
-production operations/release gate remains **blocked**. No deployment, merge to
-`main`, live mode, or broker order was performed or authorized.
+remediation, and hosted recovery drill passed. The supervised simulation-worker
+follow-up now passes local validation; its hosted PostgreSQL acceptance run is
+pending. The production operations/release gate remains **blocked**. No
+deployment, merge to `main`, live mode, or broker order was performed or
+authorized.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -17,7 +19,10 @@ deployment, or production recovery was verified.
 - Repository: `heidi-dang/oanda-forex-lab`
 - Branch: `audit-remediation-2026-12-25`
 - Base: fetched `main` at `63e88dd30a8eeaaba513726d63a784b0a5879bda`
-- Final accepted implementation head: `90407e739f2bec61bbae8b5da22c5b5685a158f0`
+- Prior accepted S8 implementation head:
+  `90407e739f2bec61bbae8b5da22c5b5685a158f0`
+- Current simulation-worker follow-up: local checks passed; exact-head GitHub
+  Actions result will be recorded after push.
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -43,26 +48,27 @@ recovery drill does not load runtime owner or broker secrets.
 
 | Check | Result |
 |---|---|
-| `bash scripts/verify.sh` | **PASS** — 261 passed, 6 PostgreSQL-only tests skipped locally, 0 failed; 84.40% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, typechecks, and frontend build passed. |
+| `bash scripts/verify.sh` | **PASS** — 268 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.63% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database. |
 | Exact-head GitHub Actions at S8 commit | **PASS** — all 35 steps succeeded with no skips, including hosted PostgreSQL tests, empty/prior-revision migrations, open-paper-position backup/restore, both browser suites, Python and Node audits, and secret scan. |
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
-| Replit dependency audit | **PASS** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. |
-| Replit SAST / HoundDog | **PASS** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. |
+| Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
+| Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
 | Local full-history Gitleaks | **PASS** — 134 committed revisions scanned; no leaks found. The hosted secret scan also passed on the S8 head. |
 
 The secret scan has one fingerprint-specific allowlist entry for a synthetic
 idempotency-key value in a historical test fixture. It does not suppress
 unrelated matches; the local full-history and hosted scans passed.
 
-Six local tests skip because this workspace has no `TEST_POSTGRES_URL`; the
-hosted PostgreSQL job ran and passed those database-specific tests. The full
-build still reports a 516.98 KB JavaScript chunk warning. Pytest reports two
-upstream Starlette/httpx deprecation warnings. The Replit preview readiness
-endpoint returns 503 without configured owner authentication and a database;
-this is the expected fail-closed result. Authenticated screens were tested with
-Playwright using a synthetic owner session, not a production account.
+Ten local tests skip because this workspace has no `TEST_POSTGRES_URL`; the
+previous S8 hosted PostgreSQL job passed its database-specific tests. The new
+worker lock and lifecycle tests still require an exact-head hosted run. The full
+build reports a 517.30 KB JavaScript chunk warning. Pytest reports two upstream
+Starlette/httpx deprecation warnings. The Replit preview readiness endpoint
+returns 503 without configured owner authentication and a database; this is the
+expected fail-closed result. Authenticated screens were tested with Playwright
+using a synthetic owner session, not a production account.
 
 The S8 restore fixture writes only to a loopback PostgreSQL database named
 `oanda_test` with `APP_ENV=test`. It restores a synthetic paused simulation
@@ -70,11 +76,32 @@ portfolio and verifies that its open paper lot, ledger fill, equity snapshot,
 and paused state survive the snapshot. It does not verify a production backup
 provider.
 
+## Supervised simulation-worker follow-up
+
+- The worker now runs as a separate process under a PostgreSQL session-level
+  advisory lock. API readiness and job admission fail closed when the lock is
+  absent. The production API role never starts worker threads.
+- Worker configuration is limited to a PostgreSQL database URL and safe-mode
+  flags. Owner, session, and OANDA credentials are not loaded by the worker CLI.
+- `bash scripts/verify.sh`: **PASS** — 268 passed, 10 PostgreSQL-only tests
+  skipped locally, 84.63% coverage. Ruff, mypy, the Python dependency audit,
+  SQLite migration drills, 44-operation OpenAPI contract, workspace/frontend
+  typechecks, and production build passed.
+- `pnpm --filter @workspace/oanda-forex-lab run test:e2e`: **PASS** — 12
+  Chromium tests. `pnpm --filter @workspace/oanda-forex-lab run
+  test:e2e:fullstack`: **PASS** — 1 authenticated FastAPI browser test.
+- Four worker lock, status, shutdown, and loss tests require hosted PostgreSQL;
+  they were skipped locally because `TEST_POSTGRES_URL` is not configured.
+- The production build still reports a 517.30 KB JavaScript chunk warning;
+  pytest reports two upstream Starlette/httpx deprecation warnings.
+- Hosted PostgreSQL verification for this follow-up is pending and will be
+  recorded after the branch push.
+
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
 |---|---|---|
-| O01 | **Partial** | [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md) proposes a separate single-instance supervised simulation worker and web/API boundary. The current autoscale target has no production worker entry point or supervisor; deployment remains blocked. |
+| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests pass; hosted PostgreSQL verification for the worker follow-up is pending. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
 | O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
 | D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
 | D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
@@ -90,8 +117,8 @@ provider.
 | M05 | **Verified** | [`docs/evidence/S3.md`](docs/evidence/S3.md): reducing exits precede entry-only filters, invalid ATR prevents entry, and frozen parameter drift is detected. No strategy profitability is established. |
 | M06 | **Partial** | S3 binds persisted risk decisions to typed inputs, reservations, and approved versions. No authoritative live-account snapshot producer is connected; Practice submission remains disabled. |
 | E01 | **Verified for mock/CI scope** | [`docs/evidence/S4.md`](docs/evidence/S4.md): PostgreSQL fencing, concurrent admission, dispatch cutoffs, and uncertain outcomes are tested with injected transports. A request already sent cannot be recalled. |
-| E02 | **Partial** | S4 preserves fault/paused state and fails readiness closed for missing Practice state. S8 documents that readiness does not prove research/paper worker health; production workers are not configured. |
-| E03 | **Partial** | S4/S6 provide mock risk-reduction workflows and deterministic local paper replay. There is no production broker close/flatten transport or separately supervised production worker. |
+| E02 | **Partial** | S4 preserves fault/paused state. The worker follow-up makes API readiness fail closed when the simulation worker lock is absent and tests worker loss; production supervision and alerting remain unconfigured. |
+| E03 | **Partial** | S4/S6 provide mock risk-reduction workflows and deterministic local paper replay. There is no production broker close/flatten transport; the simulation worker is not deployed under a production supervisor. |
 | E04 | **Verified for mock transport** | S4 tests correlation, mismatched/partial acknowledgements, uncertain outcomes, and no automatic retry. No live OANDA request or broker acknowledgement was used. |
 | E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
 | E06 | **Verified** | S4 uses a stable account HMAC key separate from session signing, pauses on identity changes, and tests scoped reads and cursor isolation. |
@@ -114,12 +141,12 @@ provider.
 |---|---|---|
 | S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
-| S8 production operations/release | **BLOCKED** | No separate production worker/supervisor, worker-aware monitoring, tested external alert channel, production backup/restore, or independent owner review. No deployment was authorized. |
-| G0 engineering/isolation | **NOT PASSED** | Production worker/readiness/operations gaps and independent review remain. |
+| S8 production operations/release | **BLOCKED** | Worker code and readiness are implemented, but production supervision, tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
+| G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
 | G1 data/accounting | **FAIL/INCONCLUSIVE** | No qualifying licensed market dataset or external independent ledger evidence was produced. |
 | G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
-| Phase 6 operations/deployment | **BLOCKED** | The production service topology and alerting path are not implemented or approved. |
+| Phase 6 operations/deployment | **BLOCKED** | The simulation worker code is implemented; production service supervision and alerting are not configured or approved. |
 | G3 forward Practice | **NOT STARTED / NOT AUTHORIZED** | No forward Practice observation period or trade-count evidence was collected. |
 | G4 independent operations review | **NOT PASSED** | No independent reviewer performed deployment or fault-drill acceptance. |
 | G5 live trading | **PROHIBITED** | No live adapter, live-mode switch, or automatic promotion was added. |
@@ -138,6 +165,6 @@ provider.
 - The user-pasted API key was not accessed or used. Revoke/rotate it with its
   issuer before any future broker test.
 
-**Final decision: engineering work is pushed and verified through S8's
-development scope. Production acceptance remains blocked; do not deploy, merge,
-or enable broker execution.**
+**Final decision: S0–S8 prior gates and the local worker follow-up checks passed.
+The worker follow-up's hosted PostgreSQL gate is pending. Production acceptance
+remains blocked; do not deploy, merge, or enable broker execution.**

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from threading import Event, Thread
-from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,7 +21,6 @@ from backend.api.execution import router as execution_router
 from backend.api.history import router as history_router
 from backend.api.paper import router as paper_router
 from backend.api.research import router as research_router
-from backend.backtesting.worker import run_worker
 from backend.brokers.oanda_practice_orders import PracticeOrderClient
 from backend.brokers.oanda_read_only import PracticeReadOnlyClient
 from backend.core.config import Settings
@@ -29,9 +28,10 @@ from backend.core.http_middleware import RequestContextMiddleware
 from backend.core.status import get_readiness_status, get_system_status
 from backend.execution.practice import PracticeExecutionService
 from backend.execution.reductions import RiskReductionService
-from backend.paper.service import recover_running_paper_portfolios
-from backend.paper.worker import run_paper_worker
 from backend.storage.database import create_database_engine, create_session_factory
+from backend.workers.runner import run_simulation_worker
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -71,12 +71,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        application.state.research_worker_ready = False
-        application.state.paper_worker_ready = False
-        research_shutdown = Event()
-        research_thread: Thread | None = None
-        paper_shutdown = Event()
-        paper_thread: Thread | None = None
+        worker_shutdown = Event()
+        worker_supervisor: Thread | None = None
         if (
             engine is not None
             and resolved_settings.execution_mode == "practice"
@@ -98,87 +94,32 @@ def create_app(
                 pass
         if (
             engine is not None
-            and engine.dialect.name == "postgresql"
             and resolved_settings.app_env == "development"
+            and resolved_settings.execution_mode == "simulation"
+            and not resolved_settings.broker_order_submission_enabled
         ):
-            required_research_tables = {
-                "research_jobs",
-                "research_experiments",
-                "research_trials",
-                "research_reports",
-                "dataset_manifests",
-                "dataset_candles",
-                "strategy_versions",
-                "risk_policy_versions",
-            }
-            required_paper_tables = {
-                "paper_portfolios",
-                "paper_ledger_events",
-                "paper_position_lots",
-                "paper_equity_snapshots",
-                "paper_risk_decisions",
-                "paper_audit_events",
-            }
-            try:
-                available_tables = set(inspect(engine).get_table_names())
-                inspector = inspect(engine)
-                research_trial_columns = (
-                    {column["name"] for column in inspector.get_columns("research_trials")}
-                    if "research_trials" in available_tables
-                    else set()
-                )
-                paper_portfolio_columns = (
-                    {column["name"] for column in inspector.get_columns("paper_portfolios")}
-                    if "paper_portfolios" in available_tables
-                    else set()
-                )
-                if (
-                    required_research_tables.issubset(available_tables)
-                    and "job_id" in research_trial_columns
-                ):
-                    factory = create_session_factory(engine)
-                    if factory is not None:
-                        research_thread = Thread(
-                            target=run_worker,
-                            kwargs={
-                                "sessions": factory,
-                                "worker": f"research-{uuid4().hex}",
-                                "shutdown": research_shutdown,
-                            },
-                            name="local-research-worker",
-                            daemon=True,
-                        )
-                        research_thread.start()
-                        application.state.research_worker_ready = True
-                        if required_paper_tables.issubset(available_tables) and {
-                            "research_report_id",
-                            "case_key",
-                            "replay_event_count",
-                        }.issubset(paper_portfolio_columns):
-                            with factory() as db:
-                                recover_running_paper_portfolios(db)
-                            paper_thread = Thread(
-                                target=run_paper_worker,
-                                kwargs={"sessions": factory, "shutdown": paper_shutdown},
-                                name="local-paper-replay-worker",
-                                daemon=True,
-                            )
-                            paper_thread.start()
-                            application.state.paper_worker_ready = True
-            except SQLAlchemyError:
-                # Job creation remains unavailable if worker prerequisites fail.
-                pass
+
+            def supervise_development_worker() -> None:
+                try:
+                    run_simulation_worker(resolved_settings, engine, worker_shutdown)
+                except Exception:
+                    # Keep database details and request data out of application logs.
+                    logger.warning("Development simulation worker stopped safely")
+
+            worker_supervisor = Thread(
+                target=supervise_development_worker,
+                name="development-simulation-worker-supervisor",
+                daemon=True,
+            )
+            worker_supervisor.start()
         try:
             yield
         finally:
-            research_shutdown.set()
-            paper_shutdown.set()
-            if research_thread is not None:
-                research_thread.join(timeout=20)
-            if paper_thread is not None:
-                paper_thread.join(timeout=20)
-            application.state.research_worker_ready = False
-            application.state.paper_worker_ready = False
+            worker_shutdown.set()
+            if worker_supervisor is not None:
+                worker_supervisor.join(timeout=20)
+                while worker_supervisor.is_alive():
+                    worker_shutdown.wait(0.1)
             if read_client is not None:
                 read_client.close()
             if order_client is not None:

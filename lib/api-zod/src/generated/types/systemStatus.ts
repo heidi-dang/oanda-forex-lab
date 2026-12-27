@@ -14,5 +14,7 @@ export interface SystemStatus {
   practiceCredentialsConfigured: boolean;
   brokerOrderSubmissionEnabled: boolean;
   brokerAdapterImplemented: boolean;
+  researchWorkerReady: boolean;
+  paperWorkerReady: boolean;
   updatedAt: Date;
 }
