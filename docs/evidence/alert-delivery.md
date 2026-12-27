@@ -56,6 +56,14 @@ disabled until the owner configures Replit Secrets and a supervised monitor.**
 - `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack`: **PASS** —
   1 authenticated FastAPI browser test against temporary SQLite, including
   disabled-by-default alert status and display.
+- Exact-head GitHub Actions run
+  [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
+  passed on `5cc0f2132c657b360a4cd8c9352e21e3d9555d4b`, including hosted
+  PostgreSQL tests/migrations and the updated backup/restore revision check.
+  The earlier run
+  [52040268606](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040268606)
+  exposed that the restore assertion still expected migration `0013`; the
+  assertion was updated to `0014_alert_delivery` before the passing run.
 - Offline alert tests cover fixed-host Resend request, no redirect following,
   timeout and rejected responses, disabled and unsafe-mode guards, bounded retry
   and crash recovery, duplicate suppression, worker recovery, sanitized status,

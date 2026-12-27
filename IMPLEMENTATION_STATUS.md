@@ -707,7 +707,11 @@ review was authorized. See
   deduplication/recovery, status redaction, disabled safety gates, and CLI test
   behavior without provider calls.
 - Alert migration `0014_alert_delivery` upgraded and downgraded successfully in
-  SQLite. Hosted PostgreSQL and exact-head GitHub Actions evidence is pending.
+  SQLite and in hosted PostgreSQL CI. The first CI run exposed an outdated
+  backup/restore revision assertion; after changing its expected version to
+  `0014_alert_delivery`, exact-head Actions run
+  [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
+  passed.
 - No Replit Resend connection or alert secrets are configured. `ALERTS_ENABLED`
   remains false; no real email or Resend request was made. The owner must add
   credentials and verify delivery before relying on alerts.

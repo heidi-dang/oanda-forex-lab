@@ -85,6 +85,8 @@ flow rather than running DDL on application startup.
   release limitations.
 - `docs/OPERATIONS_RUNBOOK.md` records development-only operations, recovery,
   and current production limitations.
+- `docs/evidence/alert-delivery.md` records the disabled-by-default Resend
+  implementation, offline verification, and live-delivery limitations.
 - `docs/OANDA_READ_ONLY_ADAPTER.md` records Practice-only adapter boundaries
   and the official contract references consulted for Phase 1.
 - `docs/OANDA_PRACTICE_EXECUTION.md` records Phase 4 order, recovery, and

@@ -5,9 +5,11 @@
 S0–S7 passed their documented engineering gates. S8's runbook, security
 remediation, and hosted recovery drill passed. The supervised simulation-worker
 follow-up passed local validation and hosted PostgreSQL CI on final worker-
-safety commit `9ba4c1f`. The production operations/release gate remains
-**blocked**. No deployment, merge to `main`, live mode, or broker order was
-performed or authorized.
+safety commit `9ba4c1f`. The later alert-visibility follow-up passed local
+validation and exact-head hosted CI; live Resend delivery remains disabled
+pending owner secrets and a supervised monitor. The production
+operations/release gate remains **blocked**. No deployment, merge to `main`,
+live mode, or broker order was performed or authorized.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -29,6 +31,14 @@ deployment, or production recovery was verified.
   `9ba4c1fa565e083b48b204db26df34168b39ffcf`; exact-head Actions run
   [52035673227](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52035673227)
   passed all 35 steps with no skips, including the paused-mode readiness guard.
+- Alert implementation commit `7ec2c70cebb51897a9da78a0e35ba42442219645`
+  added the disabled-by-default Resend outbox, monitor, status, migration,
+  dashboard, and offline tests. CI run 52040268606 found an outdated restored
+  Alembic-version assertion; follow-up commit
+  `5cc0f2132c657b360a4cd8c9352e21e3d9555d4b` corrected it, and exact-head
+  Actions run
+  [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
+  passed.
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -54,10 +64,10 @@ recovery drill does not load runtime owner or broker secrets.
 
 | Check | Result |
 |---|---|
-| `bash scripts/verify.sh` | **PASS** — 270 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.77% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
-| `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests. |
-| `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database. |
-| Exact-head GitHub Actions at S8 commit | **PASS** — all 35 steps succeeded with no skips, including hosted PostgreSQL tests, empty/prior-revision migrations, open-paper-position backup/restore, both browser suites, Python and Node audits, and secret scan. |
+| `bash scripts/verify.sh` (alert follow-up) | **PASS** — 289 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.86% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
+| `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests, including alert status display. |
+| `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database; alert status fields rendered. |
+| Exact-head GitHub Actions at alert follow-up head | **PASS** — run 52040656688 passed hosted PostgreSQL tests/migrations, backup/restore, browser checks, audits, and secret scan. The earlier run 52040268606 failed only because the restore revision assertion still expected 0013; the subsequent commit corrected it to 0014. |
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
 | Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
 | Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
@@ -114,11 +124,33 @@ provider.
 - The production build still reports a 517.30 KB JavaScript chunk warning;
   pytest reports two upstream Starlette/httpx deprecation warnings.
 
+## Safety-alert delivery follow-up
+
+- The authenticated overview and system-status contract now show alert
+  configuration, monitor freshness, delivery state, pending/failed counts,
+  sanitized error code, and timestamps. Alert health remains separate from
+  worker readiness.
+- The separate paused-simulation monitor holds its own PostgreSQL advisory lock,
+  records unavailable/recovered transitions in a durable outbox, and uses a
+  fixed Resend endpoint with idempotency, no redirects, bounded timeouts, and
+  at most three persisted delivery attempts.
+- Offline tests cover success, timeout, rejection, redirect refusal, bounded
+  retries, final-attempt crash recovery, duplicate suppression, worker recovery,
+  CLI fail-closed behavior, and secret/error redaction. Tests stub the provider;
+  none contacts Resend.
+- SQLite migration upgrade/downgrade passed. The exact-head hosted CI run
+  [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
+  passed with PostgreSQL migration and backup/restore checks.
+- Resend credentials and sender/recipient addresses remain unconfigured;
+  `ALERTS_ENABLED` stays false, and no live email or provider request was made.
+  There is no production alert-monitor supervisor or production migration.
+- See [`docs/evidence/alert-delivery.md`](docs/evidence/alert-delivery.md).
+
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
 |---|---|---|
-| O01 | **Partial** | A separate simulation worker entry point, PostgreSQL singleton lock, and worker-aware API readiness/status are implemented. Local tests and hosted PostgreSQL checks pass on final worker-safety commit `9ba4c1f`. No production process supervisor, trusted proxy boundary, or deployment is configured; release remains blocked. |
+| O01 | **Partial** | A separate simulation worker and alert monitor entry point, PostgreSQL singleton locks, worker-aware readiness, durable alert outbox, and safe alert status are implemented. Local tests and hosted PostgreSQL checks pass. No production process supervisor, trusted proxy boundary, or deployment is configured; Resend delivery remains disabled until owner setup. |
 | O02 | **Verified** | Exact-head CI runs in the stage table passed locked installs, PostgreSQL tests/migrations, restore, browser tests, dependency audits, and Gitleaks. |
 | D01 | **Verified** | [`docs/evidence/S1.md`](docs/evidence/S1.md): walk-forward processing is restricted to the development prefix; suffix-mutation regressions cover visible results and exports while the holdout remains sealed. |
 | D02 | **Verified** | S1 canonical hashes and candle validation cover component availability, coherent OHLC, alignment, and caller-supplied hash rejection. Existing unassessed datasets are not relabeled as validated. |
@@ -134,7 +166,7 @@ provider.
 | M05 | **Verified** | [`docs/evidence/S3.md`](docs/evidence/S3.md): reducing exits precede entry-only filters, invalid ATR prevents entry, and frozen parameter drift is detected. No strategy profitability is established. |
 | M06 | **Partial** | S3 binds persisted risk decisions to typed inputs, reservations, and approved versions. No authoritative live-account snapshot producer is connected; Practice submission remains disabled. |
 | E01 | **Verified for mock/CI scope** | [`docs/evidence/S4.md`](docs/evidence/S4.md): PostgreSQL fencing, concurrent admission, dispatch cutoffs, and uncertain outcomes are tested with injected transports. A request already sent cannot be recalled. |
-| E02 | **Partial** | S4 preserves fault/paused state. The worker follow-up makes API readiness fail closed when the simulation worker lock is absent and tests worker loss; production supervision and alerting remain unconfigured. |
+| E02 | **Partial** | S4 preserves fault/paused state. The worker follow-up makes API readiness fail closed and the alert follow-up records worker loss/recovery and displays delivery failures. No external email was sent; production supervision, owner configuration, and live delivery verification remain outstanding. |
 | E03 | **Partial** | S4/S6 provide mock risk-reduction workflows and deterministic local paper replay. There is no production broker close/flatten transport; the simulation worker is not deployed under a production supervisor. |
 | E04 | **Verified for mock transport** | S4 tests correlation, mismatched/partial acknowledgements, uncertain outcomes, and no automatic retry. No live OANDA request or broker acknowledgement was used. |
 | E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
@@ -158,12 +190,12 @@ provider.
 |---|---|---|
 | S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
-| S8 production operations/release | **BLOCKED** | Worker code and readiness are implemented, but production supervision, tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
+| S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
 | G1 data/accounting | **FAIL/INCONCLUSIVE** | No qualifying licensed market dataset or external independent ledger evidence was produced. |
 | G2 historical research | **FAIL/INCONCLUSIVE** | No qualifying untouched market-evidence result meets the roadmap's sample, cost, and uncertainty criteria. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
-| Phase 6 operations/deployment | **BLOCKED** | The simulation worker code is implemented; production service supervision and alerting are not configured or approved. |
+| Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, Resend settings, live delivery verification, and deployment are not configured or approved. |
 | G3 forward Practice | **NOT STARTED / NOT AUTHORIZED** | No forward Practice observation period or trade-count evidence was collected. |
 | G4 independent operations review | **NOT PASSED** | No independent reviewer performed deployment or fault-drill acceptance. |
 | G5 live trading | **PROHIBITED** | No live adapter, live-mode switch, or automatic promotion was added. |
@@ -172,7 +204,8 @@ provider.
 
 - Execution remains simulation-only by default, startup remains paused, and
   broker order submission remains disabled.
-- No OANDA request, broker order, deployment, or `main` merge occurred.
+- No OANDA request, broker order, Resend email, deployment, or `main` merge
+  occurred.
 - No production database or production snapshot was accessed.
 - The Replit readiness 503 without configured owner authentication/database is
   expected; it is not a production-health certification.
@@ -182,6 +215,7 @@ provider.
 - The user-pasted API key was not accessed or used. Revoke/rotate it with its
   issuer before any future broker test.
 
-**Final decision: S0–S8 prior gates and worker checks passed hosted PostgreSQL
-CI on final worker-safety commit `9ba4c1f`. Production acceptance remains
-blocked; do not deploy, merge, or enable broker execution.**
+**Final decision: S0–S8 and worker checks passed their documented gates. The
+alert-visibility follow-up passed exact-head hosted PostgreSQL CI on `5cc0f21`.
+Production acceptance remains blocked; do not deploy, merge, or enable broker
+execution.**
