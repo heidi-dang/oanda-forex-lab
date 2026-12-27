@@ -871,9 +871,9 @@ review was authorized. See
 - G1 and G2 remain **INCONCLUSIVE**. No strategy is approved for Practice,
   broker submission remains disabled, and no order was sent. See
   [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
-- The latest adapter/calendar code commit `dd86bfc347a102fbf3474065ca8b5305693664f1`
+- The latest cost-ledger diagnostic code commit `55419c6496bc47b3e17208fcef1aa57b27777c3f`
   passed exact-head GitHub Actions run
-  [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527).
+  [52097271239](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52097271239).
 
 ### G1 bounded cost and ledger diagnostic
 

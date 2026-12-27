@@ -252,7 +252,7 @@ provider.
 
 | Gate | Decision | Reason |
 |---|---|---|
-| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. The latest data-adapter/calendar code commit `dd86bfc347a102fbf3474065ca8b5305693664f1` passed Actions run [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527). |
+| S0–S7 engineering gates | **PASS** | Each stage has evidence and an exact-head successful Actions run. The latest cost-ledger diagnostic fix commit `55419c6496bc47b3e17208fcef1aa57b27777c3f` passed Actions run [52097271239](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52097271239). |
 | S8 development evidence | **PASS** | Runbook, security scans, dependency fix, and open-paper-position PostgreSQL restore test passed locally/hosted as applicable. |
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
@@ -290,8 +290,8 @@ provider.
   warnings. Skipped cases require separately configured PostgreSQL integration
   test databases. Frontend typechecks and production build passed; the existing
   bundle-size warning remains. Exact-head GitHub Actions run
-  [52079668527](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52079668527)
-  passed for adapter/calendar commit `dd86bfc347a102fbf3474065ca8b5305693664f1`.
+  [52097271239](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52097271239)
+  passed for cost-ledger commit `55419c6496bc47b3e17208fcef1aa57b27777c3f`.
 - `uv run --project . --locked python -m scripts.g1_cost_ledger_audit`: PASS
   for the bounded private-data diagnostic. The script uses GET-only Practice
   reads, emits no prices, account balance, P&L, or dataset identifiers, and
