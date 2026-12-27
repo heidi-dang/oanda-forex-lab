@@ -940,13 +940,13 @@ review was authorized. See
   paused, and broker order submission remains disabled. The owner has not yet
   submitted a new password, so setup and sign-in have not been tested with the
   owner's chosen credential in the running app.
-- The first exact-head Actions run exposed a backup/restore check still pinned
-  to Alembic revision `0014_alert_delivery`; CI now expects
-  `0015_owner_credentials`. The rerun then found a PostgreSQL-specific
-  formatting difference in the check-constraint text, so the migration test
-  now verifies the named constraint by rejecting an invalid owner key. A
-  PostgreSQL-only concurrent-claim test was also added. Its verifier now treats
-  an Argon2 password mismatch as a failed candidate rather than a test error.
+- Actions run `52105351962` exposed a backup/restore check still pinned to
+  Alembic revision `0014_alert_delivery`; run `52107128086` then found a
+  PostgreSQL-specific formatting difference in the check-constraint text. The
+  migration test now verifies the named constraint by rejecting an invalid
+  owner key. Run `52108822562` exposed that the concurrent-claim test treated
+  an Argon2 mismatch as an unhandled exception; its verifier now treats a
+  mismatch as a failed candidate.
 - Exact code-and-test HEAD
   `e0cfcb281cb0071c74c1cfb494a72a2c533d22f0` passed GitHub Actions
   [run 52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207):
@@ -955,5 +955,9 @@ review was authorized. See
   revision migrations, backup/restore, both browser suites, dependency audits,
   and the full-history secret scan passed; no known vulnerabilities or leaks
   were reported.
+- Acceptance-evidence commit
+  `0c7c1661dd208a221414e8868f6a69f7aac1b4b9` also passed all 35 steps in
+  Actions run
+  [52109879712](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109879712).
 - No deployment, merge, live trading, or broker order occurred.
 

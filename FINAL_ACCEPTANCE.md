@@ -51,13 +51,27 @@ deployment, or production recovery was verified.
   [52075463782](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52075463782)
   passed. It enables the guarded development configuration only; it does not
   add an order-intent entry route or UI.
-- One-time owner setup commits `bf62e71`, `f4d3391`, `81fe1af`, and
+- One-time owner setup commits
+  `bf62e717670553805e6096e20a111760a96c1cd3`,
+  `f4d3391e8669773800e53433690bbfd5f607fcdf`,
+  `81fe1afbe5a573da6b85a22465df60e52a9b098f`, and
   `e0cfcb281cb0071c74c1cfb494a72a2c533d22f0` add the singleton owner credential,
   migration `0015_owner_credentials`, token-gated Argon2id setup, concurrent
   claim protection, and the PostgreSQL migration/backup checks. Exact-head
   Actions run
   [52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207)
   passed all 35 steps with no skips.
+- CI correction history: run
+  [52105351962](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52105351962)
+  found a backup/restore revision expectation still set to `0014`; run
+  [52107128086](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52107128086)
+  found a PostgreSQL check-constraint text-normalization assumption; and run
+  [52108822562](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52108822562)
+  found that the concurrent-claim test treated Argon2 password mismatch as an
+  unhandled exception. The commits above corrected each issue; run 52109079207
+  passed the final code head. Documentation commit
+  `0c7c1661dd208a221414e8868f6a69f7aac1b4b9` then passed all 35 steps in
+  [run 52109879712](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109879712).
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
