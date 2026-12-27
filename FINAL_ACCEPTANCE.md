@@ -7,14 +7,16 @@ remediation, and hosted recovery drill passed. The supervised simulation-worker
 follow-up passed local validation and hosted PostgreSQL CI on final worker-
 safety commit `9ba4c1f`. The later alert-visibility follow-up passed local
 validation and exact-head hosted CI; live Resend delivery remains disabled
-and unverified despite the required secret keys being present. A token-gated
-one-time owner setup page is now available in the development preview and its
-code passed exact-head CI. The setup token is configured, but the owner has not
-submitted a password; this report does not claim that a database credential or
-runtime owner session was created. The production operations/release gate remains
-**blocked**. No deployment, merge to `main`, live mode, or broker order was
-performed. The owner chose to complete G1/G2 first; development startup remains
-paused and broker submission remains disabled.
+and unverified despite the required secret keys being present. The token-gated
+one-time owner setup flow was available in the development preview and passed
+exact-head CI. The owner chose to keep `OWNER_SETUP_TOKEN` in Replit Secrets for
+now. On 2026-12-28 the owner confirmed that setup and sign-in succeeded. The
+password and session were not inspected by the agent, and the post-claim setup
+status was not independently queried. The production
+operations/release gate remains **blocked**. No deployment, merge to `main`,
+live mode, or broker order was performed. The owner chose to complete G1/G2
+first; development startup remains paused and broker submission remains
+disabled.
 
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
@@ -114,11 +116,11 @@ unrelated matches; the local full-history and hosted scans passed.
 Twelve local PostgreSQL-only tests skip because this workspace has no
 `TEST_POSTGRES_URL`; the latest exact-head hosted run executed them and reported
 324 passed with no skips. That run emitted six test warnings. The full build
-reports a roughly 517 KB JavaScript chunk warning. The setup route is visible in
-Preview because `OWNER_SETUP_TOKEN` is configured, but the owner has not
-submitted a password. The setup flow has browser-mock coverage and hosted
-PostgreSQL concurrency coverage; actual owner credential creation remains
-untested until the owner completes setup in `/sign-in`.
+reports a roughly 517 KB JavaScript chunk warning. The owner confirmed that the
+one-time setup and sign-in succeeded in Preview. This user-reported result is
+not an independent inspection of the password or session. The token remains in
+Replit Secrets at the owner's request; the database credential row prevents
+another setup claim.
 
 The S8 restore fixture writes only to a loopback PostgreSQL database named
 `oanda_test` with `APP_ENV=test`. It restores a synthetic paused simulation
@@ -261,7 +263,7 @@ provider.
 | E05 | **Partial** | S4 reconciles scoped transactions, cursors, costs, and protective-state evidence from fixtures. Official nested protective-stop contract compatibility and a real authoritative account snapshot remain unverified. |
 | E06 | **Verified** | S4 uses a stable account HMAC key separate from session signing, pauses on identity changes, and tests scoped reads and cursor isolation. |
 | E07 | **Verified with limitation** | S3 tests fixed-host GET-only behavior, shared request budgets, bounded retry/backoff, and log redaction with fixtures. No external broker service was contacted. |
-| A01 | **Verified** | [`docs/evidence/S5.md`](docs/evidence/S5.md): validation errors are sanitized, request sizes and login rates are bounded, and auth/session behavior is tested without real credentials. The one-time owner setup requires a 32+ character secret token, uses constant-time comparison and rate limits, stores only an Argon2id hash, and permits one database claim under PostgreSQL concurrency tests. The owner has not yet completed setup in Preview. |
+| A01 | **Verified** | [`docs/evidence/S5.md`](docs/evidence/S5.md): validation errors are sanitized, request sizes and login rates are bounded, and auth/session behavior is tested without real credentials. The one-time owner setup requires a 32+ character secret token, uses constant-time comparison and rate limits, stores only an Argon2id hash, and permits one database claim under PostgreSQL concurrency tests. The owner confirmed successful setup and sign-in in Preview on 2026-12-28; the agent did not inspect the password or session. |
 | A02 | **Partial** | S5/S7 provide authenticated, bounded, typed API routes and generated OpenAPI validation (44 operations). SSE is not implemented and production route mapping was not deployed or verified. |
 | A03 | **Partial** | S5/S6 add durable owner-scoped persistence and migration drills; migration `0015_owner_credentials` passed fresh/prior-revision PostgreSQL upgrade and backup/restore CI checks. S8 tests restore with an open synthetic paper lot. Production backup retention and production restore remain untested. |
 | F01 | **Verified** | [`docs/evidence/S7.md`](docs/evidence/S7.md): missing account balance, NAV, P&L, and risk-budget values remain explicitly unknown rather than fabricated. |
@@ -306,12 +308,14 @@ provider.
   and [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
 - Development PostgreSQL was advanced from migration `0002_market_data` to
   `0015_owner_credentials`; Alembic and the Replit development database report
-  that head. The restarted development API reports owner setup available and
-  readiness HTTP 200 in paused Practice mode. This did not access production.
-- `OWNER_SETUP_TOKEN` is configured in Replit Secrets. The sign-in page now
-  offers a one-time owner password setup. The owner has not submitted a new
-  password, so the database owner credential and successful sign-in have not
-  been verified in the running development app.
+  that head. Before the first claim, the restarted API reported owner setup
+  available and readiness HTTP 200 in paused Practice mode. This did not access
+  production.
+- `OWNER_SETUP_TOKEN` remains in Replit Secrets at the owner's request. The
+  owner confirmed on 2026-12-28 that setup and sign-in succeeded. The agent did
+  not inspect the submitted password or session and did not query setup status
+  again after the claim. The credential row prevents setup from being claimed
+  again while the token remains configured.
 - `APP_ENV=test EXECUTION_MODE=simulation TRADING_STARTUP_STATE=paused
   BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false
   PRACTICE_ACCOUNT_IS_DEDICATED=false PRACTICE_CLIENT_EXTENSIONS_SUPPORTED=false

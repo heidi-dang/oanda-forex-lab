@@ -935,11 +935,13 @@ review was authorized. See
   @workspace/oanda-forex-lab run test:e2e:fullstack`: PASS — one full-stack
   browser flow; the complete Alembic chain, including `0015_owner_credentials`,
   upgraded a temporary SQLite database.
-- `OWNER_SETUP_TOKEN` is now present in Replit Secrets. The restarted API
-  reports `setupAvailable=true`; readiness is HTTP 200, the engine remains
-  paused, and broker order submission remains disabled. The owner has not yet
-  submitted a new password, so setup and sign-in have not been tested with the
-  owner's chosen credential in the running app.
+- `OWNER_SETUP_TOKEN` remains in Replit Secrets at the owner's request. Before
+  the first claim, the restarted API reported `setupAvailable=true`; readiness
+  was HTTP 200, the engine was paused, and broker order submission was disabled.
+  On 2026-12-28 the owner confirmed that one-time setup and sign-in succeeded.
+  The password and token were not accessed, and the post-claim setup status was
+  not independently queried. The database credential row prevents another
+  setup claim even while the bootstrap token remains configured.
 - Actions run `52105351962` exposed a backup/restore check still pinned to
   Alembic revision `0014_alert_delivery`; run `52107128086` then found a
   PostgreSQL-specific formatting difference in the check-constraint text. The
