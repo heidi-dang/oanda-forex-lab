@@ -60,6 +60,9 @@ disabled until the owner configures Replit Secrets and a supervised monitor.**
   [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
   passed on `5cc0f2132c657b360a4cd8c9352e21e3d9555d4b`, including hosted
   PostgreSQL tests/migrations and the updated backup/restore revision check.
+- The subsequent evidence-documentation commit
+  `44a74219d35f2e39ea5d33c25887a7670edfb10e` also passed exact-head CI run
+  [52041186248](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52041186248).
   The earlier run
   [52040268606](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040268606)
   exposed that the restore assertion still expected migration `0013`; the

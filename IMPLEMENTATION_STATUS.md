@@ -711,7 +711,8 @@ review was authorized. See
   backup/restore revision assertion; after changing its expected version to
   `0014_alert_delivery`, exact-head Actions run
   [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
-  passed.
+  passed. The later evidence-documentation commit also passed exact-head run
+  [52041186248](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52041186248).
 - No Replit Resend connection or alert secrets are configured. `ALERTS_ENABLED`
   remains false; no real email or Resend request was made. The owner must add
   credentials and verify delivery before relying on alerts.

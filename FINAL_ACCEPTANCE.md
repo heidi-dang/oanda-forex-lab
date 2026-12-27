@@ -38,7 +38,9 @@ deployment, or production recovery was verified.
   `5cc0f2132c657b360a4cd8c9352e21e3d9555d4b` corrected it, and exact-head
   Actions run
   [52040656688](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52040656688)
-  passed.
+  passed. Evidence-documentation commit
+  `44a74219d35f2e39ea5d33c25887a7670edfb10e` also passed exact-head CI run
+  [52041186248](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52041186248).
 - No merge to `main` occurred.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
@@ -67,7 +69,7 @@ recovery drill does not load runtime owner or broker secrets.
 | `bash scripts/verify.sh` (alert follow-up) | **PASS** — 289 passed, 10 PostgreSQL-only tests skipped locally, 0 failed; 84.86% total coverage. Ruff, mypy, Python audit, SQLite migration drills, OpenAPI contract, workspace/frontend typechecks, and frontend build passed. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e` | **PASS** — 12 Chromium tests, including alert status display. |
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database; alert status fields rendered. |
-| Exact-head GitHub Actions at alert follow-up head | **PASS** — run 52040656688 passed hosted PostgreSQL tests/migrations, backup/restore, browser checks, audits, and secret scan. The earlier run 52040268606 failed only because the restore revision assertion still expected 0013; the subsequent commit corrected it to 0014. |
+| Exact-head GitHub Actions at alert follow-up head | **PASS** — run 52040656688 passed hosted PostgreSQL tests/migrations, backup/restore, browser checks, audits, and secret scan; the documentation head also passed run 52041186248. The earlier run 52040268606 failed only because the restore revision assertion still expected 0013; the subsequent commit corrected it to 0014. |
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
 | Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
 | Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
@@ -216,6 +218,6 @@ provider.
   issuer before any future broker test.
 
 **Final decision: S0–S8 and worker checks passed their documented gates. The
-alert-visibility follow-up passed exact-head hosted PostgreSQL CI on `5cc0f21`.
+alert-visibility follow-up passed exact-head hosted PostgreSQL CI on `44a7421`.
 Production acceptance remains blocked; do not deploy, merge, or enable broker
 execution.**
