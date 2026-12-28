@@ -1,4 +1,5 @@
 - [SQLite migration triggers](sqlite-migration-triggers.md) — Alembic batch table rebuilds can remove SQLite triggers; restore and test safety triggers after schema changes.
 - [OANDA market data licensing](oanda-market-data-license.md) — Keep raw OANDA prices internal; check the account agreement before collection, exports, or external sharing.
 - [OANDA Practice account scope](oanda-practice-account-scope.md) — The user confirmed the Practice test account is dedicated to this app.
+- [Practice order research gates](practice-order-gates.md) — Keep strategy dispatch gated until both G1 and G2 pass; the owner confirmed this order.
 - [Simulation cost ledger arithmetic](simulation-cost-ledger-arithmetic.md) — Preserve Decimal multiplication order between simulation and independent replay; stressed conversions can expose rounding differences.

@@ -84,6 +84,8 @@ def make_authoritative_context(
     reconciliation_at: datetime = NOW,
     strategy_frozen: bool = True,
     risk_policy_approved: bool = True,
+    g1_passed: bool = True,
+    g2_passed: bool = True,
 ) -> RiskContext:
     policy = make_engine().policy
     snapshot = RiskSnapshotSource(
@@ -102,6 +104,10 @@ def make_authoritative_context(
         risk_policy_hash=policy.policy_hash,
         strategy_frozen=strategy_frozen,
         risk_policy_approved=risk_policy_approved,
+        g1_passed=g1_passed,
+        g1_evidence_hash="1" * 64 if g1_passed else None,
+        g2_passed=g2_passed,
+        g2_evidence_hash="2" * 64 if g2_passed else None,
         context_inputs=context,
     )
     return build_authoritative_practice_context(
@@ -331,7 +337,11 @@ def test_local_research_context_does_not_bypass_practice_mode_denial() -> None:
     decision = make_engine().evaluate(context)
 
     assert decision.approved is False
-    assert decision.reason_codes == (RiskReason.MODE_DENIED,)
+    assert set(decision.reason_codes) == {
+        RiskReason.MODE_DENIED,
+        RiskReason.G1_NOT_PASSED,
+        RiskReason.G2_NOT_PASSED,
+    }
 
 
 def test_practice_risk_requires_an_explicit_positive_adverse_price_delta() -> None:
@@ -380,6 +390,10 @@ def test_authoritative_snapshot_blocks_changed_strategy_parameters() -> None:
         risk_policy_hash=make_engine().policy.policy_hash,
         strategy_frozen=True,
         risk_policy_approved=True,
+        g1_passed=True,
+        g1_evidence_hash="1" * 64,
+        g2_passed=True,
+        g2_evidence_hash="2" * 64,
         context_inputs=base,
     )
     context = build_authoritative_practice_context(
@@ -402,6 +416,26 @@ def test_authoritative_snapshot_requires_frozen_strategy_and_approved_policy(
     context = make_authoritative_context(base, **{approval_flag: False})
 
     assert RiskReason.STRATEGY_CONFLICT in make_engine().evaluate(context).reason_codes
+
+
+@pytest.mark.parametrize(
+    ("gate_flag", "expected_reason"),
+    (
+        ("g1_passed", RiskReason.G1_NOT_PASSED),
+        ("g2_passed", RiskReason.G2_NOT_PASSED),
+    ),
+)
+def test_practice_risk_requires_both_research_gates(
+    gate_flag: str,
+    expected_reason: RiskReason,
+) -> None:
+    base = make_context(max_adverse_price_delta=Decimal("0.0002"))
+    context = make_authoritative_context(base, **{gate_flag: False})
+
+    decision = make_engine().evaluate(context)
+
+    assert decision.approved is False
+    assert expected_reason in decision.reason_codes
 
 
 def test_policy_caps_cannot_be_increased_above_plan_limits() -> None:

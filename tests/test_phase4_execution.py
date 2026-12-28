@@ -273,6 +273,8 @@ def _risk_snapshot(
     signal: Signal,
     *,
     control_generation: int = 3,
+    g1_passed: bool = True,
+    g2_passed: bool = True,
 ) -> RiskSnapshotSource:
     context_inputs = RiskContext(
         signal=signal,
@@ -315,6 +317,10 @@ def _risk_snapshot(
         risk_policy_hash=policy.policy_hash,
         strategy_frozen=True,
         risk_policy_approved=True,
+        g1_passed=g1_passed,
+        g1_evidence_hash="1" * 64 if g1_passed else None,
+        g2_passed=g2_passed,
+        g2_evidence_hash="2" * 64 if g2_passed else None,
         context_inputs=context_inputs,
     )
 
@@ -840,6 +846,49 @@ def test_default_disabled_configuration_never_calls_order_transport() -> None:
         assert session.scalar(select(func.count()).select_from(PracticeOrderIntent)) == 0
         control = service.read_control(session)
         assert control is not None and control.state == "paused"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("g1_passed", "g2_passed", "blocked_code"),
+    (
+        (False, True, "G1_NOT_PASSED"),
+        (True, False, "G2_NOT_PASSED"),
+        (False, False, "G1_NOT_PASSED,G2_NOT_PASSED"),
+    ),
+)
+def test_unpassed_research_gates_persist_blocked_intent_without_transport(
+    g1_passed: bool,
+    g2_passed: bool,
+    blocked_code: str,
+) -> None:
+    engine, session = _db_session()
+    fake_order = FakeOrderClient(response=object())
+    service = _service(order_client=fake_order)
+    signal = _signal()
+    try:
+        intent = service.submit(
+            session,
+            signal=signal,
+            risk_snapshot=_risk_snapshot(
+                signal,
+                g1_passed=g1_passed,
+                g2_passed=g2_passed,
+            ),
+            instrument=_instrument(),
+        )
+
+        assert intent.state == "blocked"
+        assert intent.error_code == blocked_code
+        assert fake_order.instructions == []
+        assert intent.risk_snapshot_id is not None
+        snapshot = session.get(PracticeRiskSnapshotRecord, intent.risk_snapshot_id)
+        assert snapshot is not None
+        payload = json.loads(snapshot.source_context_json)
+        assert payload["g1_passed"] is g1_passed
+        assert payload["g2_passed"] is g2_passed
     finally:
         session.close()
         engine.dispose()

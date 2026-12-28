@@ -8,7 +8,14 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from backend.domain.signals import Signal
 from backend.risk.engine import RiskContext, RiskPolicy
@@ -41,7 +48,19 @@ class RiskSnapshotSource(BaseModel):
     risk_policy_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     strategy_frozen: bool
     risk_policy_approved: bool
+    g1_passed: bool = False
+    g1_evidence_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    g2_passed: bool = False
+    g2_evidence_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     context_inputs: RiskContext
+
+    @model_validator(mode="after")
+    def require_evidence_for_passed_gates(self) -> RiskSnapshotSource:
+        if self.g1_passed != (self.g1_evidence_hash is not None):
+            raise ValueError("G1 passage must bind verified evidence")
+        if self.g2_passed != (self.g2_evidence_hash is not None):
+            raise ValueError("G2 passage must bind verified evidence")
+        return self
 
     @field_validator("captured_at", "reconciled_at")
     @classmethod
@@ -102,6 +121,8 @@ def build_authoritative_practice_context(
                 and snapshot.approved_instrument == signal.instrument
             ),
             "strategy_conflict": context_inputs.strategy_conflict or strategy_conflict,
+            "g1_passed": snapshot.g1_passed,
+            "g2_passed": snapshot.g2_passed,
             "risk_snapshot_id": snapshot.snapshot_id,
             "risk_scope_hash": snapshot.scope_hash,
             "risk_account_hash": snapshot.account_hash,

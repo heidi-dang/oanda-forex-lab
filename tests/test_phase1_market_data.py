@@ -109,6 +109,104 @@ def test_practice_reads_use_only_fixed_https_host_and_get_methods() -> None:
     assert candle_request.url.params["alignmentTimezone"] == "UTC"
 
 
+def test_practice_pricing_reads_fixed_account_scope_and_home_conversions() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/v3/accounts":
+            return httpx.Response(200, json=load_fixture("accounts.json"))
+        assert request.url.path == f"/v3/accounts/{FAKE_ACCOUNT_ID}/pricing"
+        return httpx.Response(
+            200,
+            json={
+                "time": "2026-01-05T00:00:00.000000000Z",
+                "prices": [
+                    {
+                        "instrument": "EUR_USD",
+                        "time": "2026-01-05T00:00:00.000000000Z",
+                        "bids": [{"price": "1.0999", "liquidity": 1000000}],
+                        "asks": [{"price": "1.1001", "liquidity": 1000000}],
+                        "closeoutBid": "1.0998",
+                        "closeoutAsk": "1.1002",
+                        "status": "tradeable",
+                    }
+                ],
+                "homeConversions": [
+                    {
+                        "currency": "USD",
+                        "accountGain": "1.5001",
+                        "accountLoss": "1.4999",
+                        "positionValue": "1.5000",
+                    }
+                ],
+            },
+        )
+
+    with make_client(handler) as client:
+        snapshot = client.get_pricing(("EUR_USD",))
+
+    assert snapshot.prices[0].instrument == "EUR_USD"
+    assert snapshot.prices[0].bids[0].price == Decimal("1.0999")
+    assert snapshot.prices[0].asks[0].price == Decimal("1.1001")
+    assert snapshot.prices[0].status == "tradeable"
+    assert snapshot.home_conversions[0].account_loss == Decimal("1.4999")
+    assert [request.method for request in requests] == ["GET", "GET"]
+    assert all(request.url.scheme == "https" for request in requests)
+    assert all(request.url.host == "api-fxpractice.oanda.com" for request in requests)
+    assert requests[-1].url.params["instruments"] == "EUR_USD"
+    assert all(FAKE_TOKEN not in str(request.url) for request in requests)
+
+
+def test_practice_pricing_rejects_missing_or_duplicate_requested_prices() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v3/accounts":
+            return httpx.Response(200, json=load_fixture("accounts.json"))
+        return httpx.Response(
+            200,
+            json={
+                "time": "2026-01-05T00:00:00Z",
+                "prices": [],
+                "homeConversions": [],
+            },
+        )
+
+    with make_client(handler) as client, pytest.raises(PracticeAPIError, match="pricing response"):
+        client.get_pricing(("EUR_USD",))
+
+    duplicate_payload = {
+        "time": "2026-01-05T00:00:00Z",
+        "prices": [
+            {
+                "instrument": "EUR_USD",
+                "time": "2026-01-05T00:00:00Z",
+                "bids": [{"price": "1.09", "liquidity": 1}],
+                "asks": [{"price": "1.10", "liquidity": 1}],
+                "status": "tradeable",
+            },
+            {
+                "instrument": "EUR_USD",
+                "time": "2026-01-05T00:00:00Z",
+                "bids": [{"price": "1.09", "liquidity": 1}],
+                "asks": [{"price": "1.10", "liquidity": 1}],
+                "status": "tradeable",
+            },
+        ],
+        "homeConversions": [],
+    }
+
+    def duplicate_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v3/accounts":
+            return httpx.Response(200, json=load_fixture("accounts.json"))
+        return httpx.Response(200, json=duplicate_payload)
+
+    with (
+        make_client(duplicate_handler) as client,
+        pytest.raises(PracticeAPIError, match="pricing response"),
+    ):
+        client.get_pricing(("EUR_USD",))
+
+
 def test_instrument_listing_ignores_metadata_outside_research_universe() -> None:
     instrument_payload = load_fixture("instruments.json")
     instrument_payload["instruments"].append({"name": "XAU_JPY", "pipLocation": 1})

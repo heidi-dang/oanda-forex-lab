@@ -939,6 +939,28 @@ review was authorized. See
 - G1 and G2 remain **INCONCLUSIVE**. No strategy is approved and no Practice
   order was sent.
 
+### Practice order-path gate hardening (2026-12-28)
+
+- Added an account-scoped, fixed-host HTTPS GET for current OANDA Practice
+  prices. Mocked tests validate requested-instrument coverage, duplicate rows,
+  and home-conversion parsing; no broker request was made during validation.
+- Authoritative risk snapshots now default G1/G2 to false and require a
+  SHA-256 evidence reference for either passed gate. The risk engine rejects
+  Practice contexts missing either gate. The Practice executor persists a
+  blocked intent before it reaches submission configuration or the order
+  transport.
+- Offline regression tests confirm that failing either gate, or both, never
+  calls the order transport. Focused risk/execution tests passed: 100 passed.
+- `bash scripts/verify.sh`: **PASS** — 320 passed, 12 PostgreSQL-only skipped,
+  84.89% coverage; Ruff, formatting, mypy, OpenAPI consistency, migrations,
+  workspace typechecks, and frontend build passed. The frontend build emitted
+  its existing large-chunk advisory.
+- The requested strategy-order API/dispatch path is **not complete**. There is
+  still no trusted production provider for G1/G2 evidence or authoritative
+  risk snapshots, and no strategy-order API route. G1/G2 remain inconclusive;
+  no strategy is approved and no order has been submitted. Do not enable
+  Practice submissions.
+
 ### One-time owner setup (2026-12-27)
 
 - Added a server-side, token-gated one-time owner setup flow. The API generates

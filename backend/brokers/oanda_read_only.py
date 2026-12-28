@@ -113,6 +113,72 @@ class AccountSnapshot(BaseModel):
     last_transaction_id: str = Field(validation_alias="lastTransactionID")
 
 
+class PricingLevel(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    price: Decimal = Field(gt=0, allow_inf_nan=False)
+    liquidity: int = Field(ge=0)
+
+
+class HomeConversion(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    currency: str = Field(min_length=3, max_length=3)
+    account_gain: Decimal = Field(validation_alias="accountGain", gt=0, allow_inf_nan=False)
+    account_loss: Decimal = Field(validation_alias="accountLoss", gt=0, allow_inf_nan=False)
+    position_value: Decimal = Field(validation_alias="positionValue", gt=0, allow_inf_nan=False)
+
+
+class PracticeInstrumentPrice(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    instrument: InstrumentName
+    time: datetime
+    bids: tuple[PricingLevel, ...] = Field(min_length=1)
+    asks: tuple[PricingLevel, ...] = Field(min_length=1)
+    status: str = Field(min_length=1, max_length=24)
+    closeout_bid: Decimal | None = Field(
+        default=None, validation_alias="closeoutBid", gt=0, allow_inf_nan=False
+    )
+    closeout_ask: Decimal | None = Field(
+        default=None, validation_alias="closeoutAsk", gt=0, allow_inf_nan=False
+    )
+
+    @field_validator("time")
+    @classmethod
+    def normalize_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Practice pricing timestamps must include a timezone")
+        return value.astimezone(UTC)
+
+
+class PracticePricingSnapshot(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    prices: tuple[PracticeInstrumentPrice, ...] = Field(min_length=1)
+    home_conversions: tuple[HomeConversion, ...] = Field(
+        default=(), validation_alias="homeConversions"
+    )
+    time: datetime
+
+    @field_validator("time")
+    @classmethod
+    def normalize_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Practice pricing snapshot timestamps must include a timezone")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def reject_duplicate_items(self) -> PracticePricingSnapshot:
+        if len({price.instrument for price in self.prices}) != len(self.prices):
+            raise ValueError("Practice pricing snapshot contains duplicate instruments")
+        if len({conversion.currency for conversion in self.home_conversions}) != len(
+            self.home_conversions
+        ):
+            raise ValueError("Practice pricing snapshot contains duplicate conversions")
+        return self
+
+
 class ClientExtensionReference(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -338,6 +404,38 @@ class PracticeReadOnlyClient:
             raise PracticeAPIError("Practice API response did not match expected schema") from None
         if snapshot.id != self._account_id:
             raise PracticeAPIError("Practice API returned an unexpected account")
+        return snapshot
+
+    def get_pricing(
+        self,
+        instruments: tuple[InstrumentName, ...],
+    ) -> PracticePricingSnapshot:
+        """Fetch account-scoped prices and home-currency conversions over fixed-host GET."""
+        if (
+            not instruments
+            or len(instruments) > len(RESEARCH_INSTRUMENTS)
+            or len(instruments) != len(set(instruments))
+            or any(instrument not in RESEARCH_INSTRUMENTS for instrument in instruments)
+        ):
+            raise ValueError(
+                "Pricing requests must use unique instruments in the research universe"
+            )
+        self.verify_configured_account()
+        account_id = quote(self._account_id, safe="")
+        requested = set(instruments)
+        payload = self._get_json(
+            f"/v3/accounts/{account_id}/pricing",
+            params={"instruments": ",".join(instruments)},
+        )
+        try:
+            snapshot = PracticePricingSnapshot.model_validate(payload)
+        except (ValidationError, TypeError, ValueError):
+            raise PracticeAPIError(
+                "Practice pricing response did not match expected schema"
+            ) from None
+        returned = {price.instrument for price in snapshot.prices}
+        if returned != requested:
+            raise PracticeAPIError("Practice pricing response did not match requested instruments")
         return snapshot
 
     def get_account_state(self) -> PracticeAccountState:

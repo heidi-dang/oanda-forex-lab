@@ -745,6 +745,21 @@ class PracticeExecutionService:
                 account_hash=account_hash,
                 reason="RISK_SNAPSHOT_ACCOUNT_MISMATCH",
             )
+        if not context.g1_passed or not context.g2_passed:
+            missing_gates = []
+            if not context.g1_passed:
+                missing_gates.append("G1_NOT_PASSED")
+            if not context.g2_passed:
+                missing_gates.append("G2_NOT_PASSED")
+            return self._persist_blocked(
+                session,
+                signal=signal,
+                context=context,
+                instrument=instrument,
+                dedupe_key=dedupe_key,
+                account_hash=account_hash,
+                reason=",".join(missing_gates),
+            )
         self._require_submission_configuration(session)
         if context.signal != signal or instrument.name != signal.instrument:
             raise PracticeOrderError("Practice order inputs do not match the approved signal")

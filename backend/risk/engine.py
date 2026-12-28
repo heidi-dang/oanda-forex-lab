@@ -47,6 +47,8 @@ class RiskReason(StrEnum):
     CONSECUTIVE_LOSSES = "CONSECUTIVE_LOSSES"
     RISK_REDUCING_EXIT = "RISK_REDUCING_EXIT"
     STALE_RECONCILIATION = "STALE_RECONCILIATION"
+    G1_NOT_PASSED = "G1_NOT_PASSED"
+    G2_NOT_PASSED = "G2_NOT_PASSED"
 
 
 class RiskPolicy(BaseModel):
@@ -157,6 +159,8 @@ class RiskContext(BaseModel):
     risk_control_state: Literal["paused", "armed", "fault"] | None = None
     strategy_frozen: bool = False
     risk_policy_approved: bool = False
+    g1_passed: bool = False
+    g2_passed: bool = False
     risk_snapshot_at: AwareDatetime | None = None
     reconciliation_at: AwareDatetime | None = None
     control_generation: int | None = Field(default=None, ge=0)
@@ -200,10 +204,17 @@ class RiskEngine:
         self.policy = policy or RiskPolicy()
 
     def evaluate(self, context: RiskContext) -> RiskDecision:
+        gate_reasons: list[RiskReason] = []
         if context.execution_mode == "practice" and (
             context.local_research_run or not context.practice_submission_authorized
         ):
-            return self._blocked((RiskReason.MODE_DENIED,))
+            gate_reasons.append(RiskReason.MODE_DENIED)
+        if context.execution_mode == "practice" and not context.g1_passed:
+            gate_reasons.append(RiskReason.G1_NOT_PASSED)
+        if context.execution_mode == "practice" and not context.g2_passed:
+            gate_reasons.append(RiskReason.G2_NOT_PASSED)
+        if gate_reasons:
+            return self._blocked(tuple(dict.fromkeys(gate_reasons)))
         if context.execution_mode == "practice" and (
             context.risk_snapshot_hash is None
             or context.risk_snapshot_at is None
