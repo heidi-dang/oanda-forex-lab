@@ -91,6 +91,15 @@ were inspected.
   attempted in the original cohort, the combined evidence will contain up to
   14 attempted trials. Do not tune parameters, select candidates, or inspect
   holdout results between cohorts.
+- The development runtime does not provide `APP_CODE_REVISION` or
+  `GIT_COMMIT_SHA`. The nine replacement records therefore have a null optional
+  `code_revision`; their immutable implementation and dependency-lock hashes
+  were verified against the corrected source and current lockfile. Keep those
+  variables unset for this cohort so service validation matches the registered
+  records. The corrected source is commit
+  `7d54f17876410de0cf0ed124d6085919b6dd3147`; the subsequent
+  `3bb1eb29132391a30d863de4cf1fd5ce8ffd24a2` commit changed only this
+  preregistration document.
 - Keep the holdout sealed, startup paused, G1/G2 false, and broker submissions
   disabled. This correction does not supply account-specific financing terms,
   license confirmation, or approval to dispatch orders.
