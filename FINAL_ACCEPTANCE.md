@@ -18,6 +18,14 @@ live mode, or broker order was performed. The owner chose to complete G1/G2
 first; development startup remains paused and broker submission remains
 disabled.
 
+The precision-corrected G1/G2 replacement cohort has completed and is frozen:
+nine owner-scoped reports were persisted, all visible-ledger checks passed, and
+all holdouts remain sealed. G1/G2 are still **INCONCLUSIVE** because the account-
+specific fee and financing evidence is absent and the documented research gate
+is not met. Quantitative results remain in the owner-scoped reports and are not
+reproduced here pending license confirmation. Current public status documents
+omit per-instrument outcomes; earlier branch history was not rewritten.
+
 This report records evidence and residuals for every audit ID in the supplied
 final production roadmap. “Verified” means the scoped code behavior has
 automated evidence. It does not mean a broker contract, market edge, production
@@ -75,6 +83,14 @@ deployment, or production recovery was verified.
   `0c7c1661dd208a221414e8868f6a69f7aac1b4b9` then passed all 35 steps in
   [run 52109879712](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109879712).
 - No merge to `main` occurred.
+- Accounting precision fix
+  `7d54f17876410de0cf0ed124d6085919b6dd3147` passed exact-head Actions run
+  [52231242949](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231242949).
+  The preregistration amendment
+  `3bb1eb29132391a30d863de4cf1fd5ce8ffd24a2` passed
+  [52231923126](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231923126).
+  Later provenance and outcome-redaction commits changed documentation only;
+  path filters did not start Actions for those commits.
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
 |---|---|---|
@@ -104,6 +120,9 @@ recovery drill does not load runtime owner or broker secrets.
 | `pnpm --filter @workspace/oanda-forex-lab run test:e2e:fullstack` | **PASS** — 1 authenticated FastAPI browser test using a synthetic owner and temporary SQLite database; alert status fields rendered. |
 | Exact-head GitHub Actions at alert follow-up head | **PASS** — run 52040656688 passed hosted PostgreSQL tests/migrations, backup/restore, browser checks, audits, and secret scan; the documentation head also passed run 52041186248. The earlier run 52040268606 failed only because the restore revision assertion still expected 0013; the subsequent commit corrected it to 0014. |
 | Exact-head GitHub Actions at owner-setup code head `e0cfcb2` | **PASS** — [run 52109079207](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109079207), all 35 steps succeeded with no skips; 324 passed, 0 failed, 85.15% coverage. PostgreSQL concurrency/migration/restore checks, both browser suites, dependency audits, and full-history secret scan passed. |
+| `bash scripts/verify.sh` after accounting precision fix | **PASS** — 321 passed, 12 PostgreSQL-only tests skipped locally, 84.99% coverage; Ruff, formatting, mypy, OpenAPI, migrations, workspace typechecks, and build passed. |
+| Exact-head Actions after accounting precision fix | **PASS** — [run 52231242949](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231242949). |
+| Exact-head Actions after preregistration amendment | **PASS** — [run 52231923126](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231923126). |
 | `pnpm audit --prod` | **PASS** — no known production Node vulnerabilities. |
 | Replit dependency audit | **PASS at the accepted S8 head** — 0 findings at all severities after updating the vulnerable transitive `postcss-selector-parser` to 6.1.6. The worker follow-up adds no package dependencies; the Replit audit was not rerun for it. |
 | Replit SAST / HoundDog | **PASS at the accepted S8 head** — 0 SAST findings (`incomplete: false`); 0 HoundDog findings. These scans were not rerun for the worker follow-up. |
@@ -237,6 +256,31 @@ provider.
 - No broker request, email, deployment, production database access, or `main`
   merge occurred.
 
+## G1/G2 registered research rerun
+
+- The precision-corrected replacement cohort was registered before results were
+  inspected. All nine records retained the preregistered candidate universe,
+  private H1 datasets, configurations, assumptions, and analysis windows.
+- The replacement cohort completed with nine successful trials and nine
+  owner-scoped reports. All nine experiments are frozen with one trial each.
+  Every visible strategy/no-trade ledger replay passed. All holdouts remain
+  sealed, and no holdout-release record exists.
+- The original cohort remains unchanged: four successful reports, one failed
+  attempt, and four unstarted records. The failed attempt was not erased or
+  retried in place. Both cohorts contain 14 attempted trials and 13 persisted
+  reports in total.
+- Each replacement record has a null optional trusted-revision field because
+  this runtime does not inject a revision marker. Its immutable implementation
+  hash and dependency-lock hash matched the corrected source and `uv.lock`;
+  the exact source commit is listed above and in the preregistration.
+- G1/G2 remain **INCONCLUSIVE**. The exact account fee tier and full-history
+  financing inputs remain unverified, and the documented G2 criteria are not
+  all met. Detailed quantitative outcomes remain owner-scoped and are not
+  included in this public report pending license confirmation.
+- No OANDA request was made during the research rerun. No broker order,
+  deployment, production database access, or merge to `main` occurred; startup
+  remains paused and broker submission remains disabled.
+
 ## Audit finding dispositions
 
 | ID | Disposition | Evidence and remaining limitation |
@@ -284,7 +328,7 @@ provider.
 | S8 production operations/release | **BLOCKED** | Worker and alert-monitor code exist, but production supervision, configured and live-tested external alert delivery, production backup/restore, and independent owner review remain. No deployment was authorized. |
 | G0 engineering/isolation | **NOT PASSED** | Production supervision, operations, and independent review remain outstanding. |
 | G1 data/accounting | **INCONCLUSIVE** | Three private OANDA Practice H1 datasets pass candle-integrity and gap-classification checks and clear the roadmap's two-year coverage threshold; exact coverage and manifest identities remain private. The owner selected raw-spread-plus-commission pricing. A bounded intraday cost-path diagnostic passed independent ledger replay for each research instrument using provisional OANDA Australia standard fees, one-tick slippage, and 2x conversion stress; it excluded rollover financing and is not G1 acceptance. The exact account fee tier, account-specific historical pricing, full-history financing, and empirical slippage remain unverified. |
-| G2 historical research | **NOT PASSED; INCONCLUSIVE** | Earlier exploratory sensitivity runs are not acceptance evidence. Their per-instrument derived outcomes are not included in this public report pending license confirmation. Exact costs and financing remain incomplete, authoritative trial evidence is still being completed, and no strategy is approved for Practice. |
+| G2 historical research | **NOT PASSED; INCONCLUSIVE** | Nine preregistered replacement trials completed and their reports are frozen and owner-scoped. All holdouts remain sealed; the documented G2 criteria are not all met. Quantitative and per-instrument results remain private pending license confirmation. No strategy is approved for Practice. |
 | Phase 5 code/UI | **Engineering PASS; owner review pending** | Responsive authenticated browser and API tests passed; no owner sign-off was performed. |
 | Phase 6 operations/deployment | **BLOCKED** | Simulation worker and disabled-by-default alert code are implemented; production service supervision, live delivery verification, and deployment are not configured or approved. |
 | G3 forward Practice | **NOT STARTED; BLOCKED ON G1/G2 AND ORDER-PATH INTEGRATION** | Core risk/execution code defaults G1/G2 to false, requires evidence hashes for passed gates, and persists a blocked intent before the order transport when either gate is missing. A recent-owner/CSRF-protected preflight endpoint checks owner-scoped approved strategy and risk-policy versions, returns blockers, and explicitly creates no intent or order. The passing offline suite confirms no transport call on failed gates. No trusted production gate-evidence/risk-snapshot provider, strategy-signal source, or order-dispatch route exists. The owner chose to complete G1/G2 first; no forward observation period or trade-count evidence was collected, no strategy is approved, and no Practice order was submitted. |
@@ -306,6 +350,10 @@ provider.
   was sent. See
   [`docs/evidence/practice-account-connectivity.md`](docs/evidence/practice-account-connectivity.md)
   and [`docs/evidence/g1-g2-market-data.md`](docs/evidence/g1-g2-market-data.md).
+- The completed research rerun used previously stored private candles and made
+  no broker requests. G1/G2 remain inconclusive; the strategy-order preflight
+  stays blocked and no strategy is approved. Per-instrument outcomes are absent
+  from current public reports; the older Git history is unchanged.
 - Development PostgreSQL was advanced from migration `0002_market_data` to
   `0015_owner_credentials`; Alembic and the Replit development database report
   that head. Before the first claim, the restarted API reported owner setup
@@ -343,9 +391,10 @@ provider.
 engineering gates. Queue visibility and abrupt process-recovery follow-ups
 passed exact-head hosted PostgreSQL CI. The one-time owner setup code and
 migration passed exact-head CI, and the owner confirmed successful setup and
-sign-in in Preview on 2026-12-28. Three historical datasets are stored privately
-and pass candle-integrity and gap-classification checks, but G1 accounting and G2
-strategy evidence remain inconclusive. Development stays paused with broker
-submission disabled; no order has been submitted. Production acceptance remains
-blocked; do not deploy, merge, or enable Practice order execution in production.
-Live trading remains prohibited.**
+sign-in in Preview on 2026-12-28. The registered G1/G2 replacement cohort
+completed with sealed holdouts, but the gates remain inconclusive because
+account-specific fee/financing evidence is missing and the documented research
+criteria are not all met. Quantitative research remains owner-scoped. Development
+stays paused with broker submission disabled; no order has been submitted.
+Production acceptance remains blocked; do not deploy, merge, or enable Practice
+order execution in production. Live trading remains prohibited.**

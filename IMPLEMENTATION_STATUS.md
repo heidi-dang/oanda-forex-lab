@@ -1015,3 +1015,38 @@ review was authorized. See
   [52109879712](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52109879712).
 - No deployment, merge, live trading, or broker order occurred.
 
+### G1/G2 registered precision-corrected rerun (2026-12-28)
+
+- The replacement cohort was preregistered before its results were inspected.
+  All nine records retained the original candidate universe, H1 datasets,
+  strategy parameters, cost assumptions, and analysis windows. Their
+  implementation and dependency-lock hashes matched the corrected source and
+  `uv.lock`; the optional trusted revision field is null in this runtime and
+  that provenance limitation is documented in the preregistration.
+- All nine replacement trials and owner-scoped reports completed successfully.
+  Each replacement experiment is frozen with one completed trial. Every visible
+  strategy and no-trade ledger replay passed. All reports retain sealed
+  holdouts; no holdout was released or inspected.
+- The original cohort remains intact: four successful reports and one failed
+  attempt are preserved, and its four unstarted records remain unrun. Across
+  both cohorts, 14 trials were attempted and 13 reports were persisted.
+- Quantitative results remain in owner-scoped research reports and are not
+  reproduced in this public repository pending market-data license
+  confirmation. G1/G2 remain **INCONCLUSIVE**: account-specific fee and
+  financing evidence is still absent, and the documented G2 gate is not met.
+  The strategy-order preflight remains blocked; broker submission is disabled.
+- `bash scripts/verify.sh`: **PASS** — 321 passed, 12 PostgreSQL-only tests
+  skipped locally, and 84.99% coverage. Ruff, formatting, mypy, OpenAPI,
+  migration drills, workspace typechecks, and production build passed.
+- Corrected accounting commit
+  `7d54f17876410de0cf0ed124d6085919b6dd3147` passed exact-head GitHub Actions
+  run [52231242949](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231242949).
+  The preregistration amendment commit
+  `3bb1eb29132391a30d863de4cf1fd5ce8ffd24a2` passed
+  [run 52231923126](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231923126).
+  Later provenance and report-redaction commits changed documentation only;
+  they did not trigger a workflow.
+- No broker request or order, production database access, deployment, or merge
+  to `main` occurred. Current public reports omit per-instrument outcomes;
+  earlier branch history was not rewritten.
+
