@@ -61,3 +61,36 @@ Do not publish raw prices or per-instrument derived outcomes in this repository.
   **INCONCLUSIVE**, never a pass.
 - Keep startup paused, G1/G2 order gates false, and broker submissions disabled
   throughout.
+
+## Precision-correction replacement cohort
+
+This amendment was recorded before any replacement-cohort performance metrics
+were inspected.
+
+- The original nine experiment records remain immutable. Four trials produced
+  private reports, one trial failed its terminal open-position accounting check,
+  and four registered configurations were not run. The failed attempt remains
+  failed; no holdout was opened and no performance metrics were inspected.
+- The failure was traced to a Decimal precision loss in the independent check:
+  it reconstructed a small open-position P&L by subtracting rounded ending NAV
+  and balance. Commit `7d54f17876410de0cf0ed124d6085919b6dd3147` changes the
+  check to compare against the final equity snapshot already verified by
+  independent source-mark replay. It does not change strategy, sizing,
+  execution, cost, or market-data calculations.
+- A synthetic regression test demonstrates the small-mark/large-balance
+  rounding case. `bash scripts/verify.sh` passed locally with 321 tests passed,
+  12 PostgreSQL-only tests skipped, and 84.99% coverage. The skipped tests will
+  be checked by hosted CI before replacement execution.
+- Run a new, complete nine-experiment cohort under protocol
+  `g1-g2-preregistration-2026-12-28-precision-v2`, using the exact same three
+  strategies, instruments, timeframes, data hashes, cost/risk inputs, splits,
+  stress scenarios, and parameters as the original cohort. Create all nine
+  immutable experiment records and verify their hashes and zero trial counts
+  before starting any trial.
+- Preserve both cohorts. This adds nine planned attempts; with the five already
+  attempted in the original cohort, the combined evidence will contain up to
+  14 attempted trials. Do not tune parameters, select candidates, or inspect
+  holdout results between cohorts.
+- Keep the holdout sealed, startup paused, G1/G2 false, and broker submissions
+  disabled. This correction does not supply account-specific financing terms,
+  license confirmation, or approval to dispatch orders.
