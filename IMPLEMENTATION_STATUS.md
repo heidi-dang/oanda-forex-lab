@@ -904,14 +904,13 @@ review was authorized. See
 
 ### G2 exploratory sensitivity (2026-12-27)
 
-- `EXECUTION_MODE=practice TRADING_STARTUP_STATE=paused BROKER_ORDER_SUBMISSION_ENABLED=false PRACTICE_ORDER_SUBMISSION_APPROVED=false uv run --project . --locked python -m scripts.g2_exploratory_sensitivity --instrument AUD_USD --strategy EMA_CROSS`: completed successfully as an exploratory diagnostic.
-- Every simulated ledger reconciled; the 1.5x training-cost scenario was
-  present, and the 2x validation drawdown stayed within its cap. The validation
-  expectancy was not positive at 1.5x, and the minimum trade count was not met.
+- A fixed-strategy sensitivity run completed as an exploratory diagnostic, not
+  as an acceptance result. Per-instrument derived outcomes remain private and
+  are not reproduced in this public repository pending license confirmation.
 - Holdout remained sealed, account-specific pricing was not verified, financing
   was not included, and broker order submission remained disabled.
-- G1 and G2 remain **INCONCLUSIVE**. This run is not an acceptance result and
-  does not approve any strategy for Practice execution.
+- G1 and G2 remain **INCONCLUSIVE**. This run does not approve any strategy for
+  Practice execution.
 
 ### G2 exploratory runner performance follow-up (2026-12-28)
 
@@ -928,11 +927,10 @@ review was authorized. See
   Actions run
   [52212947455](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52212947455):
   all 35 steps succeeded.
-- Fixed `EMA_CROSS` exploratory diagnostics completed on the stored private
-  EUR/USD and USD/JPY H1 histories. Both kept holdout sealed and returned
-  `g1_passed=false` and `g2_passed=false`; order submission remained disabled.
-  Per-pair derived outcomes are not included in this public repository pending
-  confirmation of the applicable market-data license.
+- Additional fixed-strategy exploratory diagnostics completed on privately
+  stored historical data. Holdouts stayed sealed and the gates remained
+  inconclusive. Per-instrument derived outcomes are not included in this public
+  repository pending confirmation of the applicable market-data license.
 - These direct runs do not persist reports or register experiment trials.
   Authoritative trial counts and multiple-testing correction remain unavailable;
   they cannot satisfy G2 or authorize Practice.
