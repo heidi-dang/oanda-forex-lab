@@ -369,6 +369,9 @@ def reconcile_simulation_accounting(
     if position is not None and open_position is not None:
         if final_time is None or final_time != open_position.mark_time:
             raise ValueError("Open-position mark time does not match the final source snapshot")
+        terminal_snapshot = snapshots_by_open_time.get(open_position.mark_time - duration)
+        if terminal_snapshot is None or terminal_snapshot.time != open_position.mark_time:
+            raise ValueError("Open-position summary has no independently checked terminal snapshot")
         if (
             open_position.signed_units != position.signed_units
             or open_position.entry_time != position.entry_time
@@ -376,7 +379,7 @@ def reconcile_simulation_accounting(
             or open_position.stop_price != position.stop_price
             or open_position.entry_commission != position.entry_commission
             or open_position.financing_paid != position.financing
-            or open_position.unrealized_pnl != result.ending_nav - result.ending_balance
+            or open_position.unrealized_pnl != terminal_snapshot.unrealized_pnl
         ):
             raise ValueError("Terminal open-position summary differs from event replay")
 

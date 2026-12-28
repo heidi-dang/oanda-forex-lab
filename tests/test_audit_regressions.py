@@ -89,6 +89,37 @@ class OneShotTinyMark:
         return None
 
 
+class OneShotOpenPosition:
+    strategy_id = "OPEN_POSITION_AUDIT"
+    strategy_version = "1.0.0"
+    parameter_hash = "e" * 64
+    history_lookback = 8
+
+    def __init__(self, entry_at: datetime, instrument: str) -> None:
+        self.entry_at = entry_at
+        self.instrument = instrument
+
+    def on_bar(
+        self,
+        batch: CandleBatch,
+        portfolio: PortfolioView,
+        *,
+        as_of: datetime,
+    ) -> Signal | None:
+        if portfolio.position_units or as_of != self.entry_at:
+            return None
+        return Signal(
+            strategy_id=self.strategy_id,
+            strategy_version=self.strategy_version,
+            parameter_hash=self.parameter_hash,
+            instrument=self.instrument,
+            bar_end_utc=as_of,
+            side="LONG",
+            reason_codes=("AUDIT_ENTRY",),
+            stop_distance=Decimal("0.01"),
+        )
+
+
 def test_independent_ledger_preserves_tiny_mark_next_to_large_cash() -> None:
     batch = make_simple_batch(["1.1", "1.1", "1.1001", "1.1002", "1.1003", "1.1004"])
     spec = make_spec().model_copy(
@@ -132,6 +163,52 @@ def test_independent_ledger_preserves_tiny_mark_next_to_large_cash() -> None:
 
     assert len(result.trades) == 1
     assert any(snapshot.signed_units != 0 for snapshot in result.equity_curve)
+    assert reconcile_simulation_accounting(result, batch, costs, spec).passed
+
+
+def test_terminal_open_position_uses_verified_mark_not_nav_subtraction() -> None:
+    batch = make_simple_batch(["1.1", "1.1", "1.1001", "1.1002", "1.1003", "1.1004"])
+    spec = make_spec().model_copy(
+        update={
+            "maximum_order_units": Decimal("10"),
+            "maximum_position_size": Decimal("10"),
+        }
+    )
+    observations = tuple(
+        ConversionObservation(
+            effective_at=candle.time,
+            published_at=candle.time,
+            rate=Decimal("0.6543210987654321098765432101")
+            + Decimal(index) * Decimal("0.0000000000000000000000000003"),
+            source_id="synthetic_asof_conversion",
+        )
+        for index, candle in enumerate(batch.candles)
+    )
+    costs = SimulationCosts(
+        account_currency="USD",
+        conversion_observations=observations,
+        commission_per_unit=Decimal("0.00005"),
+        slippage_price=Decimal("0.00001"),
+        financing_per_unit_per_bar=Decimal("0"),
+        conversion_stress_factor=Decimal("1.5"),
+        assumption_label="Synthetic terminal-mark precision regression only.",
+    )
+    config = SimulationConfig(
+        starting_balance=Decimal("1000000000000000000000000000"),
+        market_tradeable=True,
+        maximum_holding_bars=100,
+        risk_policy=RiskPolicy(max_spread_by_instrument={"EUR_USD": Decimal("0.001")}),
+    )
+    result = run_simulation(
+        batch,
+        OneShotOpenPosition(batch.candles[1].time + timedelta(minutes=15), batch.instrument),
+        spec,
+        costs,
+        config,
+    )
+
+    assert result.open_position is not None
+    assert result.open_position.unrealized_pnl != result.ending_nav - result.ending_balance
     assert reconcile_simulation_accounting(result, batch, costs, spec).passed
 
 
