@@ -342,9 +342,9 @@ provider.
 **Final decision: S0–S8 and worker checks passed their documented development
 engineering gates. Queue visibility and abrupt process-recovery follow-ups
 passed exact-head hosted PostgreSQL CI. The one-time owner setup code and
-migration also passed exact-head CI, but the owner still needs to complete setup
-in Preview. Three historical datasets are stored privately and pass
-candle-integrity and gap-classification checks, but G1 accounting and G2
+migration passed exact-head CI, and the owner confirmed successful setup and
+sign-in in Preview on 2026-12-28. Three historical datasets are stored privately
+and pass candle-integrity and gap-classification checks, but G1 accounting and G2
 strategy evidence remain inconclusive. Development stays paused with broker
 submission disabled; no order has been submitted. Production acceptance remains
 blocked; do not deploy, merge, or enable Practice order execution in production.
