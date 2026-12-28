@@ -90,7 +90,10 @@ deployment, or production recovery was verified.
   `3bb1eb29132391a30d863de4cf1fd5ce8ffd24a2` passed
   [52231923126](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231923126).
   Later provenance and outcome-redaction commits changed documentation only;
-  path filters did not start Actions for those commits.
+  path filters did not start Actions for those commits. Final research-status
+  and acceptance documentation commit
+  `23a7689f14f2af06999d155b8374bbdfae00f5dc` passed exact-head run
+  [52250655659](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52250655659).
 
 | Stage | Accepted implementation commit | Exact-head GitHub Actions |
 |---|---|---|

@@ -1046,6 +1046,9 @@ review was authorized. See
   [run 52231923126](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52231923126).
   Later provenance and report-redaction commits changed documentation only;
   they did not trigger a workflow.
+- Final research-status and acceptance documentation commit
+  `23a7689f14f2af06999d155b8374bbdfae00f5dc` passed exact-head Actions run
+  [52250655659](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52250655659).
 - No broker request or order, production database access, deployment, or merge
   to `main` occurred. Current public reports omit per-instrument outcomes;
   earlier branch history was not rewritten.
