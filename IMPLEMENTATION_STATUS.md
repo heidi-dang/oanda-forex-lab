@@ -913,6 +913,32 @@ review was authorized. See
 - G1 and G2 remain **INCONCLUSIVE**. This run is not an acceptance result and
   does not approve any strategy for Practice execution.
 
+### G2 exploratory runner performance follow-up (2026-12-28)
+
+- The direct exploratory runner previously spent over 20 minutes rebuilding and
+  hashing a validated `CandleBatch` for each strategy decision bar. It now passes
+  strategies an immutable as-of history view over the same validated candles,
+  without exposing a full dataset hash or recomputing one per bar.
+- Regression coverage verifies the view contains only the requested trailing
+  candles and cannot rebuild the hashed dataset batch. `bash scripts/verify.sh`:
+  **PASS** — 313 passed, 12 PostgreSQL-only skipped, 84.82% total coverage;
+  Ruff, formatting, mypy, OpenAPI, migrations, workspace typechecks, and build
+  passed.
+- Exact-head commit `9b1cdf1a7b04f783092346e822e984a6d631bc53` passed GitHub
+  Actions run
+  [52212947455](https://github.com/heidi-dang/oanda-forex-lab/actions/runs/52212947455):
+  all 35 steps succeeded.
+- Fixed `EMA_CROSS` exploratory diagnostics completed on the stored private
+  EUR/USD and USD/JPY H1 histories. Both kept holdout sealed and returned
+  `g1_passed=false` and `g2_passed=false`; order submission remained disabled.
+  Per-pair derived outcomes are not included in this public repository pending
+  confirmation of the applicable market-data license.
+- These direct runs do not persist reports or register experiment trials.
+  Authoritative trial counts and multiple-testing correction remain unavailable;
+  they cannot satisfy G2 or authorize Practice.
+- G1 and G2 remain **INCONCLUSIVE**. No strategy is approved and no Practice
+  order was sent.
+
 ### One-time owner setup (2026-12-27)
 
 - Added a server-side, token-gated one-time owner setup flow. The API generates
