@@ -949,17 +949,23 @@ review was authorized. See
   Practice contexts missing either gate. The Practice executor persists a
   blocked intent before it reaches submission configuration or the order
   transport.
+- Added an owner-authenticated, recent-session/CSRF-protected strategy-order
+  preflight endpoint. It checks that the selected strategy and risk policy are
+  approved and owner-scoped, then returns blockers without accepting units,
+  prices, or direction. The endpoint explicitly creates no intent and cannot
+  dispatch.
 - Offline regression tests confirm that failing either gate, or both, never
   calls the order transport. Focused risk/execution tests passed: 100 passed.
 - `bash scripts/verify.sh`: **PASS** — 320 passed, 12 PostgreSQL-only skipped,
-  84.89% coverage; Ruff, formatting, mypy, OpenAPI consistency, migrations,
+  84.94% coverage; Ruff, formatting, mypy, OpenAPI consistency (47 operations), migrations,
   workspace typechecks, and frontend build passed. The frontend build emitted
   its existing large-chunk advisory.
-- The requested strategy-order API/dispatch path is **not complete**. There is
-  still no trusted production provider for G1/G2 evidence or authoritative
-  risk snapshots, and no strategy-order API route. G1/G2 remain inconclusive;
-  no strategy is approved and no order has been submitted. Do not enable
-  Practice submissions.
+- The requested strategy-order creation/dispatch path remains **incomplete**.
+  The new endpoint is preflight only; there is still no trusted production
+  provider for G1/G2 evidence, authoritative risk snapshots, or live strategy
+  signals, and no order-dispatch route. G1/G2 remain inconclusive; no strategy
+  is approved and no order has been submitted. Do not enable Practice
+  submissions.
 
 ### One-time owner setup (2026-12-27)
 

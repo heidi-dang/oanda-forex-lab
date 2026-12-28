@@ -9,7 +9,7 @@ import pytest
 from argon2 import PasswordHasher
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from backend.api.auth import SESSION_COOKIE
@@ -141,7 +141,16 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
     try:
         with TestClient(app, base_url="https://lab.example") as client:
             unauthenticated = client.get("/api/v1/datasets")
+            unauthenticated_preflight = client.post(
+                "/api/v1/engine/strategy-orders/preflight",
+                json={
+                    "strategyVersionId": "strategy-owner-approved",
+                    "riskPolicyVersionId": "policy-owner-approved",
+                    "instrument": "EUR_USD",
+                },
+            )
             assert unauthenticated.status_code == 401
+            assert unauthenticated_preflight.status_code == 401
             assert unauthenticated.json()["code"] == "unauthorized"
             login = client.post(
                 "/api/v1/auth/login",
@@ -150,6 +159,7 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
             )
             assert login.status_code == 200
             assert client.cookies.get(SESSION_COOKIE)
+            csrf = login.json()["csrfToken"]
 
             datasets = client.get("/api/v1/datasets?limit=1")
             dataset_page_two = client.get(
@@ -160,6 +170,24 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
             strategies = client.get("/api/v1/strategies")
             policies = client.get("/api/v1/risk-policies")
             oversized = client.get("/api/v1/strategies?limit=101")
+            preflight = client.post(
+                "/api/v1/engine/strategy-orders/preflight",
+                headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf},
+                json={
+                    "strategyVersionId": "strategy-owner-approved",
+                    "riskPolicyVersionId": "policy-owner-approved",
+                    "instrument": "EUR_USD",
+                },
+            )
+            owner_mismatch = client.post(
+                "/api/v1/engine/strategy-orders/preflight",
+                headers={"Origin": "https://lab.example", "X-CSRF-Token": csrf},
+                json={
+                    "strategyVersionId": "strategy-other-owner",
+                    "riskPolicyVersionId": "policy-owner-approved",
+                    "instrument": "EUR_USD",
+                },
+            )
 
         assert datasets.status_code == 200
         assert datasets.json()["mode"] == "simulation"
@@ -179,7 +207,23 @@ def test_catalog_reads_require_auth_and_scope_versions_to_owner(tmp_path: Any) -
         assert strategies.json()["items"][0]["parameters"] == {"fast": 8, "slow": 21}
         assert policies.status_code == 200
         assert [item["id"] for item in policies.json()["items"]] == ["policy-owner-approved"]
+        assert preflight.status_code == 200
+        assert preflight.json()["status"] == "blocked"
+        assert preflight.json()["intentCreated"] is False
+        assert preflight.json()["intentId"] is None
+        assert preflight.json()["orderSubmissionEnabled"] is False
+        assert {
+            "G1_NOT_ACCEPTED",
+            "G2_NOT_ACCEPTED",
+            "AUTHORITATIVE_RISK_SNAPSHOT_PROVIDER_UNAVAILABLE",
+            "STRATEGY_SIGNAL_PROVIDER_UNAVAILABLE",
+            "PRACTICE_DISPATCH_PATH_DISABLED",
+            "PRACTICE_MODE_REQUIRED",
+        } == set(preflight.json()["blockers"])
+        assert owner_mismatch.status_code == 404
         assert oversized.status_code == 422
+        with Session(engine) as session:
+            assert session.scalar(select(func.count()).select_from(PracticeOrderIntent)) == 0
         assert oversized.json()["code"] == "invalid_request"
         assert oversized.headers["x-request-id"] == oversized.json()["requestId"]
     finally:

@@ -25,7 +25,13 @@ from backend.execution.reductions import (
     RiskReductionService,
 )
 from backend.storage.database import get_db_session
-from backend.storage.models import AuditEvent, AuthSession, PracticeOrderIntent
+from backend.storage.models import (
+    AuditEvent,
+    AuthSession,
+    PracticeOrderIntent,
+    RiskPolicyVersionRecord,
+    StrategyVersionRecord,
+)
 
 router = APIRouter(prefix="/api/v1/engine", tags=["engine"])
 
@@ -148,6 +154,33 @@ class AccountSummary(BaseModel):
     margin_available: str | None
 
 
+class StrategyOrderPreflightInput(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=_camel_case,
+        populate_by_name=True,
+        extra="forbid",
+        frozen=True,
+    )
+
+    strategy_version_id: str = Field(min_length=1, max_length=80)
+    risk_policy_version_id: str = Field(min_length=1, max_length=80)
+    instrument: str = Field(pattern=r"^[A-Z]{3}_[A-Z]{3}$")
+
+
+class StrategyOrderPreflightResult(BaseModel):
+    model_config = ConfigDict(alias_generator=_camel_case, populate_by_name=True)
+
+    status: Literal["blocked"]
+    intent_created: Literal[False] = False
+    intent_id: None = None
+    strategy_version_id: str
+    risk_policy_version_id: str
+    instrument: str
+    blockers: list[str]
+    order_submission_enabled: Literal[False] = False
+    as_of: datetime
+
+
 def _service(request: Request) -> PracticeExecutionService:
     return cast(PracticeExecutionService, request.app.state.practice_execution)
 
@@ -201,6 +234,56 @@ def engine_status(
         reconciliation_healthy=control.reconciliation_healthy if control is not None else False,
         last_reconciled_at=control.last_reconciled_at if control is not None else None,
         order_submission_enabled=False,
+    )
+
+
+@router.post(
+    "/strategy-orders/preflight",
+    response_model=StrategyOrderPreflightResult,
+    dependencies=[Depends(require_recent_owner_mutation)],
+)
+def strategy_order_preflight(
+    payload: StrategyOrderPreflightInput,
+    request: Request,
+    owner: Annotated[AuthSession, Depends(require_recent_owner_mutation)],
+    db: Annotated[Session, Depends(get_db_session)],
+) -> StrategyOrderPreflightResult:
+    """Validate registry ownership and report blockers without creating or dispatching an order."""
+    strategy = db.scalar(
+        select(StrategyVersionRecord).where(
+            StrategyVersionRecord.id == payload.strategy_version_id,
+            StrategyVersionRecord.owner_key == owner.owner_key,
+            StrategyVersionRecord.approved.is_(True),
+        )
+    )
+    risk_policy = db.scalar(
+        select(RiskPolicyVersionRecord).where(
+            RiskPolicyVersionRecord.id == payload.risk_policy_version_id,
+            RiskPolicyVersionRecord.owner_key == owner.owner_key,
+            RiskPolicyVersionRecord.approved.is_(True),
+        )
+    )
+    if strategy is None or risk_policy is None:
+        raise HTTPException(status_code=404, detail="Approved strategy or risk policy not found")
+
+    settings: Settings = request.app.state.settings
+    blockers = [
+        "G1_NOT_ACCEPTED",
+        "G2_NOT_ACCEPTED",
+        "AUTHORITATIVE_RISK_SNAPSHOT_PROVIDER_UNAVAILABLE",
+        "STRATEGY_SIGNAL_PROVIDER_UNAVAILABLE",
+        "PRACTICE_DISPATCH_PATH_DISABLED",
+    ]
+    if settings.execution_mode != "practice":
+        blockers.append("PRACTICE_MODE_REQUIRED")
+
+    return StrategyOrderPreflightResult(
+        status="blocked",
+        strategy_version_id=strategy.id,
+        risk_policy_version_id=risk_policy.id,
+        instrument=payload.instrument,
+        blockers=blockers,
+        as_of=datetime.now(UTC),
     )
 
 

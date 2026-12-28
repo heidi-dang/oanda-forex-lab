@@ -101,6 +101,8 @@ export * from './sessionStatus';
 export * from './simulationCosts';
 export * from './strategyItem';
 export * from './strategyItemParameters';
+export * from './strategyOrderPreflightInput';
+export * from './strategyOrderPreflightResult';
 export * from './strategyPage';
 export * from './systemStatus';
 export * from './systemStatusAlertDeliveryState';

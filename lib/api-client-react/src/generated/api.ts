@@ -78,6 +78,8 @@ import type {
   RiskReductionPreview,
   RiskReductionRequest,
   SessionStatus,
+  StrategyOrderPreflightInput,
+  StrategyOrderPreflightResult,
   StrategyPage,
   SystemStatus,
   TradePage
@@ -964,6 +966,86 @@ export function useGetEngineStatus<TData = Awaited<ReturnType<typeof getEngineSt
 
 
 
+
+export const getPreflightPracticeStrategyOrderUrl = () => {
+
+
+
+
+  return `/api/v1/engine/strategy-orders/preflight`
+}
+
+/**
+ * This preflight never creates an intent or submits a broker order.
+ * It reports the server-side blockers that must be resolved before a
+ * separate supported dispatch path can be enabled.
+ * @summary Check approved strategy readiness without creating an order
+ */
+export const preflightPracticeStrategyOrder = async (strategyOrderPreflightInput: StrategyOrderPreflightInput, options?: Parameters<typeof customFetch>[1]): Promise<StrategyOrderPreflightResult> => {
+
+  return customFetch<StrategyOrderPreflightResult>(getPreflightPracticeStrategyOrderUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(strategyOrderPreflightInput)
+  }
+);}
+
+
+
+
+
+export const getPreflightPracticeStrategyOrderMutationKey = () => ['preflightPracticeStrategyOrder'] as const;
+
+export const getPreflightPracticeStrategyOrderMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>, TError,PreflightPracticeStrategyOrderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>, TError,PreflightPracticeStrategyOrderMutationVariables, TContext> => {
+
+const mutationKey = getPreflightPracticeStrategyOrderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>, PreflightPracticeStrategyOrderMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  preflightPracticeStrategyOrder(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreflightPracticeStrategyOrderMutationResult = NonNullable<Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>>
+    export type PreflightPracticeStrategyOrderMutationBody = BodyType<StrategyOrderPreflightInput>
+    export type PreflightPracticeStrategyOrderMutationError = ErrorType<ApiErrorResponse>
+    export type PreflightPracticeStrategyOrderMutationVariables = {data: BodyType<StrategyOrderPreflightInput>}
+
+    /**
+ * This preflight never creates an intent or submits a broker order.
+ * It reports the server-side blockers that must be resolved before a
+ * separate supported dispatch path can be enabled.
+ * @summary Check approved strategy readiness without creating an order
+ */
+export const usePreflightPracticeStrategyOrder = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>, TError,PreflightPracticeStrategyOrderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof preflightPracticeStrategyOrder>>,
+        TError,
+        PreflightPracticeStrategyOrderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreflightPracticeStrategyOrderMutationOptions(options), queryClient);
+    }
 
 export const getReconcilePracticeUrl = () => {
 

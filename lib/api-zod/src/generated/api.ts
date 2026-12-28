@@ -156,6 +156,47 @@ export const GetEngineStatusResponse = zod.object({
 
 
 /**
+ * This preflight never creates an intent or submits a broker order.
+ * It reports the server-side blockers that must be resolved before a
+ * separate supported dispatch path can be enabled.
+ * @summary Check approved strategy readiness without creating an order
+ */
+export const PreflightPracticeStrategyOrderHeader = zod.object({
+  "X-CSRF-Token": zod.string()
+})
+
+export const preflightPracticeStrategyOrderBodyStrategyVersionIdMin = 1;
+export const preflightPracticeStrategyOrderBodyStrategyVersionIdMax = 80;
+
+export const preflightPracticeStrategyOrderBodyRiskPolicyVersionIdMin = 1;
+export const preflightPracticeStrategyOrderBodyRiskPolicyVersionIdMax = 80;
+
+export const preflightPracticeStrategyOrderBodyInstrumentRegExp = new RegExp('^[A-Z]{3}_[A-Z]{3}$');
+
+
+export const PreflightPracticeStrategyOrderBody = zod.object({
+  "strategyVersionId": zod.string().min(preflightPracticeStrategyOrderBodyStrategyVersionIdMin).max(preflightPracticeStrategyOrderBodyStrategyVersionIdMax),
+  "riskPolicyVersionId": zod.string().min(preflightPracticeStrategyOrderBodyRiskPolicyVersionIdMin).max(preflightPracticeStrategyOrderBodyRiskPolicyVersionIdMax),
+  "instrument": zod.string().regex(preflightPracticeStrategyOrderBodyInstrumentRegExp)
+})
+
+export const preflightPracticeStrategyOrderResponseInstrumentRegExp = new RegExp('^[A-Z]{3}_[A-Z]{3}$');
+
+
+export const PreflightPracticeStrategyOrderResponse = zod.object({
+  "status": zod.literal("blocked"),
+  "intentCreated": zod.literal(false),
+  "intentId": zod.null(),
+  "strategyVersionId": zod.string(),
+  "riskPolicyVersionId": zod.string(),
+  "instrument": zod.string().regex(preflightPracticeStrategyOrderResponseInstrumentRegExp),
+  "blockers": zod.array(zod.string()),
+  "orderSubmissionEnabled": zod.literal(false),
+  "asOf": zod.coerce.date()
+})
+
+
+/**
  * @summary Reconcile the Practice account and transaction cursor
  */
 export const ReconcilePracticeHeader = zod.object({

@@ -92,6 +92,35 @@ export interface AccountSummary {
   marginAvailable: string | null;
 }
 
+export interface StrategyOrderPreflightInput {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  strategyVersionId: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  riskPolicyVersionId: string;
+  /** @pattern ^[A-Z]{3}_[A-Z]{3}$ */
+  instrument: string;
+}
+
+export interface StrategyOrderPreflightResult {
+  status: 'blocked';
+  intentCreated: false;
+  /** @nullable */
+  intentId: null;
+  strategyVersionId: string;
+  riskPolicyVersionId: string;
+  /** @pattern ^[A-Z]{3}_[A-Z]{3}$ */
+  instrument: string;
+  blockers: string[];
+  orderSubmissionEnabled: false;
+  asOf: string;
+}
+
 export interface OrderItem {
   id: string;
   instrument: string;

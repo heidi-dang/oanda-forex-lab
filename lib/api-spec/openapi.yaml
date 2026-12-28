@@ -224,6 +224,43 @@ paths:
           $ref: "#/components/responses/ApiError"
         default:
           $ref: "#/components/responses/ApiError"
+  /v1/engine/strategy-orders/preflight:
+    post:
+      operationId: preflightPracticeStrategyOrder
+      tags: [engine]
+      summary: Check approved strategy readiness without creating an order
+      description: |
+        This preflight never creates an intent or submits a broker order.
+        It reports the server-side blockers that must be resolved before a
+        separate supported dispatch path can be enabled.
+      security:
+        - ownerSession: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StrategyOrderPreflightInput"
+      responses:
+        "200":
+          description: Fail-closed readiness result; no intent or order was created.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StrategyOrderPreflightResult"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        default:
+          $ref: "#/components/responses/ApiError"
   /v1/engine/reconcile:
     post:
       operationId: reconcilePractice
@@ -1551,6 +1588,31 @@ components:
         marginAvailable: { type: ["string", "null"] }
       required:
         [available, mode, source, asOf, currency, balance, nav, marginAvailable]
+    StrategyOrderPreflightInput:
+      type: object
+      additionalProperties: false
+      properties:
+        strategyVersionId: { type: string, minLength: 1, maxLength: 80 }
+        riskPolicyVersionId: { type: string, minLength: 1, maxLength: 80 }
+        instrument: { type: string, pattern: "^[A-Z]{3}_[A-Z]{3}$" }
+      required: [strategyVersionId, riskPolicyVersionId, instrument]
+    StrategyOrderPreflightResult:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, const: blocked }
+        intentCreated: { type: boolean, const: false }
+        intentId: { type: "null" }
+        strategyVersionId: { type: string }
+        riskPolicyVersionId: { type: string }
+        instrument: { type: string, pattern: "^[A-Z]{3}_[A-Z]{3}$" }
+        blockers:
+          type: array
+          items: { type: string }
+        orderSubmissionEnabled: { type: boolean, const: false }
+        asOf: { type: string, format: date-time }
+      required:
+        [status, intentCreated, intentId, strategyVersionId, riskPolicyVersionId, instrument, blockers, orderSubmissionEnabled, asOf]
     OrderItem:
       type: object
       additionalProperties: false
