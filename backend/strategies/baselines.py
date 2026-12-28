@@ -12,7 +12,7 @@ from typing import Literal, Protocol
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.domain.signals import PortfolioView, Signal
-from backend.market_data.schemas import Candle, CandleBatch
+from backend.market_data.schemas import Candle, CandleHistory
 
 ONE = Decimal("1")
 TWO = Decimal("2")
@@ -32,7 +32,7 @@ class Strategy(Protocol):
 
     def on_bar(
         self,
-        batch: CandleBatch,
+        batch: CandleHistory,
         portfolio: PortfolioView,
         *,
         as_of: datetime,
@@ -76,7 +76,7 @@ class NoTradeStrategy:
 
     def on_bar(
         self,
-        batch: CandleBatch,
+        batch: CandleHistory,
         portfolio: PortfolioView,
         *,
         as_of: datetime,
@@ -169,7 +169,7 @@ class RegimeFilter:
     def __init__(self, params: RegimeFilterParams | None = None) -> None:
         self.params = params or RegimeFilterParams()
 
-    def assess(self, batch: CandleBatch, *, as_of: datetime) -> RegimeAssessment:
+    def assess(self, batch: CandleHistory, *, as_of: datetime) -> RegimeAssessment:
         cutoff = _require_aware(as_of)
         candles = _eligible_candles(batch, cutoff)
         closes = _mid_closes(candles)
@@ -211,7 +211,7 @@ class EmaCrossStrategy(_FrozenParameterizedStrategy[EmaCrossParams]):
 
     def on_bar(
         self,
-        batch: CandleBatch,
+        batch: CandleHistory,
         portfolio: PortfolioView,
         *,
         as_of: datetime,
@@ -259,7 +259,7 @@ class RsiRevertStrategy(_FrozenParameterizedStrategy[RsiRevertParams]):
 
     def on_bar(
         self,
-        batch: CandleBatch,
+        batch: CandleHistory,
         portfolio: PortfolioView,
         *,
         as_of: datetime,
@@ -346,7 +346,7 @@ class DonchianBreakoutStrategy(_FrozenParameterizedStrategy[DonchianParams]):
 
     def on_bar(
         self,
-        batch: CandleBatch,
+        batch: CandleHistory,
         portfolio: PortfolioView,
         *,
         as_of: datetime,
@@ -461,7 +461,7 @@ def _rsi_value(average_gain: Decimal, average_loss: Decimal) -> Decimal:
     return Decimal("100") - Decimal("100") / (ONE + relative_strength)
 
 
-def _eligible_candles(batch: CandleBatch, as_of: datetime) -> tuple[Candle, ...]:
+def _eligible_candles(batch: CandleHistory, as_of: datetime) -> tuple[Candle, ...]:
     cutoff = _require_aware(as_of)
     duration = TIMEFRAME_DURATION[batch.granularity]
     trailing: list[Candle] = []
@@ -513,7 +513,7 @@ def _atr(candles: Sequence[Candle], period: int) -> Decimal | None:
 
 
 def _cross_signal(
-    batch: CandleBatch,
+    batch: CandleHistory,
     candle: Candle,
     portfolio: PortfolioView,
     as_of: datetime,
@@ -556,7 +556,7 @@ def _cross_signal(
 
 
 def _make_signal(
-    batch: CandleBatch,
+    batch: CandleHistory,
     candle: Candle,
     as_of: datetime,
     side: str,

@@ -19,7 +19,7 @@ from pydantic import (
 
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import PortfolioView, Signal
-from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
+from backend.market_data.schemas import Candle, CandleBatch, CandleHistoryView, CandlePrice
 from backend.risk.engine import RiskContext, RiskEngine, RiskPolicy
 from backend.strategies.baselines import (
     TIMEFRAME_DURATION,
@@ -1188,7 +1188,7 @@ def _history_as_of(
     *,
     end_index: int,
     maximum_history_bars: int,
-) -> CandleBatch:
+) -> CandleHistoryView:
     trailing: list[Candle] = []
     cursor = end_index
     while cursor >= 0 and len(trailing) < maximum_history_bars:
@@ -1210,12 +1210,11 @@ def _history_as_of(
             break
         trailing.append(candle)
     trailing.reverse()
-    return CandleBatch.build(
+    return CandleHistoryView(
         instrument=batch.instrument,
         granularity=batch.granularity,
-        source=batch.source,
         candles=tuple(trailing),
-        calendar=batch.market_calendar,
+        market_calendar=batch.market_calendar,
     )
 
 

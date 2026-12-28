@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -81,6 +82,38 @@ class Candle(BaseModel):
         ):
             raise ValueError("Candle has crossed bid/ask quotes")
         return self
+
+
+class CandleHistory(Protocol):
+    """Validated, as-of history fields available to a strategy."""
+
+    @property
+    def instrument(self) -> InstrumentName: ...
+
+    @property
+    def granularity(self) -> Granularity: ...
+
+    @property
+    def candles(self) -> tuple[Candle, ...]: ...
+
+    @property
+    def market_calendar(self) -> MarketCalendar: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CandleHistoryView:
+    """Lightweight view over a validated, closed-bar history window.
+
+    This view intentionally omits dataset identity and other full-manifest
+    fields. It is built only from CandleBatch candles already validated by the
+    ingestion/backtest boundary, avoiding a full Pydantic validation and hash
+    calculation for every simulated decision bar.
+    """
+
+    instrument: InstrumentName
+    granularity: Granularity
+    candles: tuple[Candle, ...]
+    market_calendar: MarketCalendar
 
 
 class CandleBatch(BaseModel):

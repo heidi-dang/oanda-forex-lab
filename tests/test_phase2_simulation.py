@@ -8,13 +8,14 @@ import pytest
 from backend.backtesting.accounting import reconcile_simulation_accounting
 from backend.domain.instruments import InstrumentSpec
 from backend.domain.signals import PortfolioView, Signal
-from backend.market_data.schemas import Candle, CandleBatch, CandlePrice
+from backend.market_data.schemas import Candle, CandleBatch, CandleHistoryView, CandlePrice
 from backend.risk.engine import RiskPolicy
 from backend.simulation.engine import (
     ConversionObservation,
     ScheduledFinancing,
     SimulationConfig,
     SimulationCosts,
+    _history_as_of,
     run_simulation,
 )
 from backend.strategies.baselines import NoTradeStrategy, RegimeFilterParams, StrategyNoEntry
@@ -244,6 +245,34 @@ def golden_batch() -> CandleBatch:
         ),
     ]
     return make_batch_from_candles(candles)
+
+
+def test_history_as_of_uses_lightweight_view_without_rehashing_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = golden_batch()
+    duration = timedelta(minutes=15)
+    end_index = len(batch.candles) - 1
+    as_of = batch.candles[end_index].time + duration
+
+    def fail_if_rebuilt(*_args: object, **_kwargs: object) -> CandleBatch:
+        raise AssertionError("strategy history must not rebuild and hash a CandleBatch")
+
+    monkeypatch.setattr(CandleBatch, "build", fail_if_rebuilt)
+    history = _history_as_of(
+        batch,
+        as_of,
+        duration,
+        end_index=end_index,
+        maximum_history_bars=2,
+    )
+
+    assert isinstance(history, CandleHistoryView)
+    assert history.instrument == batch.instrument
+    assert history.granularity == batch.granularity
+    assert history.candles == batch.candles[-2:]
+    assert history.market_calendar == batch.market_calendar
+    assert not hasattr(history, "dataset_hash")
 
 
 def test_golden_long_uses_next_bar_ask_then_bid_and_matches_plan_arithmetic() -> None:
